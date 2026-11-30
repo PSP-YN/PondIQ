@@ -32,6 +32,10 @@ DO thresholds must be set with fisheries specialists for species, life stage, bi
 - `docs/submission-copy.md` — proposed text for the InUnity solution brief.
 - `submission/` — pitch deck and cover/diagram assets created for submission.
 
+## Live demo
+
+GitHub Pages URL (once Pages deployment finishes): https://psp-yn.github.io/PondIQ/
+
 ## Run the browser demo
 
 ```bash
