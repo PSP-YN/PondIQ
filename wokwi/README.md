@@ -1,8 +1,17 @@
-# Wokwi controller simulation
+# Wokwi ESP32 controller simulation
 
-1. Create a new ESP32 project at https://wokwi.com/projects/new/esp32.
-2. Copy `firmware/pond_controller.ino` into the sketch editor.
-3. Copy `wokwi/diagram.json` into the diagram editor.
-4. Start simulation. Rotate the potentiometer to change simulated DO. Press the red pushbutton to inject a sensor fault. The green LED represents the aerator relay command.
+The repository root contains `sketch.ino` and `diagram.json` for import into a Wokwi ESP32 project. The same files are also kept in this folder for reference.
 
-The potentiometer does not measure dissolved oxygen. The ON/OFF values in this prototype are illustrative and must be configured with an aquaculture specialist for the species, life stage and site.
+## Controls
+- Potentiometer signal → GPIO34: represents simulated dissolved oxygen from 0 to 9 mg/L.
+- Green LED via resistor ← GPIO26: represents the aerator relay command only.
+- Red pushbutton → GPIO27: injects / clears a simulated sensor fault.
+- Blue pushbutton → GPIO14: toggles manual mode / automatic rule mode.
+
+## Run
+1. Open https://wokwi.com/projects/new/esp32.
+2. Paste the repository-root `sketch.ino` into the code editor.
+3. Paste the repository-root `diagram.json` into the diagram editor.
+4. Start the simulation; rotate the potentiometer and test both buttons.
+
+The potentiometer is not a DO probe and the LED does not control a physical aerator. Demo setpoints are illustrative only. Real deployment needs calibrated probes, expert-approved species/life-stage limits, isolated power electronics, protection, manual override and field commissioning.

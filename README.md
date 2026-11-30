@@ -43,6 +43,16 @@ Open http://localhost:4173.
 
 Try lowering DO below the demo ON setpoint (4.0 mg/L) to see the aerator command. Raise it above the demo recovery setpoint (5.2 mg/L) to see the command turn off. Inject a sensor fault to see the warning and automatic-OFF inhibition. Simulate network loss to show the intended local/cloud separation; this browser toggle is a UI simulation, not a network-resilience test.
 
+## Build the ESP32 firmware
+
+PlatformIO is configured for the ESP32 Dev Module:
+
+```bash
+pio run
+```
+
+The current firmware build was compiled successfully on an ESP32 Dev Module target. This verifies compilation, not real probe calibration, electrical safety or live aerator operation.
+
 ## Run the Wokwi simulation
 
 1. Open https://wokwi.com/projects/new/esp32.

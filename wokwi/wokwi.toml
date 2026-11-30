@@ -1,4 +1,4 @@
 [wokwi]
 version = 1
-firmware = 'build/pond_controller.ino.elf'
-elf = 'build/pond_controller.ino.elf'
+firmware = '.pio/build/esp32dev/firmware.bin'
+elf = '.pio/build/esp32dev/firmware.elf'
