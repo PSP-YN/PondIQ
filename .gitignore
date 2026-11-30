@@ -7,4 +7,11 @@ node_modules/
 .DS_Store
 .pio/
 build/
-submission/.~lock*
+# Generated submission deliverables stay local, outside the public repository.
+/STARTUP_PACK/
+/submission/
+/docs/downloads/
+/docs/assets/
+/tools/build_deck.py
+/tools/build_startup_documents.py
+/tools/build_investor_onepager.py

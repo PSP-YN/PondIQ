@@ -1,47 +1,131 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PondIQ · Operations Console</title>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PondIQ | Freshwater Hatchery Operations</title>
+<meta name="description" content="PondIQ is a proposed vendor-neutral oxygen-safety and operations layer for freshwater hatcheries.">
+<meta name="theme-color" content="#071e28">
 <style>
-:root{--bg:#081e27;--panel:#102e39;--panel2:#153b47;--line:#28505a;--ink:#eaf3f3;--muted:#9bb3b9;--teal:#35c9b8;--mint:#91dfc4;--amber:#efb55c;--red:#ff7771;--green:#68d6a7}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#153b44 0,#081e27 48%);color:var(--ink);font:14px Inter,system-ui,Segoe UI,Arial}.wrap{max-width:1400px;margin:auto;padding:26px}.top,.hero,.head{display:flex;justify-content:space-between;align-items:center;gap:14px}.brand{display:flex;gap:12px;align-items:center}.logo{height:42px;width:42px;border-radius:13px;background:linear-gradient(140deg,#53ddc7,#087c80);display:grid;place-items:center;color:#06242b;font-size:22px;font-weight:900}.brand h1{font-size:21px;margin:0}.brand small{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.13em}.meta{display:flex;gap:8px;flex-wrap:wrap}.pill,.tag{font-size:10px;border:1px solid var(--line);padding:7px 10px;border-radius:99px;background:#102c36;color:var(--muted)}.pill strong{color:var(--mint)}.hero{align-items:end;margin:25px 0 18px}.kicker{color:var(--teal);font-size:10px;font-weight:800;letter-spacing:.17em;text-transform:uppercase}.hero h2{font-size:clamp(24px,4vw,36px);margin:7px 0 4px;letter-spacing:-.03em}.hero p{color:var(--muted);margin:0;font-size:12px}.tag{color:var(--mint);background:#123d40}.tag.warn{color:#ffd28d;background:#493923}.tag.critical{color:#ff9e99;background:#4c292b}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.card{background:linear-gradient(155deg,#153844,#0d2832);border:1px solid var(--line);border-radius:17px;padding:17px;box-shadow:0 12px 30px #00151b33;min-width:0}.metriclabel{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.11em}.metric{display:flex;align-items:baseline;gap:7px;margin:10px 0 5px}.metric b{font-size:32px;letter-spacing:-.05em}.metric span,.foot{color:var(--muted);font-size:11px}.middle{display:grid;grid-template-columns:1.4fr 1fr;gap:12px;margin-top:12px}.head{margin-bottom:12px}.head h3{font-size:14px;margin:0}.subtle{font-size:10px;color:var(--muted)}.chart{height:195px}.chart svg{height:100%;width:100%}.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}.control{background:#0b2630;border:1px solid var(--line);border-radius:12px;padding:11px}.control label{font-size:10px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}.control output{color:var(--mint);font-weight:800}.control input{width:100%;accent-color:var(--teal);margin:12px 0 3px}.control small{font-size:9px;color:var(--muted)}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}.btn{padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#173f4a;color:var(--ink);font-size:10px;font-weight:750;cursor:pointer}.btn.primary{background:var(--teal);color:#05252d;border-color:var(--teal)}.btn.warn{background:#493923;color:#ffd28d;border-color:#80623b}.btn.active{outline:2px solid var(--mint)}.note{margin-top:11px;border:1px dashed #55747c;border-radius:11px;padding:11px;color:#b9cdd0;font-size:10px;line-height:1.5}.alerts{margin-top:12px}.eventlist{display:grid;gap:7px;max-height:190px;overflow:auto}.event{display:grid;grid-template-columns:6px 1fr auto;gap:10px;background:#0a2630;border:1px solid var(--line);border-radius:10px;padding:9px}.event .bar{border-radius:5px;background:var(--teal)}.event.warn .bar{background:var(--amber)}.event.critical .bar{background:var(--red)}.event b{font-size:10px}.event p{margin:3px 0 0;color:var(--muted);font-size:9px}.event time{color:var(--muted);font-size:9px;white-space:nowrap}.footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#77959c;font-size:9px;margin-top:17px}
-@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.middle{grid-template-columns:1fr}}@media(max-width:520px){.wrap{padding:13px}.top{align-items:flex-start;flex-direction:column}.controls{grid-template-columns:1fr}.metric b{font-size:26px}}
-</style></head><body><main class="wrap">
-<header class="top"><div class="brand"><div class="logo">P</div><div><h1>PondIQ</h1><small>Freshwater hatchery operations console</small></div></div><div class="meta"><span class="pill"><strong>DEMO MODE</strong> · simulated readings</span><span class="pill" id="net">● Cloud connected</span><span class="pill" id="clock">--:--:--</span></div></header>
-<section class="hero"><div><div class="kicker">Sample farm / Pond 01</div><h2>Water conditions, at a glance.</h2><p>Monitor the pond, understand risk, inspect every aeration action.</p></div><span class="tag" id="status">NORMAL</span></section>
-<section class="grid">
-<div class="card"><div class="metriclabel">Dissolved oxygen</div><div class="metric"><b id="doValue">5.8</b><span>mg/L</span></div><div class="foot" id="doFoot">● Within demo target band</div></div>
-<div class="card"><div class="metriclabel">Water temperature</div><div class="metric"><b id="tempValue">27.4</b><span>°C</span></div><div class="foot">Simulated input</div></div>
-<div class="card"><div class="metriclabel">pH</div><div class="metric"><b id="phValue">7.4</b><span>pH</span></div><div class="foot">Context parameter</div></div>
-<div class="card"><div class="metriclabel">TDS</div><div class="metric"><b id="tdsValue">420</b><span>ppm</span></div><div class="foot">Context only · not an aeration trigger</div></div>
-</section>
-<section class="middle">
-<div class="card"><div class="head"><h3>Dissolved oxygen trend</h3><span class="subtle">Last 20 samples · simulated</span></div><div class="chart"><svg viewBox="0 0 720 210" preserveAspectRatio="none"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#35c9b8" stop-opacity=".25"/><stop offset="1" stop-color="#35c9b8" stop-opacity="0"/></linearGradient></defs><g id="grid"></g><path id="area" fill="url(#fill)"/><path id="line" fill="none" stroke="#4ad9c7" stroke-width="3" stroke-linecap="round"/><circle id="point" r="5" fill="#efb55c" stroke="#fff0d1" stroke-width="2"/></svg></div><div class="subtle">Around 5 mg/L is often cited as desirable for many cultured fish; final limits must be set by species and life stage.</div></div>
-<div class="card"><div class="head"><h3>Controller & sensor simulator</h3><span class="subtle">Local rule engine</span></div>
-<div class="controls">
-<div class="control"><label>DO <output id="doOut">5.8 mg/L</output></label><input id="do" type="range" min="0" max="9" step=".1" value="5.8"><small>Move to simulate a DO probe.</small></div>
-<div class="control"><label>Temperature <output id="tempOut">27.4 °C</output></label><input id="temp" type="range" min="15" max="36" step=".1" value="27.4"><small>Context only in this demo.</small></div>
-<div class="control"><label>pH <output id="phOut">7.4</output></label><input id="ph" type="range" min="4" max="10" step=".1" value="7.4"><small>Not the aeration trigger.</small></div>
-<div class="control"><label>TDS <output id="tdsOut">420 ppm</output></label><input id="tds" type="range" min="100" max="1200" step="10" value="420"><small>Context only in this demo.</small></div>
+:root{--bg:#071e28;--bg2:#0b2d38;--panel:#103744;--panel2:#153f4b;--line:#285660;--text:#edf7f5;--muted:#a5bec1;--teal:#39cbbb;--mint:#9be5c7;--gold:#efbb62;--red:#ff827b;--paper:#f3f7f5;--ink:#142d35;--max:1180px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Arial,sans-serif}a{color:inherit;text-decoration:none}.container{width:min(var(--max),calc(100% - 48px));margin:auto}.nav{height:78px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #244650}.brand{display:flex;align-items:center;gap:11px}.mark{width:42px;height:42px;border-radius:13px;background:linear-gradient(140deg,#59e0cb,#168b8f);display:grid;place-items:center;color:#05282f;font-weight:950;font-size:23px}.brand strong{font-size:20px;letter-spacing:-.04em}.brand small{display:block;font-size:9px;letter-spacing:.16em;color:#9ab5b9;text-transform:uppercase;margin-top:-2px}.navlinks{display:flex;align-items:center;gap:25px;color:#bdd0d1;font-size:12px}.navlinks a:hover{color:var(--mint)}.navcta,.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:12px 17px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid #3a6b72;transition:.2s}.navcta,.btn.primary{background:var(--teal);color:#05262d;border-color:var(--teal)}.btn.ghost{color:var(--text);background:#143743}.navcta:hover,.btn:hover{transform:translateY(-2px);filter:brightness(1.08)}
+.hero{padding:78px 0 70px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:48px}.eyebrow{font-size:10px;letter-spacing:.19em;text-transform:uppercase;color:var(--teal);font-weight:900;display:flex;gap:9px;align-items:center}.eyebrow:before{content:"";width:24px;height:1px;background:var(--teal)}h1{font-size:clamp(42px,5.4vw,68px);line-height:1.03;letter-spacing:-.055em;margin:19px 0;font-weight:850}.gradient{color:var(--mint)}.hero p{font-size:16px;color:#b4c9ca;max-width:610px;line-height:1.7}.actions{display:flex;gap:11px;flex-wrap:wrap;margin-top:27px}.hero-note{margin-top:24px;color:#87a3a8;font-size:10px;display:flex;gap:8px;align-items:center}.live-dot{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 5px #efbb6222}
+.preview{position:relative;padding:18px;border:1px solid #2c5b64;border-radius:25px;background:linear-gradient(155deg,#103744,#092630);box-shadow:0 35px 90px #0007}.preview-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:15px}.preview-head strong{font-size:13px}.demo-label{font-size:9px;color:var(--mint);border:1px solid #2b6564;background:#153e41;padding:6px 9px;border-radius:99px;letter-spacing:.08em}.pond-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pond-card{background:#0a2630;border:1px solid #2b5963;border-radius:13px;padding:12px;min-width:0}.pond-card small{font-size:9px;color:#9ab4b8}.pond-card b{display:block;font-size:25px;margin:6px 0 0}.pond-card span{font-size:9px;color:var(--mint)}.pond-card.warn span{color:var(--gold)}.pond-card.critical span{color:var(--red)}.preview-trace{margin-top:10px;padding:14px;background:#102f3a;border-radius:12px;color:#bdd0d2;font-size:10px;line-height:1.8}.preview-trace b{color:var(--mint)}.preview-meta{display:flex;justify-content:space-between;gap:12px;color:#86a5aa;font-size:9px;margin-top:13px}.ticker{border-top:1px solid #254a54;border-bottom:1px solid #254a54;background:#0a2a35}.ticker-inner{padding:21px 0;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.ticker-stat{padding-left:17px;border-left:2px solid var(--teal)}.ticker-stat b{display:block;font-size:26px;letter-spacing:-.04em}.ticker-stat span{display:block;color:#8faeb2;font-size:10px;margin-top:2px}
+.section{padding:84px 0}.section.light{background:var(--paper);color:var(--ink)}.section-label{font-size:9px;font-weight:900;letter-spacing:.18em;text-transform:uppercase;color:#168f84}.section h2{font-size:clamp(29px,3.2vw,42px);line-height:1.12;letter-spacing:-.045em;margin:12px 0}.section-intro{max-width:720px;color:#5c7479;font-size:14px}.dark-intro{color:#a9c0c3}.problem-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px;margin-top:34px}.problem{background:white;border:1px solid #d6e3e0;border-radius:16px;padding:22px;min-height:180px}.number{font-size:10px;color:#159e91;font-weight:900;letter-spacing:.12em}.problem h3{margin:14px 0 8px;font-size:17px;letter-spacing:-.02em}.problem p{margin:0;color:#62777b;font-size:12px;line-height:1.7}
+.workflow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:35px}.step{background:linear-gradient(155deg,#143e49,#0d303a);border:1px solid #2a5862;border-radius:15px;padding:17px;min-height:180px}.step .count{color:var(--mint);font-size:10px;font-weight:900}.step h3{font-size:14px;margin:21px 0 8px}.step p{color:#9bb6bb;font-size:11px;line-height:1.6;margin:0}
+.product-layout{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}.feature-list{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:28px}.feature{border:1px solid #d8e3e0;border-radius:13px;padding:16px;background:#fff}.feature b{display:block;font-size:12px;margin:0 0 5px}.feature span{font-size:10px;color:#61777b;line-height:1.6}
+.evidence{display:grid;grid-template-columns:1.1fr .9fr;gap:45px;align-items:center}.evidence-card{background:#fff;border:1px solid #d8e2df;border-radius:17px;padding:20px}.evidence-item{display:flex;justify-content:space-between;gap:18px;padding:12px 0;border-bottom:1px solid #e1e9e7}.evidence-item:last-child{border:0}.evidence-item b{font-size:14px}.evidence-item span{font-size:10px;color:#667b80;text-align:right;max-width:190px}.evidence-note{font-size:10px;color:#73878a;margin-top:13px}
+.comp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:32px}.comp{border:1px solid #2b5963;background:#0f3440;border-radius:15px;padding:18px}.comp h3{font-size:14px;margin:0 0 7px}.comp p{font-size:11px;color:#a4bec1;margin:0;line-height:1.65}.comp .type{font-size:9px;color:var(--gold);font-weight:900;text-transform:uppercase;letter-spacing:.12em}.truth{margin-top:18px;border:1px solid #725d33;background:#302b21;border-radius:13px;padding:15px;color:#e9d6ad;font-size:11px;line-height:1.7}
+.roadmap{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-top:34px}.phase{border:1px solid #d7e4e0;background:#fff;border-radius:15px;padding:18px}.phase small{font-size:9px;color:#168f84;font-weight:900;letter-spacing:.1em}.phase h3{font-size:14px;margin:10px 0 8px}.phase p{font-size:10px;line-height:1.6;color:#657b7f;margin:0}
+.cta{background:linear-gradient(120deg,#113b47,#0d2d38);border:1px solid #2d6069;border-radius:22px;padding:34px;display:flex;justify-content:space-between;align-items:center;gap:25px}.cta h2{margin:0 0 7px;font-size:28px}.cta p{margin:0;color:#a6bec1;font-size:12px}.footer{border-top:1px solid #254a54;padding:26px 0 34px;color:#8da8ad;font-size:10px}.footer-inner{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}.footer a{color:var(--mint)}.fine{margin-top:14px;max-width:900px;color:#718c92;font-size:9px}
+@media(max-width:900px){.hero{grid-template-columns:1fr;gap:28px;padding:55px 0}.workflow{grid-template-columns:repeat(2,1fr)}.product-layout,.evidence{grid-template-columns:1fr}.roadmap{grid-template-columns:repeat(2,1fr)}.navlinks{gap:12px}}
+@media(max-width:620px){.container{width:min(100% - 28px,var(--max))}.nav{height:66px}.navlinks{display:none}.hero{padding:42px 0}.hero p{font-size:14px}.ticker-inner{grid-template-columns:repeat(2,1fr)}.section{padding:58px 0}.problem-grid,.comp-grid{grid-template-columns:1fr}.workflow{grid-template-columns:1fr 1fr}.feature-list{grid-template-columns:1fr}.roadmap{grid-template-columns:1fr 1fr}.cta{display:block;padding:25px}.cta .btn{margin-top:17px}.pond-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="container nav">
+<a class="brand" href="#"><span class="mark">P</span><span><strong>PondIQ</strong><small>Freshwater hatchery operations</small></span></a>
+<nav class="navlinks"><a href="#problem">Problem</a><a href="#platform">Platform</a><a href="#mysuru">Mysuru</a><a href="#competition">Competition</a><a href="#validation">Validation</a></nav>
+<a class="navcta" href="simulator/">Launch simulator ↗</a>
+</header>
+<main>
+<section class="container hero">
+<div>
+<div class="eyebrow">Make for Mysuru 2026 · Problem Statement 03</div>
+<h1>Know the pond.<br><span class="gradient">Understand the risk.</span><br>Trace the response.</h1>
+<p>PondIQ is a proposed vendor-neutral oxygen-safety and operations layer for freshwater hatcheries. Connect supported pond equipment to a clear, auditable workflow — from sensor quality and alerts to operator action and recovery.</p>
+<div class="actions"><a class="btn primary" href="simulator/">Explore the interactive simulation ↗</a><a class="btn ghost" href="https://github.com/PSP-YN/PondIQ">View the open project ↗</a></div>
+<div class="hero-note"><span class="live-dot"></span> Prototype stage · synthetic readings · field validation pending</div>
 </div>
-<div class="actions"><button class="btn primary" id="auto">Auto mode: ON</button><button class="btn" id="aerator">Aerator: OFF</button><button class="btn warn" id="fault">Inject sensor fault</button><button class="btn" id="offline">Simulate network loss</button><button class="btn" id="reset">Reset</button></div>
-<div class="note"><b>Safety model:</b> DO drives the demo rule. With stale/invalid data, the simulator raises a fault and never issues an automatic OFF command. Farm-specific fallback settings require aquaculture-expert approval. Setpoints below are illustrative only.</div>
+<div class="preview">
+<div class="preview-head"><strong>Multi-pond operations preview</strong><span class="demo-label">SYNTHETIC DATA</span></div>
+<div class="pond-grid">
+<div class="pond-card"><small>POND 01</small><b>5.8</b><span>DO mg/L · NORMAL</span></div>
+<div class="pond-card warn"><small>POND 02</small><b>3.6</b><span>DO mg/L · WARNING</span></div>
+<div class="pond-card critical"><small>POND 03</small><b>2.7</b><span>DO mg/L · CRITICAL</span></div>
+</div>
+<div class="preview-trace"><b>EVENT TRACE / POND 03</b><br>Reading received → quality check → threshold event → operator acknowledgement → action verification → recovery review.</div>
+<div class="preview-meta"><span>Sample hatchery · Demo Batch C</span><span>Not connected to a real farm</span></div>
+</div>
+</section>
+<section class="ticker"><div class="container ticker-inner">
+<div class="ticker-stat"><b>229</b><span>fish ponds reported in Mysuru district</span></div>
+<div class="ticker-stat"><b>77 ha</b><span>reported pond water-spread area</span></div>
+<div class="ticker-stat"><b>7,047</b><span>fisheries families in district data</span></div>
+<div class="ticker-stat"><b>129 lakh</b><span>fingerlings locally produced/supplied in FY2024–25</span></div>
 </div></section>
-<section class="card alerts"><div class="head"><h3>Event timeline</h3><span class="subtle">Controller + operator audit trail</span></div><div class="eventlist" id="events"></div></section>
-<div class="footer"><span>PondIQ · Make for Mysuru 2026 · Problem Statement 03</span><span>Simulation only — no real sensors or aerator connected.</span></div>
+<section class="section light" id="problem"><div class="container">
+<div class="section-label">The operating problem</div><h2>When oxygen changes between checks,<br>the response can arrive too late.</h2>
+<p class="section-intro">Freshwater hatcheries need reliable water-quality information and a clear response process. Periodic sampling, separate controller interfaces and shift-based manual records can leave gaps in what happened, who acted and whether conditions recovered.</p>
+<div class="problem-grid">
+<article class="problem"><div class="number">01 / VISIBILITY</div><h3>Measurements are only a snapshot</h3><p>Dissolved oxygen changes through the day. Early-morning readings can be especially important. A stale or uncalibrated value can create false confidence.</p></article>
+<article class="problem"><div class="number">02 / RESPONSE</div><h3>Actions are spread across tools</h3><p>Operators may use meters, phone calls, notebooks and aerator panels. A reading, acknowledgement and action are not always linked in one trace.</p></article>
+<article class="problem"><div class="number">03 / TRUST</div><h3>More sensors do not guarantee better decisions</h3><p>Probe fouling, drift, missing telemetry and connectivity faults need explicit treatment. A dashboard must show data quality, not just a green status.</p></article>
+</div></div></section>
+<section class="section" id="platform"><div class="container">
+<div class="section-label">The PondIQ concept</div><h2>A connected workflow, not another sensor box.</h2>
+<p class="section-intro dark-intro">The proposed product sits above supported existing water-quality probes and aerator controllers. It adds a shared multi-pond operations view and an auditable event record.</p>
+<div class="workflow">
+<article class="step"><div class="count">01 / CONNECT</div><h3>Existing equipment</h3><p>Use documented, authorised data interfaces. Compatibility is checked model by model.</p></article>
+<article class="step"><div class="count">02 / VALIDATE</div><h3>Sensor health</h3><p>Check source, timestamp, units, freshness, range and calibration status before interpreting values.</p></article>
+<article class="step"><div class="count">03 / EXPLAIN</div><h3>Risk event</h3><p>Show the reading, rule version and reason that caused a warning. No black-box mortality prediction.</p></article>
+<article class="step"><div class="count">04 / RESPOND</div><h3>Operator workflow</h3><p>Record acknowledgement, handover and approved equipment action with a clear audit trail.</p></article>
+<article class="step"><div class="count">05 / VERIFY</div><h3>Recovery record</h3><p>Link device state and follow-up readings to incident closure. A command is not proof that a motor ran.</p></article>
+</div></div></section>
+<section class="section light"><div class="container product-layout">
+<div><div class="section-label">Designed for operations</div><h2>One view across ponds, shifts and seed batches.</h2>
+<p class="section-intro">PondIQ's wedge to validate is the context around a reading: which pond, which batch, which operator, which device and what happened next.</p>
+<div class="feature-list">
+<div class="feature"><b>Multi-pond overview</b><span>Prioritise attention across active ponds and sites.</span></div>
+<div class="feature"><b>Seed-batch context</b><span>Attach species and life-stage records where operators find them useful.</span></div>
+<div class="feature"><b>Shift handover</b><span>Keep open alerts, acknowledgements and follow-up ownership visible.</span></div>
+<div class="feature"><b>Device history</b><span>Track calibration, missing telemetry and maintenance events.</span></div>
+</div></div>
+<div class="evidence-card"><div class="preview-head"><strong>Operational record preview</strong><span class="demo-label">CONCEPT</span></div>
+<div class="evidence-item"><b>DO reading</b><span>Value · unit · time · source</span></div>
+<div class="evidence-item"><b>Quality check</b><span>Freshness · range · calibration</span></div>
+<div class="evidence-item"><b>Risk event</b><span>Rule version · explanation</span></div>
+<div class="evidence-item"><b>Operator response</b><span>Acknowledgement · handover</span></div>
+<div class="evidence-item"><b>Recovery</b><span>Follow-up reading · closure</span></div>
+</div>
+</div></section>
+<section class="section" id="mysuru"><div class="container evidence">
+<div><div class="section-label">Why Mysuru</div><h2>A local fisheries base for discovery and pilot access.</h2>
+<p class="section-intro dark-intro">NABARD's Mysuru District Potential Linked Credit Plan 2026–27 describes a fisheries ecosystem. These figures help plan customer discovery; they do not establish PondIQ demand or paying customers.</p>
+<a class="btn ghost" href="https://www.nabard.org/auth/writereaddata/tender/pub_0601260543582028.pdf">Read NABARD district plan ↗</a></div>
+<div class="evidence-card">
+<div class="evidence-item"><b>229 ponds</b><span>77 hectares water-spread area</span></div>
+<div class="evidence-item"><b>7,047 families</b><span>3,997 full-time; 3,050 part-time</span></div>
+<div class="evidence-item"><b>2 hatchery units</b><span>3 fish-seed production farms</span></div>
+<div class="evidence-item"><b>6 rearing centres</b><span>District fisheries infrastructure</span></div>
+<div class="evidence-item"><b>129 lakh</b><span>Fingerlings locally produced/supplied, FY2024–25</span></div>
+<div class="evidence-note">Source: NABARD, Mysuru District PLP 2026–27, Fisheries section, p.77. Figures have differing underlying reference years. Not all ponds or families are serviceable customers.</div>
+</div></div></section>
+<section class="section light" id="competition"><div class="container">
+<div class="section-label">Competitive reality</div><h2>The base technology already exists.<br>We will not claim otherwise.</h2>
+<p class="section-intro">Commercial products already describe water-quality sensing, remote alerts, offline monitoring and aerator automation. PondIQ will test a narrower, asset-light workflow gap instead of duplicating a sensor controller.</p>
+<div class="comp-grid">
+<article class="comp"><div class="type">Direct overlap</div><h3>AIOTA</h3><p>Publicly describes DO, pH, temperature and ammonia sensing, automatic aerator/feeder relays, connectivity and hatchery applications.</p><p style="margin-top:9px"><a href="https://www.aiota.tech/products/fish-pond-monitoring-system" style="color:var(--mint)">Product reference ↗</a></p></article>
+<article class="comp"><div class="type">Direct overlap</div><h3>BudMore</h3><p>Publishes multi-pond water-quality monitoring, offline data and DO-based aerator-control products.</p><p style="margin-top:9px"><a href="https://budmore.com/" style="color:var(--mint)">Product reference ↗</a></p></article>
+<article class="comp"><div class="type">Direct overlap</div><h3>Eruvaka</h3><p>Markets optical DO/temperature monitoring and PondLogs pond-management features with alerts and operational visibility.</p><p style="margin-top:9px"><a href="https://eruvaka.com/" style="color:var(--mint)">Product reference ↗</a></p></article>
+</div>
+<div class="truth"><b>What PondIQ must prove:</b> hatcheries need a vendor-neutral view linking readings, device quality, batch context, shift handover and recovery — and their installed equipment can be integrated legally and economically. This is a customer-discovery hypothesis, not a proven market gap.</div>
+</div></section>
+<section class="section light" id="validation" style="padding-top:0"><div class="container">
+<div class="section-label">Validation before scale</div><h2>Earn the right to automate.</h2>
+<p class="section-intro">The first field stage is observe-only. Any live actuator control requires site approval, calibrated sensors, specialist-set limits, qualified electrical work and a documented rollback.</p>
+<div class="roadmap">
+<article class="phase"><small>01 / DISCOVER</small><h3>10+ operator interviews</h3><p>Map current tools, buyer, equipment brands, recurring pain and willingness to pay.</p></article>
+<article class="phase"><small>02 / CONNECT</small><h3>One authorised interface</h3><p>Prove real telemetry, units, timestamps and freshness on a bench.</p></article>
+<article class="phase"><small>03 / SHADOW</small><h3>Reference-meter pilot</h3><p>Review data quality and alerts without controlling aerators.</p></article>
+<article class="phase"><small>04 / VALIDATE</small><h3>Paid conversion decision</h3><p>Measure operator value, service burden and a paid-pilot pathway.</p></article>
+</div>
+</div></section>
+<section class="section" style="padding-top:12px"><div class="container cta">
+<div><h2>Explore the product concept.</h2><p>Change synthetic pond conditions and inspect the event-response workflow.</p></div>
+<a class="btn primary" href="simulator/">Open PondIQ simulator ↗</a>
+</div></section>
 </main>
-<script>
-const $=id=>document.getElementById(id),time=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-let s={do:5.8,temp:27.4,ph:7.4,tds:420,auto:true,aerator:false,fault:false,offline:false,events:[],hist:[5.8,5.7,5.9,5.8,5.6,5.5,5.7,5.4,5.6,5.5,5.3,5.1,5.2,5,5.1,5.4,5.6,5.8,5.7,5.8]};
-function log(level,title,detail){s.events.unshift({level,title,detail,t:time()});s.events=s.events.slice(0,12);paintEvents()}
-function risk(){return s.fault?'FAULT':s.do<3?'CRITICAL':s.do<4.5?'WARNING':'NORMAL'}
-function decide(){if(s.auto&&!s.fault){if(s.do<4&& !s.aerator){s.aerator=true;log('critical','Automatic aeration command ON','DO '+s.do.toFixed(1)+' mg/L crossed the illustrative ON setpoint.')}else if(s.do>5.2&&s.aerator){s.aerator=false;log('normal','Automatic aeration command OFF','DO recovered above the illustrative recovery setpoint.')}}}
-function chart(){let a=s.hist,x=i=>25+i*670/(a.length-1),y=v=>195-v/9*170,p=a.map((v,i)=>x(i)+','+y(v)).join(' ');$('line').setAttribute('d','M'+p.replaceAll(' ',' L'));$('area').setAttribute('d','M25,195 L'+p.replaceAll(' ',' L')+' L695,195 Z');$('point').setAttribute('cx',x(a.length-1));$('point').setAttribute('cy',y(a.at(-1)));$('grid').innerHTML=[0,3,5,7,9].map(v=>'<line x1="25" x2="695" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#294e58" stroke-dasharray="4 6"/><text x="4" y="'+(y(v)-4)+'" font-size="10" fill="#91adb4">'+v+'</text>').join('')}
-function paintEvents(){$('events').innerHTML=s.events.map(e=>'<div class="event '+e.level+'"><div class="bar"></div><div><b>'+e.title+'</b><p>'+e.detail+'</p></div><time>'+e.t+'</time></div>').join('')||'<span class="subtle">No events yet. Move the DO slider below 4.0 mg/L to test the controller.</span>'}
-function paint(){let r=risk();for(let k of ['do','temp','ph','tds']){$(k+'Value').textContent=k==='tds'?Math.round(s[k]):s[k].toFixed(1);$(k).value=s[k];$(k+'Out').textContent=k==='do'?s[k].toFixed(1)+' mg/L':k==='temp'?s[k].toFixed(1)+' °C':k==='tds'?Math.round(s[k])+' ppm':s[k].toFixed(1)}$('status').textContent=r;$('status').className='tag '+(r==='WARNING'?'warn':r==='CRITICAL'||r==='FAULT'?'critical':'');$('doFoot').textContent=r==='NORMAL'?'● Within demo target band':r==='FAULT'?'Sensor fault · inspect probe':r==='CRITICAL'?'Critical low DO · operator attention':'Low DO trend · check pond';$('auto').textContent='Auto mode: '+(s.auto?'ON':'OFF');$('aerator').textContent='Aerator: '+(s.aerator?'ON':'OFF');$('fault').textContent=s.fault?'Clear sensor fault':'Inject sensor fault';$('offline').textContent=s.offline?'Restore network':'Simulate network loss';$('net').textContent=s.offline?'● Local control · cloud offline':'● Cloud connected';$('auto').classList.toggle('active',s.auto);$('aerator').classList.toggle('active',s.aerator);chart()}
-['do','temp','ph','tds'].forEach(k=>$(k).addEventListener('input',e=>{s[k]=Number(e.target.value);if(k==='do')s.hist.push(s.do);else s.hist.push(s.do);s.hist=s.hist.slice(-20);decide();paint()}));
-$('auto').onclick=()=>{s.auto=!s.auto;log('normal','Automation mode changed',s.auto?'Automatic rules enabled.':'Automatic rules disabled.');decide();paint()};
-$('aerator').onclick=()=>{s.aerator=!s.aerator;log('normal','Manual aerator override',s.aerator?'Operator command ON.':'Operator command OFF.');paint()};
-$('fault').onclick=()=>{s.fault=!s.fault;log(s.fault?'critical':'normal',s.fault?'Sensor fault detected':'Sensor fault cleared',s.fault?'Reading marked stale; automatic OFF commands inhibited.':'Sensor state restored in simulator.');paint()};
-$('offline').onclick=()=>{s.offline=!s.offline;log('warning',s.offline?'Cloud connection lost':'Cloud connection restored',s.offline?'Local controller continues; cloud sync paused.':'Queued events are ready to synchronise.');paint()};
-$('reset').onclick=()=>{s={...s,do:5.8,temp:27.4,ph:7.4,tds:420,auto:true,aerator:false,fault:false,offline:false,events:[],hist:[5.8,5.7,5.9,5.8,5.6,5.5,5.7,5.4,5.6,5.5,5.3,5.1,5.2,5,5.1,5.4,5.6,5.8,5.7,5.8]};log('normal','Demo reset','Illustrative baseline restored.');paint()};
-log('normal','PondIQ demo initialised','All displayed sensor readings are simulated.');paint();setInterval(()=>$('clock').textContent=time(),1000);$('clock').textContent=time();
-</script></body></html>
+<footer class="container footer"><div class="footer-inner"><span><b style="color:var(--mint)">PondIQ</b> · Make for Mysuru 2026 · Challenge 03</span><span><a href="https://github.com/PSP-YN/PondIQ">GitHub</a> · <a href="simulator/">Simulator</a></span></div>
+<p class="fine">Prototype disclosure: this site shows sample content and synthetic readings. It is not connected to a live fish pond, calibrated sensor, aerator or customer system. No measured mortality reduction, energy savings, field accuracy, paying customers or investment commitments are claimed. Submission documents and poster assets are maintained separately from the public source repository.</p>
+</footer>
+</body></html>
