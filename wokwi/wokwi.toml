@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = 'build/pond_controller.ino.elf'
+elf = 'build/pond_controller.ino.elf'
