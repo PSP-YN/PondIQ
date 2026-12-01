@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PondIQ Operations Platform — Multi-Pond Hatchery Control &amp; Audit</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <style>
+    .app-shell {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 1.25rem;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .app-shell { grid-template-columns: 1fr; }
+    }
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+    .role-btn {
+      width: 100%;
+      text-align: left;
+      padding: 0.6rem 0.78rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    .role-btn:hover { border-color: var(--border-strong); }
+    .role-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-bright);
+      color: var(--accent-bright);
+    }
+    .tab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.75rem;
+      margin-bottom: 1.1rem;
+    }
+    .tab-btn {
+      padding: 0.45rem 0.85rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+      color: var(--accent-bright);
+    }
+    .pond-row-card {
+      display: grid;
+      grid-template-columns: 1.3fr 0.7fr 0.8fr 0.9fr auto;
+      gap: 0.85rem;
+      align-items: center;
+      padding: 0.85rem 1rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pond-row-card:hover { border-color: var(--border-strong); }
+    .pond-row-card.selected {
+      border-color: var(--accent-bright);
+      background: var(--bg-card-hover);
+    }
+    @media (max-width: 760px) {
+      .pond-row-card { grid-template-columns: 1fr 1fr; }
+    }
+    .split-2 {
+      display: grid;
+      grid-template-columns: 1.25fr 0.95fr;
+      gap: 1rem;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .split-2 { grid-template-columns: 1fr; }
+    }
+    .alert-card {
+      padding: 0.9rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+    }
+    .alert-card.Critical { border-left-color: var(--critical); }
+    .alert-card.Warning { border-left-color: var(--warning); }
+    .alert-card.Fault { border-left-color: var(--fault); }
+    .alert-card.RESOLVED { opacity: 0.72; border-left-color: var(--normal); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="../" class="brand">
+        <span class="brand-mark">PQ</span>
+        <span>
+          PondIQ Operations
+          <span class="brand-sub" id="farm-subtitle">Kabini Freshwater Seed &amp; Hatchery Unit</span>
+        </span>
+      </a>
+      <nav class="nav-links">
+        <a href="../" class="nav-link">Overview</a>
+        <a href="../simulator/" class="nav-link">Simulator</a>
+        <a href="./" class="nav-link active">Operations App</a>
+      </nav>
+      <div class="nav-actions">
+        <span id="conn-badge" class="badge badge-neutral">Connecting…</span>
+        <button id="btn-reset-demo" class="btn btn-sm" type="button">Reset Demo</button>
+        <button id="theme-toggle" class="btn btn-sm" type="button">Daylight Mode</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="offline-banner" class="card mb-2" style="display:none;border-color:var(--warning);background:var(--warning-soft);">
+      <strong>Backend Server Required for Live Writes:</strong>
+      Start the local PondIQ backend with <code>python backend/server.py</code> from the project root and open <code>http://127.0.0.1:8080/app/</code> to enable SQLite persistence, role authentication, and alert verification.
+    </div>
+
+    <!-- Top KPI Strip -->
+    <section class="grid grid-5 mb-2" id="kpi-strip"></section>
+
+    <div class="app-shell">
+      <!-- Left Role Switcher & Active Actor Card -->
+      <aside class="sidebar">
+        <div class="card">
+          <span class="eyebrow">RBAC Role Switcher</span>
+          <h3 class="mt-1 mb-1">Active Perspective</h3>
+          <p class="xs muted mb-2">Each role authenticates with a real session token and server-enforced permissions.</p>
+          <div class="grid" style="gap: 0.45rem;" id="role-list"></div>
+          <div id="actor-permissions" class="mt-2 xs muted" style="border-top:1px solid var(--border);padding-top:0.65rem;"></div>
+        </div>
+
+        <div class="card">
+          <div class="flex items-center justify-between mb-1">
+            <strong class="small">Quick Actions</strong>
+            <span id="role-badge" class="badge badge-accent">operator</span>
+          </div>
+          <p id="role-guidance" class="xs muted mb-2"></p>
+          <button id="btn-refresh" class="btn btn-sm w-full" type="button">Refresh Live Data</button>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <section>
+        <div class="tab-bar" id="tab-bar"></div>
+        <div id="tab-content"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="../assets/shared.js"></script>
+  <script>
+    initThemeToggle();
+
+    const ROLE_META = [
+      { key: "operator", label: "Pond Operator", desc: "Acknowledge alerts, toggle aerators, verify recovery, and log shift handovers." },
+      { key: "manager", label: "Hatchery Manager", desc: "Triage alerts, configure pond thresholds & seed batches, oversee shift handovers, export reports." },
+      { key: "owner", label: "Farm Owner", desc: "Read-only fleet status, biomass overview, energy consumption (kWh), and CSV/JSON exports." },
+      { key: "technician", label: "Technician", desc: "Inspect probe health, inject/clear faults, and log two-point sensor calibrations." },
+      { key: "admin", label: "System Admin", desc: "Manage users/permissions, register edge devices, configure ponds, and audit all events." },
+      { key: "integrator", label: "Equipment Integrator", desc: "Send live HTTP-JSON telemetry packets, test edge validation, and manage device API keys." },
+    ];
+
+    const TABS = [
+      { id: "ponds", label: "Ponds & Control" },
+      { id: "alerts", label: "Alerts & Verification" },
+      { id: "handovers", label: "Shift Handover" },
+      { id: "devices", label: "Devices & Calibration" },
+      { id: "reports", label: "Reports & Audit" },
+      { id: "integrator", label: "Edge API Sandbox" },
+    ];
+
+    let appState = {
+      online: false,
+      role: "operator",
+      token: null,
+      user: null,
+      activeTab: "ponds",
+      selectedPondId: "pond-03",
+      overview: null,
+      users: [],
+    };
+
+    async function apiFetch(url, options = {}) {
+      const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+      if (appState.token && !headers["X-Device-Key"]) {
+        headers["Authorization"] = `Bearer ${appState.token}`;
+      }
+      const res = await fetch(url, { ...options, headers });
+      const contentType = res.headers.get("Content-Type") || "";
+      if (contentType.includes("application/json")) {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        return data;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
+    }
+
+    async function switchRole(roleKey) {
+      appState.role = roleKey;
+      try {
+        const res = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ username: roleKey, password: "pondiq123" }),
+        });
+        appState.token = res.token;
+        appState.user = res.user;
+        // Guide user naturally to the most relevant tab for specialized roles
+        if (roleKey === "integrator") appState.activeTab = "integrator";
+        else if (roleKey === "technician") appState.activeTab = "devices";
+        else if (roleKey === "owner") appState.activeTab = "reports";
+        showToast(`Signed in as ${res.user.display_name} (${res.user.role})`);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+      renderSidebar();
+      renderTabs();
+      renderContent();
+    }
+
+    async function loadOverview() {
+      try {
+        const [ov, usersRes] = await Promise.all([apiFetch("/api/overview"), apiFetch("/api/users")]);
+        appState.online = true;
+        appState.overview = ov;
+        appState.users = usersRes.users || [];
+        document.getElementById("offline-banner").style.display = "none";
+        const badge = document.getElementById("conn-badge");
+        badge.textContent = "SQLite Live";
+        badge.className = "badge badge-normal";
+        document.getElementById("farm-subtitle").textContent = `${ov.farm.name} · ${ov.farm.district}`;
+        renderKPIs();
+        renderContent();
+      } catch (e) {
+        appState.online = false;
+        document.getElementById("offline-banner").style.display = "block";
+        const badge = document.getElementById("conn-badge");
+        badge.textContent = "Backend Offline";
+        badge.className = "badge badge-warning";
+      }
+    }
+
+    function hasPerm(perm) {
+      return Boolean(appState.user && appState.user.permissions && appState.user.permissions.includes(perm));
+    }
+
+    function renderKPIs() {
+      if (!appState.overview) return;
+      const s = appState.overview.summary;
+      const rc = s.risk_counts;
+      document.getElementById("kpi-strip").innerHTML = `
+        <div class="card">
+          <div class="xs muted">Monitored Ponds</div>
+          <div class="kpi-value tabular">${s.total_ponds}</div>
+          <div class="xs muted">${rc.Normal || 0} Normal · ${rc.Warning || 0} Warning</div>
+        </div>
+        <div class="card">
+          <div class="xs muted">Critical / Fault Ponds</div>
+          <div class="kpi-value tabular" style="color:${rc.Critical ? "var(--critical)" : "var(--normal)"}">${rc.Critical || 0} / <span style="color:var(--fault)">${rc.Fault || 0}</span></div>
+          <div class="xs muted">Immediate attention queue</div>
+        </div>
+        <div class="card">
+          <div class="xs muted">Active Aerators</div>
+          <div class="kpi-value tabular" style="color:var(--accent-bright)">${s.active_aerators} / ${s.total_ponds}</div>
+          <div class="xs muted">Confirmed relay states</div>
+        </div>
+        <div class="card">
+          <div class="xs muted">Open / Acked Alerts</div>
+          <div class="kpi-value tabular" style="color:${s.open_alerts ? "var(--warning)" : "var(--normal)"}">${s.open_alerts} / ${s.acknowledged_alerts}</div>
+          <div class="xs muted">Awaiting recovery verification</div>
+        </div>
+        <div class="card">
+          <div class="xs muted">Cumulative Energy / Biomass</div>
+          <div class="kpi-value tabular">${s.total_energy_kwh} <span class="xs muted">kWh</span></div>
+          <div class="xs muted">${s.total_biomass_kg} kg stocked biomass</div>
+        </div>
+      `;
+    }
+
+    function renderSidebar() {
+      const list = document.getElementById("role-list");
+      list.innerHTML = ROLE_META.map(
+        (r) => `<button type="button" class="role-btn ${appState.role === r.key ? "active" : ""}" data-role="${r.key}">
+          <span>${r.label}</span>
+          <span class="xs mono">${r.key}</span>
+        </button>`
+      ).join("");
+      list.querySelectorAll("[data-role]").forEach((btn) => {
+        btn.addEventListener("click", () => switchRole(btn.dataset.role));
+      });
+
+      const meta = ROLE_META.find((r) => r.key === appState.role);
+      document.getElementById("role-badge").textContent = appState.role;
+      document.getElementById("role-guidance").textContent = meta ? meta.desc : "";
+      const perms = appState.user ? appState.user.permissions.join(", ") : "—";
+      document.getElementById("actor-permissions").innerHTML = `<strong>Signed in:</strong> ${
+        appState.user ? appState.user.display_name : "—"
+      }<br/><strong>Permissions:</strong> <span class="mono">${perms}</span>`;
+    }
+
+    function renderTabs() {
+      const bar = document.getElementById("tab-bar");
+      bar.innerHTML = TABS.map(
+        (t) => `<button type="button" class="tab-btn ${appState.activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`
+      ).join("");
+      bar.querySelectorAll("[data-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          appState.activeTab = btn.dataset.tab;
+          renderTabs();
+          renderContent();
+        });
+      });
+    }
+
+    function getWorkflowStage(pond, alerts) {
+      const pondAlerts = alerts.filter((a) => a.pond_id === pond.id);
+      const open = pondAlerts.find((a) => a.status === "OPEN");
+      const acked = pondAlerts.find((a) => a.status === "ACKNOWLEDGED");
+      if (pond.fault_active) return 2; // Validate / Interlock Hold
+      if (open) return 3; // Respond needed
+      if (acked) return 4; // Verify recovery needed
+      return 5; // Verified & Audited
+    }
+
+    function renderContent() {
+      if (!appState.overview) return;
+      const box = document.getElementById("tab-content");
+      if (appState.activeTab === "ponds") renderPondsTab(box);
+      else if (appState.activeTab === "alerts") renderAlertsTab(box);
+      else if (appState.activeTab === "handovers") renderHandoversTab(box);
+      else if (appState.activeTab === "devices") renderDevicesTab(box);
+      else if (appState.activeTab === "reports") renderReportsTab(box);
+      else if (appState.activeTab === "integrator") renderIntegratorTab(box);
+    }
+
+    function renderPondsTab(box) {
+      const ponds = appState.overview.ponds;
+      const alerts = appState.overview.alerts;
+      const sel = ponds.find((p) => p.id === appState.selectedPondId) || ponds[0];
+      appState.selectedPondId = sel.id;
+      const stage = getWorkflowStage(sel, alerts);
+
+      const pondRows = ponds
+        .map((p) => {
+          const isSel = p.id === sel.id ? "selected" : "";
+          const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
+          return `<div class="pond-row-card ${isSel}" data-select-pond="${p.id}">
+            <div>
+              <strong>${p.code} · ${p.name}</strong>
+              <div class="xs muted">${p.species} · ${p.seed_batch_code}</div>
+            </div>
+            <div class="mono tabular"><strong>${doTxt}</strong><div class="xs muted">${p.current_temp ?? "—"} °C</div></div>
+            <div><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></div>
+            <div>
+              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}">${p.aerator_feedback}</span>
+              <div class="xs muted">${p.mode} mode</div>
+            </div>
+            <div class="xs muted">${formatTimeShort(p.last_reading_at)}</div>
+          </div>`;
+        })
+        .join("");
+
+      const canCmd = hasPerm("command_aerator");
+      const canFault = hasPerm("manage_faults");
+      const canCfg = hasPerm("configure_pond");
+
+      box.innerHTML = `
+        <div class="grid mb-2" style="gap: 0.55rem;" id="pond-list">${pondRows}</div>
+        <div class="split-2">
+          <div class="card">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div>
+                <span class="badge badge-accent">${sel.code}</span>
+                <h3 style="display:inline;margin-left:0.4rem;">${sel.name}</h3>
+                <div class="xs muted mt-1">${sel.species} · ${sel.stocking_count.toLocaleString()} fish · ${sel.biomass_kg} kg · ${sel.volume_m3} m³</div>
+              </div>
+              <span class="badge ${riskBadgeClass(sel.current_risk)}">${sel.current_risk}</span>
+            </div>
+
+            <!-- 5-Step Operational Workflow Tracker -->
+            <div class="workflow-bar mb-2">
+              ${["1. Monitor", "2. Validate", "3. Respond", "4. Verify", "5. Audit"]
+                .map((lbl, i) => `<div class="workflow-step ${i + 1 <= stage ? "active" : ""}" style="padding:0.5rem;">
+                  <div class="xs" style="font-weight:700;">${lbl}</div>
+                </div>`)
+                .join("")}
+            </div>
+
+            <div id="pond-detail-chart"></div>
+
+            <div class="grid grid-4 mt-2">
+              <div class="card" style="padding:0.65rem;">
+                <div class="xs muted">Dissolved O₂</div>
+                <div class="mono" style="font-weight:700;">${sel.fault_active || sel.current_do === null ? "FAULT" : Number(sel.current_do).toFixed(2) + " mg/L"}</div>
+              </div>
+              <div class="card" style="padding:0.65rem;">
+                <div class="xs muted">Temp / pH</div>
+                <div class="mono" style="font-weight:700;">${sel.current_temp ?? "—"}°C / ${sel.current_ph ?? "—"}</div>
+              </div>
+              <div class="card" style="padding:0.65rem;">
+                <div class="xs muted">TDS</div>
+                <div class="mono" style="font-weight:700;">${sel.current_tds ?? "—"} ppm</div>
+              </div>
+              <div class="card" style="padding:0.65rem;">
+                <div class="xs muted">Energy (${sel.aerator_kw} kW)</div>
+                <div class="mono" style="font-weight:700;">${sel.energy_kwh} kWh</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid" style="gap: 1rem;">
+            <div class="card">
+              <h3>Aerator Control &amp; Safety Interlock</h3>
+              <p class="xs muted mb-2">
+                Hysteresis: ON &lt; ${sel.on_threshold} mg/L · OFF &gt; ${sel.off_threshold} mg/L.
+                ${sel.fault_active ? '<strong style="color:var(--fault)">Sensor fault active: Auto-OFF inhibited!</strong>' : ""}
+              </p>
+              <div class="flex flex-wrap gap-1 mb-2">
+                <button id="cmd-auto" class="btn btn-sm ${sel.mode === "AUTO" ? "btn-primary" : ""}" ${canCmd ? "" : "disabled"} type="button">AUTO Mode</button>
+                <button id="cmd-manual-on" class="btn btn-sm" ${canCmd ? "" : "disabled"} type="button">MANUAL ON</button>
+                <button id="cmd-manual-off" class="btn btn-danger btn-sm" ${canCmd ? "" : "disabled"} type="button">MANUAL OFF</button>
+              </div>
+              ${!canCmd ? `<div class="xs muted">Switch to <strong>Pond Operator</strong> or <strong>Hatchery Manager</strong> to issue aerator commands.</div>` : ""}
+
+              <div class="mt-2 pt-2" style="border-top:1px solid var(--border);padding-top:0.75rem;">
+                <div class="flex items-center justify-between">
+                  <span class="small"><strong>Probe Fault Diagnostics</strong></span>
+                  <button id="btn-toggle-fault" class="btn btn-fault btn-sm" ${canFault ? "" : "disabled"} type="button">
+                    ${sel.fault_active ? "Clear Sensor Fault" : "Inject Sensor Fault"}
+                  </button>
+                </div>
+                ${!canFault ? `<div class="xs muted mt-1">Requires Technician role to inject/clear probe faults.</div>` : ""}
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Seed-Batch &amp; Threshold Configuration</h3>
+              <form id="pond-config-form" class="grid" style="gap:0.6rem;">
+                <div class="grid grid-2" style="gap:0.6rem;">
+                  <div>
+                    <label>Species</label>
+                    <input name="species" value="${sel.species}" ${canCfg ? "" : "disabled"} />
+                  </div>
+                  <div>
+                    <label>Seed Batch Code</label>
+                    <input name="seed_batch_code" value="${sel.seed_batch_code}" ${canCfg ? "" : "disabled"} />
+                  </div>
+                </div>
+                <div class="grid grid-3" style="gap:0.6rem;">
+                  <div>
+                    <label>Biomass (kg)</label>
+                    <input name="biomass_kg" type="number" step="1" value="${sel.biomass_kg}" ${canCfg ? "" : "disabled"} />
+                  </div>
+                  <div>
+                    <label>ON &lt; (mg/L)</label>
+                    <input name="on_threshold" type="number" step="0.1" value="${sel.on_threshold}" ${canCfg ? "" : "disabled"} />
+                  </div>
+                  <div>
+                    <label>OFF &gt; (mg/L)</label>
+                    <input name="off_threshold" type="number" step="0.1" value="${sel.off_threshold}" ${canCfg ? "" : "disabled"} />
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-sm" type="submit" ${canCfg ? "" : "disabled"}>Save Pond Configuration</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+
+      renderDOChart(document.getElementById("pond-detail-chart"), sel.recent_readings, sel.on_threshold, sel.off_threshold);
+
+      box.querySelectorAll("[data-select-pond]").forEach((el) => {
+        el.addEventListener("click", () => {
+          appState.selectedPondId = el.dataset.selectPond;
+          renderPondsTab(box);
+        });
+      });
+
+      const sendCmd = async (mode, targetState) => {
+        try {
+          await apiFetch(`/api/ponds/${sel.id}/command`, {
+            method: "POST",
+            body: JSON.stringify({ mode, target_state: targetState }),
+          });
+          showToast(`Updated ${sel.code} to ${mode}${targetState !== null ? (targetState ? " ON" : " OFF") : ""}`);
+          await loadOverview();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      };
+
+      document.getElementById("cmd-auto").addEventListener("click", () => sendCmd("AUTO", null));
+      document.getElementById("cmd-manual-on").addEventListener("click", () => sendCmd("MANUAL", true));
+      document.getElementById("cmd-manual-off").addEventListener("click", () => sendCmd("MANUAL", false));
+
+      document.getElementById("btn-toggle-fault").addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/ponds/${sel.id}/fault`, {
+            method: "POST",
+            body: JSON.stringify({ fault_active: !sel.fault_active, do_mg_l: 5.3 }),
+          });
+          showToast(sel.fault_active ? `Cleared fault on ${sel.code}` : `Injected fault on ${sel.code} (safety hold engaged)`);
+          await loadOverview();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+
+      document.getElementById("pond-config-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await apiFetch(`/api/ponds/${sel.id}/config`, {
+            method: "POST",
+            body: JSON.stringify({
+              species: fd.get("species"),
+              seed_batch_code: fd.get("seed_batch_code"),
+              biomass_kg: Number(fd.get("biomass_kg")),
+              on_threshold: Number(fd.get("on_threshold")),
+              off_threshold: Number(fd.get("off_threshold")),
+            }),
+          });
+          showToast(`Saved configuration for ${sel.code}`);
+          await loadOverview();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
+
+    function renderAlertsTab(box) {
+      const alerts = appState.overview.alerts;
+      const canAck = hasPerm("ack_alert");
+      const canVerify = hasPerm("verify_recovery");
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <h3 class="mb-0">Alert Triage &amp; Recovery Verification</h3>
+            <p class="xs muted mb-0">Closed-loop trace: Alert Raised &rarr; Operator Ack &rarr; Aerator Response &rarr; Verified Recovery.</p>
+          </div>
+        </div>
+        <div class="grid" style="gap: 0.75rem;">
+          ${alerts
+            .map((a) => {
+              const cls = a.status === "RESOLVED" ? "RESOLVED" : a.severity;
+              return `<div class="alert-card ${cls}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-1">
+                    <span class="badge ${riskBadgeClass(a.severity)}">${a.severity}</span>
+                    <span class="badge badge-neutral">${a.status}</span>
+                    <strong>${a.pond_code} · ${a.title}</strong>
+                  </div>
+                  <span class="xs muted">${formatTimeShort(a.triggered_at)}</span>
+                </div>
+                <p class="small muted mt-1 mb-1">${a.message}</p>
+                ${a.acknowledged_by ? `<div class="xs"><strong>Acked by ${a.acknowledged_by}:</strong> ${a.ack_note || ""}</div>` : ""}
+                ${a.resolved_by ? `<div class="xs" style="color:var(--normal)"><strong>Verified by ${a.resolved_by} (DO ${a.recovery_do} mg/L):</strong> ${a.recovery_note || ""}</div>` : ""}
+                ${
+                  a.status !== "RESOLVED"
+                    ? `<div class="flex flex-wrap items-center gap-1 mt-2">
+                        ${
+                          a.status === "OPEN"
+                            ? `<button class="btn btn-warning btn-sm" data-ack="${a.id}" ${canAck ? "" : "disabled"} type="button">Acknowledge Alert</button>`
+                            : ""
+                        }
+                        <button class="btn btn-primary btn-sm" data-verify="${a.id}" ${canVerify ? "" : "disabled"} type="button">Verify Recovery</button>
+                      </div>`
+                    : ""
+                }
+              </div>`;
+            })
+            .join("")}
+        </div>
+      `;
+
+      box.querySelectorAll("[data-ack]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const note = prompt("Operator acknowledgement note:", "Inspecting pond aerator and water exchange.");
+          if (note === null) return;
+          try {
+            await apiFetch(`/api/alerts/${btn.dataset.ack}/acknowledge`, {
+              method: "POST",
+              body: JSON.stringify({ note }),
+            });
+            showToast(`Alert #${btn.dataset.ack} acknowledged.`);
+            await loadOverview();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      });
+
+      box.querySelectorAll("[data-verify]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const note = prompt("Recovery verification note:", "DO recovered above 4.5 mg/L and aerator flow verified.");
+          if (note === null) return;
+          try {
+            await apiFetch(`/api/alerts/${btn.dataset.verify}/verify`, {
+              method: "POST",
+              body: JSON.stringify({ note }),
+            });
+            showToast(`Alert #${btn.dataset.verify} marked RESOLVED.`);
+            await loadOverview();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      });
+    }
+
+    function renderHandoversTab(box) {
+      const handovers = appState.overview.handovers;
+      const canCreate = hasPerm("create_handover");
+      box.innerHTML = `
+        <div class="split-2">
+          <div class="card">
+            <h3>Log Shift Handover</h3>
+            <p class="xs muted mb-2">Ensure incoming shift operators know which ponds are critical, under fault hold, or recovering.</p>
+            <form id="handover-form" class="grid" style="gap:0.7rem;">
+              <div>
+                <label>Shift Transition</label>
+                <input name="shift_name" value="Morning -> Afternoon Shift" required ${canCreate ? "" : "disabled"} />
+              </div>
+              <div>
+                <label>Incoming Lead / Operator</label>
+                <input name="incoming_user" value="Meenakshi Devi" required ${canCreate ? "" : "disabled"} />
+              </div>
+              <div>
+                <label>Priority Ponds</label>
+                <input name="priority_ponds" value="Pond 03 (Monitor recovery), Pond 04 (Check DO probe)" required ${canCreate ? "" : "disabled"} />
+              </div>
+              <div>
+                <label>Operational Summary</label>
+                <textarea name="summary" rows="3" placeholder="Summarize active aerators, DO trends, and pending checks..." required ${canCreate ? "" : "disabled"}></textarea>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit" ${canCreate ? "" : "disabled"}>Submit Shift Handover</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>Recent Shift Handovers</h3>
+            <div class="grid mt-2" style="gap:0.65rem;">
+              ${handovers
+                .map(
+                  (h) => `<div class="card" style="background:var(--bg-input);padding:0.75rem;">
+                    <div class="flex justify-between xs muted">
+                      <strong>${h.shift_name}</strong>
+                      <span>${formatTimeShort(h.created_at)}</span>
+                    </div>
+                    <div class="xs mt-1"><strong>${h.outgoing_user} &rarr; ${h.incoming_user}</strong></div>
+                    <div class="xs mt-1" style="color:var(--warning)">Priority: ${h.priority_ponds}</div>
+                    <p class="small mt-1 mb-0">${h.summary}</p>
+                  </div>`
+                )
+                .join("")}
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("handover-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await apiFetch("/api/handovers", {
+            method: "POST",
+            body: JSON.stringify(Object.fromEntries(fd.entries())),
+          });
+          showToast("Shift handover recorded in audit log.");
+          await loadOverview();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
+
+    function renderDevicesTab(box) {
+      const devices = appState.overview.devices;
+      const cals = appState.overview.calibrations;
+      const ponds = appState.overview.ponds;
+      const canCal = hasPerm("calibrate_sensor");
+      const canReg = hasPerm("manage_devices");
+
+      box.innerHTML = `
+        <div class="split-2 mb-2">
+          <div class="card">
+            <h3>Record Probe Calibration</h3>
+            <form id="cal-form" class="grid" style="gap:0.65rem;">
+              <div class="grid grid-2" style="gap:0.65rem;">
+                <div>
+                  <label>Device</label>
+                  <select name="device_id" ${canCal ? "" : "disabled"}>
+                    ${devices.map((d) => `<option value="${d.id}">${d.hardware_id} (${d.pond_code})</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label>Parameter</label>
+                  <select name="parameter" ${canCal ? "" : "disabled"}>
+                    <option>DO (mg/L)</option>
+                    <option>pH</option>
+                    <option>Temperature (°C)</option>
+                    <option>TDS (ppm)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-2" style="gap:0.65rem;">
+                <div>
+                  <label>Reference Standard</label>
+                  <input name="reference_value" type="number" step="0.01" value="8.20" ${canCal ? "" : "disabled"} />
+                </div>
+                <div>
+                  <label>Measured Value</label>
+                  <input name="measured_value" type="number" step="0.01" value="8.05" ${canCal ? "" : "disabled"} />
+                </div>
+              </div>
+              <div>
+                <label>Calibration Notes</label>
+                <input name="notes" value="Cleaned optical cap and verified zero-DO check" ${canCal ? "" : "disabled"} />
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit" ${canCal ? "" : "disabled"}>Save Calibration Record</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Register Authorised Edge Device</h3>
+            <form id="dev-form" class="grid" style="gap:0.65rem;">
+              <div class="grid grid-2" style="gap:0.65rem;">
+                <div>
+                  <label>Target Pond</label>
+                  <select name="pond_id" ${canReg ? "" : "disabled"}>
+                    ${ponds.map((p) => `<option value="${p.id}">${p.code} · ${p.name}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label>Hardware ID</label>
+                  <input name="hardware_id" placeholder="PONDIQ-ESP32-06" ${canReg ? "" : "disabled"} required />
+                </div>
+              </div>
+              <div class="grid grid-2" style="gap:0.65rem;">
+                <div>
+                  <label>Protocol</label>
+                  <select name="protocol" ${canReg ? "" : "disabled"}>
+                    <option>HTTP-JSON / RS485-Modbus</option>
+                    <option>MQTT-TLS Gateway</option>
+                    <option>ESP32-S3 Direct</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Firmware</label>
+                  <input name="firmware_version" value="v1.4.2-poc" ${canReg ? "" : "disabled"} />
+                </div>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit" ${canReg ? "" : "disabled"}>Register Device &amp; Issue API Key</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="table-wrap mb-2">
+          <table>
+            <thead>
+              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Status</th><th>Device API Key</th><th>Heartbeat</th></tr>
+            </thead>
+            <tbody>
+              ${devices
+                .map(
+                  (d) => `<tr>
+                    <td class="mono"><strong>${d.hardware_id}</strong></td>
+                    <td>${d.pond_code} · ${d.pond_name}</td>
+                    <td class="xs muted">${d.protocol}</td>
+                    <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
+                    <td class="mono xs">${d.api_key}</td>
+                    <td class="xs muted">${formatTimeShort(d.last_heartbeat)}</td>
+                  </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Device</th><th>Pond</th><th>Parameter</th><th>Offset</th><th>By</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+              ${cals
+                .map(
+                  (c) => `<tr>
+                    <td class="mono">${c.hardware_id}</td>
+                    <td>${c.pond_code}</td>
+                    <td>${c.parameter}</td>
+                    <td class="mono">${c.offset_value >= 0 ? "+" : ""}${c.offset_value}</td>
+                    <td>${c.performed_by}</td>
+                    <td class="xs muted">${c.notes || ""}</td>
+                  </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      document.getElementById("cal-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await apiFetch("/api/calibrations", {
+            method: "POST",
+            body: JSON.stringify({
+              device_id: fd.get("device_id"),
+              parameter: fd.get("parameter"),
+              reference_value: Number(fd.get("reference_value")),
+              measured_value: Number(fd.get("measured_value")),
+              notes: fd.get("notes"),
+            }),
+          });
+          showToast("Calibration logged & device status set ONLINE.");
+          await loadOverview();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+
+      document.getElementById("dev-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await apiFetch("/api/devices", {
+            method: "POST",
+            body: JSON.stringify(Object.fromEntries(fd.entries())),
+          });
+          showToast("Registered new edge device.");
+          await loadOverview();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
+
+    function renderReportsTab(box) {
+      const canExport = hasPerm("export_reports");
+      const logs = appState.overview.audit_logs;
+      const ponds = appState.overview.ponds;
+
+      box.innerHTML = `
+        <div class="card mb-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="mb-0">Hatchery Energy &amp; Operational Report</h3>
+              <p class="xs muted mb-0">Cumulative runtime, estimated kWh consumption, and full traceable audit history.</p>
+            </div>
+            <div class="flex gap-1">
+              <button id="btn-export-csv" class="btn btn-primary btn-sm" ${canExport ? "" : "disabled"} type="button">Download CSV Report</button>
+              <button id="btn-export-json" class="btn btn-sm" ${canExport ? "" : "disabled"} type="button">Download JSON Snapshot</button>
+            </div>
+          </div>
+          <div class="table-wrap mt-2">
+            <table>
+              <thead>
+                <tr><th>Pond</th><th>Species / Batch</th><th>Biomass</th><th>DO</th><th>Risk</th><th>Runtime</th><th>Energy</th></tr>
+              </thead>
+              <tbody>
+                ${ponds
+                  .map(
+                    (p) => `<tr>
+                      <td><strong>${p.code}</strong> ${p.name}</td>
+                      <td class="xs">${p.species} (${p.seed_batch_code})</td>
+                      <td class="mono">${p.biomass_kg} kg</td>
+                      <td class="mono">${p.fault_active || p.current_do === null ? "FAULT" : Number(p.current_do).toFixed(2) + " mg/L"}</td>
+                      <td><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></td>
+                      <td class="mono">${p.runtime_hours} h</td>
+                      <td class="mono"><strong>${p.energy_kwh} kWh</strong></td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Immutable Auditable History (Latest ${logs.length} Events)</h3>
+          <div class="table-wrap mt-1">
+            <table>
+              <thead>
+                <tr><th>Time</th><th>Event</th><th>Pond</th><th>Actor</th><th>Summary</th></tr>
+              </thead>
+              <tbody>
+                ${logs
+                  .map(
+                    (l) => `<tr>
+                      <td class="xs mono muted">${formatTimeShort(l.created_at)}</td>
+                      <td><span class="badge badge-neutral mono">${l.event_type}</span></td>
+                      <td class="mono xs">${l.pond_id || "—"}</td>
+                      <td class="xs">${l.actor_name} <span class="muted">(${l.actor_role})</span></td>
+                      <td class="small">${l.summary}</td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("btn-export-csv").addEventListener("click", async () => {
+        try {
+          const csvText = await apiFetch("/api/reports/export?format=csv");
+          const blob = new Blob([csvText], { type: "text/csv" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "pondiq-hatchery-report.csv";
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast("Downloaded pondiq-hatchery-report.csv");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+
+      document.getElementById("btn-export-json").addEventListener("click", async () => {
+        try {
+          const jsonData = await apiFetch("/api/reports/export?format=json");
+          const blob = new Blob([JSON.stringify(jsonData, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "pondiq-hatchery-snapshot.json";
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast("Downloaded pondiq-hatchery-snapshot.json");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
+
+    function renderIntegratorTab(box) {
+      const ponds = appState.overview.ponds;
+      const devices = appState.overview.devices;
+      const canIngest = hasPerm("ingest_telemetry") || hasPerm("command_aerator") || hasPerm("manage_faults");
+
+      box.innerHTML = `
+        <div class="split-2">
+          <div class="card">
+            <h3>Edge Telemetry Ingestion Sandbox (<code>POST /api/telemetry</code>)</h3>
+            <p class="xs muted mb-2">
+              Test how ESP32 or Modbus-to-HTTP gateways push water-quality packets through Layer 3 validation, hysteresis, and alert creation.
+            </p>
+            <form id="ingest-form" class="grid" style="gap:0.65rem;">
+              <div class="grid grid-2" style="gap:0.65rem;">
+                <div>
+                  <label>Pond</label>
+                  <select name="pond_id">
+                    ${ponds.map((p) => `<option value="${p.id}">${p.code} · ${p.name}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label>DO (mg/L) — leave empty to test missing fault</label>
+                  <input name="do_mg_l" type="number" step="0.01" value="3.45" />
+                </div>
+              </div>
+              <div class="grid grid-3" style="gap:0.65rem;">
+                <div><label>Temp (°C)</label><input name="temp_c" type="number" step="0.1" value="28.4" /></div>
+                <div><label>pH</label><input name="ph" type="number" step="0.1" value="7.3" /></div>
+                <div><label>TDS (ppm)</label><input name="tds_ppm" type="number" step="1" value="390" /></div>
+              </div>
+              <div class="flex items-center gap-2">
+                <label style="display:flex;align-items:center;gap:0.45rem;margin:0;cursor:pointer;">
+                  <input type="checkbox" name="fault_injected" style="width:auto;" /> Inject Hardware Fault Flag
+                </label>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit" ${canIngest ? "" : "disabled"}>Send Telemetry Packet</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>Validation &amp; Control Response</h3>
+            <pre id="ingest-response" class="mono xs" style="margin:0;padding:0.8rem;border-radius:var(--radius-sm);background:var(--bg-input);border:1px solid var(--border);min-height:220px;overflow:auto;">Submit a telemetry packet to inspect the server control decision.</pre>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("ingest-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const doStr = fd.get("do_mg_l");
+        const payload = {
+          pond_id: fd.get("pond_id"),
+          do_mg_l: doStr === "" ? null : Number(doStr),
+          temp_c: Number(fd.get("temp_c")),
+          ph: Number(fd.get("ph")),
+          tds_ppm: Number(fd.get("tds_ppm")),
+          fault_injected: fd.get("fault_injected") === "on",
+          source: "INTEGRATOR_SANDBOX",
+        };
+        try {
+          const res = await apiFetch("/api/telemetry", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          document.getElementById("ingest-response").textContent = JSON.stringify(res, null, 2);
+          showToast(`Ingested packet for ${payload.pond_id}: ${res.decision.risk_status}`);
+          await loadOverview();
+        } catch (err) {
+          document.getElementById("ingest-response").textContent = `Error: ${err.message}`;
+          showToast(err.message, "error");
+        }
+      });
+    }
+
+    document.getElementById("btn-refresh").addEventListener("click", loadOverview);
+    document.getElementById("btn-reset-demo").addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/reset-demo", { method: "POST", body: "{}" });
+        showToast("Demo hatchery database reset to initial state.");
+        await loadOverview();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    (async () => {
+      await loadOverview();
+      await switchRole("operator");
+      setInterval(() => {
+        if (appState.online) loadOverview();
+      }, 6000);
+    })();
+  </script>
+</body>
+</html>

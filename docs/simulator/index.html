@@ -1,58 +1,743 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PondIQ Simulator | Multi-pond Operations</title>
-<meta name="description" content="Interactive synthetic-data simulator for PondIQ pond monitoring and response workflow.">
-<style>
-:root{--bg:#071e28;--panel:#102e39;--panel2:#153b47;--line:#28505a;--ink:#eaf3f3;--muted:#9bb3b9;--teal:#35c9b8;--mint:#91dfc4;--amber:#efb55c;--red:#ff7771;--green:#68d6a5}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#153b44 0,#081e27 48%);color:var(--ink);font:14px Inter,system-ui,Segoe UI,Arial}.wrap{max-width:1440px;margin:auto;padding:24px}.top{display:flex;align-items:center;justify-content:space-between;gap:15px}.brand{display:flex;gap:12px;align-items:center;text-decoration:none;color:inherit}.logo{height:42px;width:42px;border-radius:13px;background:linear-gradient(140deg,#53ddc7,#087c80);display:grid;place-items:center;color:#06242b;font-size:22px;font-weight:900}.brand h1{font-size:20px;margin:0}.brand small{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.13em}.meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pill{font-size:10px;border:1px solid var(--line);padding:7px 10px;border-radius:99px;background:#102c36;color:var(--muted)}.pill strong{color:var(--mint)}a{color:var(--mint);text-decoration:none}.hero{margin:28px 0 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:20px}.kicker{font-size:10px;color:var(--teal);font-weight:900;letter-spacing:.18em;text-transform:uppercase}.hero h2{font-size:clamp(25px,4vw,34px);margin:7px 0 4px;letter-spacing:-.04em}.hero p{color:var(--muted);font-size:12px;margin:0}.status{font-size:10px;padding:7px 11px;border-radius:99px;background:#153e41;color:var(--mint);border:1px solid #2b6564}.status.warning{background:#483922;color:#ffcb79;border-color:#805e2d}.status.critical{background:#4d2a2c;color:#ff9a95;border-color:#854b4b}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.card{background:linear-gradient(155deg,#153844,#0d2832);border:1px solid var(--line);border-radius:17px;padding:16px;box-shadow:0 12px 30px #00151b33;min-width:0}.metriclabel{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em}.metric{display:flex;align-items:baseline;gap:7px;margin:10px 0 4px}.metric b{font-size:30px;letter-spacing:-.05em}.metric span,.foot{color:var(--muted);font-size:11px}.middle{display:grid;grid-template-columns:1.18fr .82fr;gap:12px;margin-top:12px}.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.head h3{font-size:14px;margin:0}.subtle{font-size:10px;color:var(--muted)}.ponds{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:10px}.pond{border:1px solid var(--line);border-radius:13px;padding:13px;background:#0b2630;cursor:pointer;transition:.16s}.pond:hover{border-color:var(--teal);transform:translateY(-1px)}.pond.selected{outline:2px solid var(--teal);background:#103640}.pond small{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:var(--muted)}.pond b{display:block;font-size:23px;margin:7px 0 0}.pond span{font-size:9px;color:var(--mint)}.pond.warning span{color:var(--amber)}.pond.critical span{color:var(--red)}.pond-foot{margin-top:6px;color:var(--muted);font-size:9px}.chart{height:175px}.chart svg{height:100%;width:100%}.controls{display:grid;grid-template-columns:1fr 1fr;gap:9px}.control{background:#0b2630;border:1px solid var(--line);border-radius:12px;padding:10px}.control label{font-size:10px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}.control output{color:var(--mint);font-weight:800}.control input{width:100%;accent-color:var(--teal);margin:11px 0 3px}.control small{font-size:9px;color:var(--muted)}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.btn{padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#173f4a;color:var(--ink);font-size:10px;font-weight:800;cursor:pointer}.btn.primary{background:var(--teal);color:#05252d;border-color:var(--teal)}.btn.warn{background:#493923;color:#ffd28d;border-color:#80623b}.btn.active{outline:2px solid var(--mint)}.note{margin-top:10px;border:1px dashed #55747c;border-radius:11px;padding:10px;color:#b9cdd0;font-size:9px;line-height:1.5}.meta-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0 0;color:#9ab6bb;font-size:10px}.events{margin-top:12px}.eventlist{display:grid;gap:7px;max-height:220px;overflow:auto}.event{display:grid;grid-template-columns:6px 1fr auto;gap:9px;background:#0a2630;border:1px solid var(--line);border-radius:10px;padding:9px}.event .bar{border-radius:5px;background:var(--teal)}.event.warning .bar{background:var(--amber)}.event.critical .bar{background:var(--red)}.event b{font-size:10px}.event p{margin:3px 0 0;color:var(--muted);font-size:9px}.event time{color:var(--muted);font-size:9px;white-space:nowrap}.footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#77959c;font-size:9px;margin-top:17px}.banner{padding:10px 13px;background:#322c20;border:1px solid #725b30;border-radius:11px;color:#eed7a8;font-size:10px;margin-top:14px}
-@media(max-width:950px){.grid{grid-template-columns:repeat(2,1fr)}.middle{grid-template-columns:1fr}}@media(max-width:600px){.wrap{padding:13px}.top{align-items:flex-start;flex-direction:column}.ponds{grid-template-columns:1fr}.controls{grid-template-columns:1fr}.metric b{font-size:26px}.hero{align-items:flex-start;flex-direction:column}}
-</style></head><body><main class="wrap">
-<header class="top"><a class="brand" href="../"><div class="logo">P</div><div><h1>PondIQ Simulator</h1><small>Multi-pond operations · synthetic data</small></div></a><div class="meta"><span class="pill"><strong>DEMO MODE</strong> · NOT CONNECTED TO FARM</span><span class="pill" id="net">● Simulated online</span><span class="pill" id="clock">--:--:--</span><a class="pill" href="../">← Landing page</a></div></header>
-<section class="hero"><div><div class="kicker">Interactive product demonstration</div><h2>See a pond event unfold.</h2><p>Select a sample pond, change synthetic readings and inspect how the example rule and audit timeline respond.</p></div><span class="status" id="overall">NORMAL · 1 selected</span></section>
-<section class="grid">
-<div class="card"><div class="metriclabel">Selected pond · dissolved oxygen</div><div class="metric"><b id="doValue">5.8</b><span>mg/L</span></div><div class="foot" id="doFoot">Within demo range</div></div>
-<div class="card"><div class="metriclabel">Water temperature</div><div class="metric"><b id="tempValue">27.4</b><span>°C</span></div><div class="foot">Synthetic context input</div></div>
-<div class="card"><div class="metriclabel">pH</div><div class="metric"><b id="phValue">7.4</b><span>pH</span></div><div class="foot">Context only</div></div>
-<div class="card"><div class="metriclabel">Aerator command</div><div class="metric"><b id="aeratorValue">OFF</b></div><div class="foot" id="modeFoot">Automatic example mode</div></div>
-</section>
-<section class="card" style="margin-top:12px">
-<div class="head"><h3>Sample ponds</h3><span class="subtle">Select a pond to change its values</span></div>
-<div class="ponds" id="ponds"></div>
-<div class="meta-row"><span id="siteName">Sample hatchery · Pond 01</span><span id="batchName">Demo Batch A · Species: sample only</span></div>
-</section>
-<section class="middle">
-<div class="card"><div class="head"><h3>Dissolved oxygen trend</h3><span class="subtle">Last 20 synthetic samples</span></div><div class="chart"><svg viewBox="0 0 720 200" preserveAspectRatio="none"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#35c9b8" stop-opacity=".25"/><stop offset="1" stop-color="#35c9b8" stop-opacity="0"/></linearGradient></defs><g id="grid"></g><path id="area" fill="url(#fill)"/><path id="line" fill="none" stroke="#4ad9c7" stroke-width="3" stroke-linecap="round"/><circle id="point" r="5" fill="#efb55c" stroke="#fff0d1" stroke-width="2"/></svg></div><div class="subtle">The graph uses synthetic samples. It is not a live water-quality feed.</div></div>
-<div class="card"><div class="head"><h3>Sensor and control simulator</h3><span class="subtle">Illustrative state machine</span></div>
-<div class="controls">
-<div class="control"><label>DO <output id="doOut">5.8 mg/L</output></label><input id="doRange" type="range" min="0" max="9" step=".1" value="5.8"><small>Primary example trigger.</small></div>
-<div class="control"><label>Temperature <output id="tempOut">27.4 °C</output></label><input id="tempRange" type="range" min="15" max="36" step=".1" value="27.4"><small>Context only.</small></div>
-<div class="control"><label>pH <output id="phOut">7.4</output></label><input id="phRange" type="range" min="4" max="10" step=".1" value="7.4"><small>Context only.</small></div>
-<div class="control"><label>TDS <output id="tdsOut">420 ppm</output></label><input id="tdsRange" type="range" min="100" max="1200" step="10" value="420"><small>Context only.</small></div>
-</div>
-<div class="actions"><button class="btn primary" id="autoBtn">Automatic mode: ON</button><button class="btn" id="manualBtn">Manual aerator: OFF</button><button class="btn warn" id="faultBtn">Inject sensor fault</button><button class="btn" id="offlineBtn">Simulate cloud loss</button><button class="btn" id="resetBtn">Reset all ponds</button></div>
-<div class="note"><b>Fault behaviour:</b> stale/invalid sensor input raises a fault. The example inhibits automatic OFF commands and holds the current command. A production fallback policy must be approved for each site; this example is not universal safety advice.</div>
-</div></section>
-<section class="card events"><div class="head"><h3>Event and action timeline</h3><span class="subtle">Simulation audit log</span></div><div class="eventlist" id="events"></div></section>
-<div class="banner"><b>Simulation boundary:</b> All readings, ponds, seed-batch labels, network state and controller events on this page are synthetic. The DO value is not measured by a physical probe. No aerator is connected. The network-loss button changes simulated UI state only.</div>
-<div class="footer"><span>PondIQ · Make for Mysuru 2026 · Challenge 03</span><span><a href="https://github.com/PSP-YN/PondIQ">Source code ↗</a> · <a href="../">Landing page ↗</a></span></div>
-</main>
-<script>
-const $=id=>document.getElementById(id), clock=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-const mk=(id,name,batch,vals)=>({id,name,batch,do:vals[0],temp:vals[1],ph:vals[2],tds:vals[3],auto:true,aerator:false,fault:false,offline:false,hist:Array.from({length:20},(_,i)=>Math.max(0,vals[0]+Math.sin(i*.52)*.25-(i>14?.12:0))),events:[]});
-let ponds=[mk("p1","Pond 01","Demo Batch A",[5.8,27.4,7.4,420]),mk("p2","Pond 02","Demo Batch B",[3.6,28.1,7.2,460]),mk("p3","Pond 03","Demo Batch C",[2.7,29.0,7.0,510])],active="p1",cloudOffline=false;
-let current=()=>ponds.find(p=>p.id===active), time=clock;
-function log(p,level,title,detail){p.events.unshift({level,title,detail,t:time()});p.events=p.events.slice(0,18);renderEvents()}
-function risk(p){if(p.fault)return"FAULT";if(p.do<3)return"CRITICAL";if(p.do<4.5)return"WARNING";return"NORMAL"}
-function decide(p){if(!p.auto||p.fault)return;let before=p.aerator;if(p.do<4.0)p.aerator=true;else if(p.do>5.2)p.aerator=false;if(before!==p.aerator)log(p,p.aerator?"critical":"normal",p.aerator?"Example aerator command ON":"Example aerator command OFF","Pond "+p.name+": DO "+p.do.toFixed(1)+" mg/L crossed the illustrative "+(p.aerator?"ON":"recovery OFF")+" setpoint.")}
-function drawChart(p){let a=p.hist,x=i=>24+i*672/(a.length-1),y=v=>185-v/9*160,points=a.map((v,i)=>x(i)+","+y(v)).join(" ");$("line").setAttribute("d","M"+points.replaceAll(" "," L"));$("area").setAttribute("d","M24,185 L"+points.replaceAll(" "," L")+" L696,185 Z");$("point").setAttribute("cx",x(a.length-1));$("point").setAttribute("cy",y(a.at(-1)));$("grid").innerHTML=[0,3,5,7,9].map(v=>'<line x1="24" x2="696" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#294e58" stroke-dasharray="4 6"/><text x="3" y="'+(y(v)-4)+'" font-size="10" fill="#91adb4">'+v+'</text>').join("")}
-function drawPonds(){$("ponds").innerHTML=ponds.map(p=>{let r=risk(p);return '<div class="pond '+r.toLowerCase()+' '+(p.id===active?'selected':'')+'" data-id="'+p.id+'"><small><span>'+p.name+'</span><span>'+r+'</span></small><b>'+p.do.toFixed(1)+' <span style="color:var(--muted);font-size:10px">mg/L</span></b><span>'+(p.aerator?'AERATOR CMD ON':'AERATOR CMD OFF')+'</span><div class="pond-foot">'+p.batch+'</div></div>'}).join("");document.querySelectorAll(".pond").forEach(el=>el.onclick=()=>{active=el.dataset.id;paint()})}
-function renderEvents(){let p=current();$("events").innerHTML=p.events.map(e=>'<div class="event '+e.level+'"><div class="bar"></div><div><b>'+e.title+'</b><p>'+e.detail+'</p></div><time>'+e.t+'</time></div>').join("")||'<span class="subtle">No events yet for this pond. Lower DO below 4.0 mg/L to test the example state transition.</span>'}
-function paint(){let p=current(),r=risk(p);$("doValue").textContent=p.do.toFixed(1);$("tempValue").textContent=p.temp.toFixed(1);$("phValue").textContent=p.ph.toFixed(1);$("aeratorValue").textContent=p.aerator?"ON":"OFF";$("doFoot").textContent=r==="NORMAL"?"Within illustrative demo range":r==="FAULT"?"Sensor fault · inspect source":"Risk state · operator attention";$("modeFoot").textContent=p.auto?"Automatic example mode":"Manual mode · automation paused";$("overall").textContent=r+" · "+ponds.filter(x=>risk(x)==="CRITICAL").length+" critical ponds";$("overall").className="status "+(r==="CRITICAL"||r==="FAULT"?"critical":r==="WARNING"?"warning":"");$("doRange").value=p.do;$("tempRange").value=p.temp;$("phRange").value=p.ph;$("tdsRange").value=p.tds;$("doOut").textContent=p.do.toFixed(1)+" mg/L";$("tempOut").textContent=p.temp.toFixed(1)+" °C";$("phOut").textContent=p.ph.toFixed(1);$("tdsOut").textContent=Math.round(p.tds)+" ppm";$("autoBtn").textContent="Automatic mode: "+(p.auto?"ON":"OFF");$("manualBtn").textContent="Manual aerator: "+(p.aerator?"ON":"OFF");$("faultBtn").textContent=p.fault?"Clear sensor fault":"Inject sensor fault";$("offlineBtn").textContent=cloudOffline?"Restore simulated cloud":"Simulate cloud loss";$("net").textContent=cloudOffline?"● Simulated cloud offline":"● Simulated online";$("siteName").textContent="Sample hatchery · "+p.name;$("batchName").textContent=p.batch+" · synthetic record";$("autoBtn").classList.toggle("active",p.auto);$("manualBtn").classList.toggle("active",!p.auto);drawPonds();drawChart(p);renderEvents()}
-function update(k,v){let p=current();p[k]=Number(v);p.hist.push(p.do);p.hist=p.hist.slice(-20);decide(p);paint()}
-[["doRange","do"],["tempRange","temp"],["phRange","ph"],["tdsRange","tds"]].forEach(([el,k])=>$(el).addEventListener("input",e=>update(k,e.target.value)));
-$("autoBtn").onclick=()=>{let p=current();p.auto=!p.auto;log(p,"normal","Operating mode changed",p.auto?"Automatic example rules enabled.":"Automatic example rules disabled.");decide(p);paint()};
-$("manualBtn").onclick=()=>{let p=current();if(p.auto){p.auto=false;log(p,"normal","Manual mode enabled","Automatic rules paused. Operator now controls the example aerator state.")}p.aerator=!p.aerator;log(p,"normal","Manual override",p.aerator?"Example command set ON.":"Example command set OFF.");paint()};
-$("faultBtn").onclick=()=>{let p=current();p.fault=!p.fault;log(p,p.fault?"critical":"normal",p.fault?"Sensor fault injected":"Sensor fault cleared",p.fault?"Input is untrusted; automatic OFF command is inhibited in this demo.":"Input marked restored in the simulator; verify the real probe before resuming automation.");paint()};
-$("offlineBtn").onclick=()=>{cloudOffline=!cloudOffline;ponds.forEach(p=>{p.offline=cloudOffline;log(p,"warning",cloudOffline?"Cloud unavailable (simulated)":"Cloud restored (simulated)",cloudOffline?"UI shows intended local-first state. This is not a network resilience test.":"UI shows the simulated connection restored.")});paint()};
-$("resetBtn").onclick=()=>{ponds=[mk("p1","Pond 01","Demo Batch A",[5.8,27.4,7.4,420]),mk("p2","Pond 02","Demo Batch B",[3.6,28.1,7.2,460]),mk("p3","Pond 03","Demo Batch C",[2.7,29.0,7.0,510])];active="p1";cloudOffline=false;log(current(),"normal","Demo reset","Sample values restored.");decide(ponds[1]);decide(ponds[2]);paint()};
-ponds.forEach(p=>p.events=[]);log(current(),"normal","PondIQ simulator ready","Synthetic pond readings loaded. No live equipment is connected.");log(ponds[1],"warning","Sample warning state","Pond 02 starts below the illustrative warning level.");log(ponds[2],"critical","Sample critical state","Pond 03 starts below the illustrative critical level.");decide(ponds[1]);decide(ponds[2]);paint();setInterval(()=>$("clock").textContent=time(),1000);$("clock").textContent=time();
-</script></body></html>
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PondIQ Simulator — Multi-Pond Oxygen &amp; ESP32 Edge Twin</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <style>
+    .sim-layout {
+      display: grid;
+      grid-template-columns: 1.35fr 0.95fr;
+      gap: 1.25rem;
+      align-items: start;
+    }
+    @media (max-width: 1024px) {
+      .sim-layout { grid-template-columns: 1fr; }
+    }
+    .esp-board {
+      background: linear-gradient(155deg, #0b1b24, #09131a);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 1rem;
+    }
+    [data-theme="light"] .esp-board {
+      background: #f0f6f8;
+    }
+    .led-indicator {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      display: inline-block;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      transition: all 0.2s ease;
+    }
+    .led-on {
+      background: #22c55e;
+      box-shadow: 0 0 14px #22c55e, 0 0 4px #86efac inset;
+    }
+    .led-off {
+      background: #1e293b;
+    }
+    .led-fault {
+      background: #a855f7;
+      box-shadow: 0 0 12px #a855f7;
+    }
+    .hysteresis-bar {
+      position: relative;
+      height: 22px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        rgba(239, 68, 68, 0.55) 0%,
+        rgba(239, 68, 68, 0.55) 33%,
+        rgba(245, 158, 11, 0.5) 33%,
+        rgba(245, 158, 11, 0.5) 44.4%,
+        rgba(56, 189, 248, 0.45) 44.4%,
+        rgba(56, 189, 248, 0.45) 57.7%,
+        rgba(16, 185, 129, 0.5) 57.7%,
+        rgba(16, 185, 129, 0.5) 100%
+      );
+      border: 1px solid var(--border);
+      margin: 0.65rem 0 0.35rem;
+    }
+    .hysteresis-marker {
+      position: absolute;
+      top: -4px;
+      width: 4px;
+      height: 28px;
+      border-radius: 2px;
+      background: #ffffff;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.6);
+      transform: translateX(-50%);
+      transition: left 0.15s ease;
+    }
+    .gpio-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.6rem 0.75rem;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      font-size: 0.84rem;
+    }
+    .event-log {
+      max-height: 210px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .event-item {
+      padding: 0.5rem 0.7rem;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border-left: 3px solid var(--accent);
+      font-size: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="../" class="brand">
+        <span class="brand-mark">PQ</span>
+        <span>
+          PondIQ Simulator
+          <span class="brand-sub">Multi-Pond Diurnal Physics &amp; ESP32 Edge Twin</span>
+        </span>
+      </a>
+      <nav class="nav-links">
+        <a href="../" class="nav-link">Overview</a>
+        <a href="./" class="nav-link active">Simulator</a>
+        <a href="../app/" class="nav-link">Operations App</a>
+      </nav>
+      <div class="nav-actions">
+        <span id="sync-badge" class="badge badge-neutral">Standalone Browser Engine</span>
+        <button id="theme-toggle" class="btn btn-sm" type="button">Daylight Mode</button>
+        <a href="../app/" class="btn btn-primary btn-sm">Open Operations App</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Top Simulation Control Bar -->
+    <section class="card mb-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="eyebrow">Layer 1–3 Live Simulation</span>
+          <h2 class="mt-1 mb-0">Hatchery Multi-Pond Simulator</h2>
+          <p class="xs muted mb-0">
+            Test diurnal DO changes, hysteresis control (ON &lt; 4.0 · Hold 4.0–5.2 · OFF &gt; 5.2 mg/L), and fault-hold safety interlocks.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1">
+          <button id="btn-play" class="btn btn-primary btn-sm" type="button">Pause Simulation</button>
+          <select id="sim-speed" style="width:auto;" aria-label="Simulation speed">
+            <option value="1">1x Speed</option>
+            <option value="5" selected>5x Speed</option>
+            <option value="15">15x Speed</option>
+          </select>
+          <button id="btn-predawn" class="btn btn-warning btn-sm" type="button">05:00 Pre-Dawn Crash</button>
+          <button id="btn-cloudy" class="btn btn-sm" type="button">Cloudy Day</button>
+          <button id="btn-reset" class="btn btn-sm" type="button">Reset Fleet</button>
+        </div>
+      </div>
+
+      <div class="grid grid-3 mt-2" style="align-items:center;">
+        <div>
+          <label for="time-slider">Hatchery Clock: <span id="clock-label" class="mono tabular" style="color:var(--accent-bright)">05:15</span></label>
+          <input id="time-slider" type="range" min="0" max="1435" step="5" value="315" />
+        </div>
+        <div>
+          <label>Weather / Photosynthesis Factor</label>
+          <select id="weather-select">
+            <option value="sunny">Clear Sky (Normal Photosynthesis)</option>
+            <option value="cloudy">Overcast / Monsoon (Low Photosynthesis)</option>
+            <option value="bloom">Heavy Algae Respiration Night</option>
+          </select>
+        </div>
+        <div>
+          <label>Backend Persistence</label>
+          <div class="flex items-center gap-1">
+            <button id="btn-sync-toggle" class="btn btn-sm w-full" type="button">Stream to SQLite Backend: OFF</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 Pond Selector Cards -->
+    <section class="grid grid-5 mb-2" id="pond-cards"></section>
+
+    <!-- Main Split: Selected Pond Chart + ESP32 Edge Controller Twin -->
+    <section class="sim-layout">
+      <div class="grid" style="gap: 1rem;">
+        <div class="card">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <div>
+              <span id="sel-code" class="badge badge-accent">P-03</span>
+              <h3 id="sel-title" style="display:inline;margin-left:0.4rem;">Rearing Pond 03</h3>
+              <div id="sel-meta" class="xs muted mt-1">GIFT Tilapia · Biomass 610 kg · Batch MY-TIL-2611-C</div>
+            </div>
+            <div class="flex items-center gap-1">
+              <span id="sel-risk-badge" class="badge badge-critical">Critical</span>
+              <span id="sel-aerator-badge" class="badge badge-accent">Aerator ON</span>
+            </div>
+          </div>
+
+          <!-- Hysteresis Visual Bar -->
+          <div class="mt-2">
+            <div class="flex justify-between xs muted">
+              <span>Critical &lt; 3.0</span>
+              <span>ON &lt; 4.0</span>
+              <span>Hysteresis Hold (4.0–5.2)</span>
+              <span>OFF &gt; 5.2 mg/L</span>
+            </div>
+            <div class="hysteresis-bar">
+              <div id="hyst-marker" class="hysteresis-marker" style="left: 30%;"></div>
+            </div>
+          </div>
+
+          <!-- Live Trend SVG -->
+          <div id="do-chart-box" class="mt-2"></div>
+
+          <!-- Decision Reason Banner -->
+          <div id="decision-banner" class="mt-2 small" style="padding:0.7rem 0.9rem;border-radius:var(--radius-sm);background:var(--bg-input);border:1px solid var(--border);">
+            Controller decision will appear here.
+          </div>
+        </div>
+
+        <!-- Contextual Sensors & Decision Log -->
+        <div class="grid grid-2">
+          <div class="card">
+            <h3>Contextual Water-Quality Inputs</h3>
+            <p class="xs muted mb-2">Temp, pH, and TDS/EC provide operational context and range validation (DO drives auto aeration).</p>
+            <div class="grid" style="gap: 0.7rem;">
+              <div>
+                <label>Temperature (°C): <span id="val-temp" class="mono">29.8 °C</span></label>
+                <input id="slider-temp" type="range" min="15" max="38" step="0.2" value="29.8" />
+              </div>
+              <div>
+                <label>pH Level: <span id="val-ph" class="mono">6.9</span></label>
+                <input id="slider-ph" type="range" min="5.5" max="9.5" step="0.1" value="6.9" />
+              </div>
+              <div>
+                <label>TDS / EC: <span id="val-tds" class="mono">485 ppm (747 µS/cm)</span></label>
+                <input id="slider-tds" type="range" min="100" max="1500" step="10" value="485" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="flex items-center justify-between mb-1">
+              <h3 class="mb-0">Controller Trace Log</h3>
+              <span class="xs muted">Selected pond</span>
+            </div>
+            <div id="sim-event-log" class="event-log"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Virtual ESP32 Edge Controller Twin (Layer 2) -->
+      <aside class="esp-board">
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <span class="eyebrow">Layer 2 · ESP32 Digital Twin</span>
+            <h3 class="mt-1 mb-0">Edge Controller Hardware Map</h3>
+          </div>
+          <span id="esp-mode-pill" class="badge badge-accent">AUTO</span>
+        </div>
+        <p class="xs muted mb-2">
+          Mirrors <code>firmware/esp32_pondiq/esp32_pondiq.ino</code> and the Wokwi circuit pins for the selected pond.
+        </p>
+
+        <div class="grid" style="gap: 0.7rem;">
+          <div class="gpio-row">
+            <div>
+              <strong>GPIO 34 · Potentiometer (Simulated DO)</strong>
+              <div class="xs muted">Manual override / bench test input (0.0–9.0 mg/L)</div>
+            </div>
+            <span id="esp-do-readout" class="mono tabular" style="font-weight:700;">2.68 mg/L</span>
+          </div>
+          <div>
+            <input id="slider-do" type="range" min="0" max="9" step="0.05" value="2.68" />
+          </div>
+
+          <div class="gpio-row">
+            <div>
+              <strong>GPIO 26 · Green LED (Aerator Relay)</strong>
+              <div id="esp-led-text" class="xs muted">Relay energized — Aerator ON</div>
+            </div>
+            <span id="esp-led" class="led-indicator led-on"></span>
+          </div>
+
+          <div class="gpio-row">
+            <div>
+              <strong>GPIO 27 · Fault Injection Pushbutton</strong>
+              <div class="xs muted">Simulates broken probe / invalid signal; inhibits auto-OFF</div>
+            </div>
+            <button id="btn-esp-fault" class="btn btn-fault btn-sm" type="button">Inject Fault</button>
+          </div>
+
+          <div class="gpio-row">
+            <div>
+              <strong>GPIO 14 · Mode Toggle Button</strong>
+              <div class="xs muted">Switch between AUTO hysteresis &amp; MANUAL override</div>
+            </div>
+            <button id="btn-esp-mode" class="btn btn-sm" type="button">Toggle Mode</button>
+          </div>
+
+          <div id="manual-controls" class="gpio-row" style="display:none;">
+            <div>
+              <strong>Manual Relay Override</strong>
+              <div class="xs muted">Direct operator actuation while in MANUAL</div>
+            </div>
+            <button id="btn-manual-relay" class="btn btn-primary btn-sm" type="button">Toggle Aerator</button>
+          </div>
+        </div>
+
+        <div class="mt-3" style="border-top:1px solid var(--border);padding-top:0.85rem;">
+          <div class="flex items-center justify-between mb-1">
+            <strong class="small">Live Edge JSON Telemetry Packet</strong>
+            <button id="btn-push-once" class="btn btn-sm" type="button">Push Packet to API</button>
+          </div>
+          <pre id="json-preview" class="mono xs" style="margin:0;padding:0.75rem;border-radius:var(--radius-sm);background:var(--bg-input);border:1px solid var(--border);overflow-x:auto;"></pre>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script src="../assets/shared.js"></script>
+  <script>
+    initThemeToggle();
+
+    const INITIAL_PONDS = [
+      { id: "pond-01", code: "P-01", name: "Broodstock Alpha", species: "Catla", batch: "MY-CAT-2611-A", biomass: 480, do: 5.85, temp: 27.4, ph: 7.5, tds: 340, mode: "AUTO", aeratorOn: false, fault: false, respRate: 0.045 },
+      { id: "pond-02", code: "P-02", name: "Nursery Tank 02", species: "Rohu", batch: "MY-ROH-2611-B", biomass: 195, do: 3.72, temp: 28.6, ph: 7.2, tds: 410, mode: "AUTO", aeratorOn: true, fault: false, respRate: 0.055 },
+      { id: "pond-03", code: "P-03", name: "Rearing Pond 03", species: "GIFT Tilapia", batch: "MY-TIL-2611-C", biomass: 610, do: 2.68, temp: 29.8, ph: 6.9, tds: 485, mode: "AUTO", aeratorOn: true, fault: false, respRate: 0.072 },
+      { id: "pond-04", code: "P-04", name: "Fry Conditioning 04", species: "Mrigal", batch: "MY-MRI-2611-D", biomass: 110, do: 4.80, temp: 27.9, ph: 7.4, tds: 365, mode: "AUTO", aeratorOn: true, fault: true, respRate: 0.038 },
+      { id: "pond-05", code: "P-05", name: "Fingerling Grow-out 05", species: "Common Carp", batch: "MY-CRP-2611-E", biomass: 340, do: 6.24, temp: 26.8, ph: 7.6, tds: 310, mode: "AUTO", aeratorOn: false, fault: false, respRate: 0.042 },
+    ];
+
+    let state = {
+      running: true,
+      minutesOfDay: 315, // 05:15 AM
+      weather: "sunny",
+      speed: 5,
+      selectedId: "pond-03",
+      backendOnline: false,
+      syncEnabled: false,
+      apiToken: null,
+      ponds: [],
+    };
+
+    function cloneInitialPonds() {
+      return INITIAL_PONDS.map((p) => {
+        const decision = evaluatePondControl({
+          do_mg_l: p.fault ? null : p.do,
+          previous_aerator_on: p.aeratorOn,
+          mode: p.mode,
+          temp_c: p.temp,
+          ph: p.ph,
+          tds_ppm: p.tds,
+          fault_injected: p.fault,
+        });
+        const hist = [];
+        for (let i = 0; i < 16; i++) {
+          const v = p.fault && i === 15 ? null : Number((p.do + (15 - i) * 0.06).toFixed(2));
+          hist.push({
+            do_mg_l: v,
+            valid: v === null ? 0 : 1,
+            risk_status: v === null ? "Fault" : classifyRisk(v, true),
+            aerator_commanded: decision.aerator_command ? 1 : 0,
+          });
+        }
+        return {
+          ...p,
+          aeratorOn: decision.aerator_command,
+          risk: decision.risk_status,
+          lastDecision: decision,
+          history: hist,
+          logs: [{ time: formatClock(315), msg: decision.decision_reason, risk: decision.risk_status }],
+        };
+      });
+    }
+
+    function formatClock(mins) {
+      const m = ((Math.floor(mins) % 1440) + 1440) % 1440;
+      const hh = String(Math.floor(m / 60)).padStart(2, "0");
+      const mm = String(m % 60).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+
+    function getSelectedPond() {
+      return state.ponds.find((p) => p.id === state.selectedId) || state.ponds[0];
+    }
+
+    function logPondEvent(pond, msg, risk) {
+      pond.logs.unshift({ time: formatClock(state.minutesOfDay), msg, risk });
+      if (pond.logs.length > 30) pond.logs.pop();
+    }
+
+    function evaluateAndRecord(pond, sourceNote = null) {
+      const prevAerator = pond.aeratorOn;
+      const prevRisk = pond.risk;
+      const decision = evaluatePondControl({
+        do_mg_l: pond.fault ? null : pond.do,
+        previous_aerator_on: prevAerator,
+        mode: pond.mode,
+        manual_aerator_on: pond.aeratorOn,
+        temp_c: pond.temp,
+        ph: pond.ph,
+        tds_ppm: pond.tds,
+        fault_injected: pond.fault,
+      });
+      pond.aeratorOn = decision.aerator_command;
+      pond.risk = decision.risk_status;
+      pond.lastDecision = decision;
+      pond.history.push({
+        do_mg_l: pond.fault ? null : Number(pond.do.toFixed(2)),
+        valid: decision.validation.valid ? 1 : 0,
+        risk_status: decision.risk_status,
+        aerator_commanded: decision.aerator_command ? 1 : 0,
+      });
+      if (pond.history.length > 28) pond.history.shift();
+
+      if (sourceNote) {
+        logPondEvent(pond, sourceNote, decision.risk_status);
+      } else if (prevAerator !== pond.aeratorOn || prevRisk !== pond.risk) {
+        logPondEvent(pond, decision.decision_reason, decision.risk_status);
+      }
+      return decision;
+    }
+
+    function stepSimulation() {
+      state.minutesOfDay = (state.minutesOfDay + 5) % 1440;
+      const hour = state.minutesOfDay / 60;
+      const sunFactor = Math.max(0, Math.sin(((hour - 6) / 12) * Math.PI));
+      const weatherMult = state.weather === "sunny" ? 1.0 : state.weather === "cloudy" ? 0.45 : 0.25;
+      const nightAlgaePenalty = state.weather === "bloom" && sunFactor === 0 ? 0.04 : 0;
+
+      state.ponds.forEach((p) => {
+        if (!p.fault) {
+          const photosynthesis = 0.085 * sunFactor * weatherMult;
+          const tempStress = (p.temp - 26) * 0.004;
+          const aeratorGain = p.aeratorOn ? 0.14 * Math.max(0.15, (8.2 - p.do) / 5.0) : 0;
+          const delta = photosynthesis + aeratorGain - p.respRate - tempStress - nightAlgaePenalty;
+          p.do = Number(Math.max(1.2, Math.min(8.6, p.do + delta)).toFixed(2));
+        }
+        evaluateAndRecord(p);
+      });
+
+      if (state.syncEnabled && state.backendOnline) {
+        const sel = getSelectedPond();
+        pushTelemetryPacket(sel, true);
+      }
+      renderAll();
+    }
+
+    async function ensureOperatorToken() {
+      if (state.apiToken) return state.apiToken;
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: "integrator", password: "pondiq123" }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        state.apiToken = data.token;
+        return state.apiToken;
+      } catch {
+        return null;
+      }
+    }
+
+    async function pushTelemetryPacket(pond, silent = false) {
+      if (!state.backendOnline) {
+        if (!silent) showToast("Backend server is not running (standalone mode active).", "warning");
+        return;
+      }
+      const token = await ensureOperatorToken();
+      if (!token) {
+        if (!silent) showToast("Could not authenticate with backend API.", "error");
+        return;
+      }
+      try {
+        const res = await fetch("/api/telemetry", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            pond_id: pond.id,
+            do_mg_l: pond.fault ? null : pond.do,
+            temp_c: pond.temp,
+            ph: pond.ph,
+            tds_ppm: pond.tds,
+            fault_injected: pond.fault,
+            mode: pond.mode,
+            manual_aerator_on: pond.aeratorOn,
+            source: "WEB_SIMULATOR",
+          }),
+        });
+        if (res.ok && !silent) {
+          showToast(`Pushed ${pond.code} telemetry packet to SQLite backend.`);
+        }
+      } catch (e) {
+        if (!silent) showToast("Failed to reach backend API.", "error");
+      }
+    }
+
+    function renderAll() {
+      document.getElementById("clock-label").textContent = formatClock(state.minutesOfDay);
+      document.getElementById("time-slider").value = state.minutesOfDay;
+
+      // Render 5 pond selector cards
+      const cardsEl = document.getElementById("pond-cards");
+      cardsEl.innerHTML = state.ponds
+        .map((p) => {
+          const selected = p.id === state.selectedId ? "card-selected" : "";
+          const doTxt = p.fault ? "FAULT" : `${p.do.toFixed(2)}`;
+          return `<button type="button" class="card card-interactive ${selected}" data-pond="${p.id}" style="text-align:left;cursor:pointer;">
+            <div class="flex items-center justify-between mb-1">
+              <strong class="small">${p.code}</strong>
+              <span class="badge ${riskBadgeClass(p.risk)}">${p.risk}</span>
+            </div>
+            <div class="small" style="font-weight:700;">${p.name}</div>
+            <div class="flex items-center justify-between mt-2">
+              <span class="kpi-value tabular" style="font-size:1.35rem;">${doTxt} <span class="xs muted" style="font-weight:500;">${p.fault ? "" : "mg/L"}</span></span>
+              <span class="badge ${p.aeratorOn ? "badge-accent" : "badge-neutral"}">${p.aeratorOn ? "ON" : "OFF"}</span>
+            </div>
+          </button>`;
+        })
+        .join("");
+
+      cardsEl.querySelectorAll("[data-pond]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.selectedId = btn.dataset.pond;
+          renderAll();
+        });
+      });
+
+      const pond = getSelectedPond();
+      document.getElementById("sel-code").textContent = pond.code;
+      document.getElementById("sel-title").textContent = pond.name;
+      document.getElementById("sel-meta").textContent = `${pond.species} · Biomass ${pond.biomass} kg · Batch ${pond.batch}`;
+
+      const riskBadge = document.getElementById("sel-risk-badge");
+      riskBadge.className = `badge ${riskBadgeClass(pond.risk)}`;
+      riskBadge.textContent = pond.risk;
+
+      const aerBadge = document.getElementById("sel-aerator-badge");
+      aerBadge.className = `badge ${pond.aeratorOn ? "badge-accent" : "badge-neutral"}`;
+      aerBadge.textContent = pond.fault
+        ? `Interlock Hold ${pond.aeratorOn ? "ON" : "OFF"}`
+        : `Aerator ${pond.aeratorOn ? "ON" : "OFF"} (${pond.mode})`;
+
+      const markerPct = pond.fault ? 0 : Math.min(100, Math.max(0, (pond.do / 9.0) * 100));
+      document.getElementById("hyst-marker").style.left = `${markerPct}%`;
+      document.getElementById("decision-banner").textContent = pond.lastDecision.decision_reason;
+
+      renderDOChart(document.getElementById("do-chart-box"), pond.history, 4.0, 5.2);
+
+      // Contextual sliders
+      document.getElementById("slider-temp").value = pond.temp;
+      document.getElementById("val-temp").textContent = `${pond.temp.toFixed(1)} °C`;
+      document.getElementById("slider-ph").value = pond.ph;
+      document.getElementById("val-ph").textContent = `${pond.ph.toFixed(1)}`;
+      document.getElementById("slider-tds").value = pond.tds;
+      document.getElementById("val-tds").textContent = `${pond.tds} ppm (${Math.round(pond.tds * 1.54)} µS/cm)`;
+
+      // ESP32 Twin
+      document.getElementById("esp-mode-pill").textContent = pond.mode;
+      document.getElementById("slider-do").value = pond.do;
+      document.getElementById("esp-do-readout").textContent = pond.fault ? "FAULT" : `${pond.do.toFixed(2)} mg/L`;
+      const led = document.getElementById("esp-led");
+      led.className = `led-indicator ${pond.fault ? "led-fault" : pond.aeratorOn ? "led-on" : "led-off"}`;
+      document.getElementById("esp-led-text").textContent = pond.fault
+        ? `Fault active — holding relay ${pond.aeratorOn ? "ON" : "OFF"}`
+        : pond.aeratorOn
+        ? "Relay energized — Aerator ON"
+        : "Relay idle — Aerator OFF";
+
+      document.getElementById("btn-esp-fault").textContent = pond.fault ? "Clear Fault" : "Inject Fault";
+      document.getElementById("manual-controls").style.display = pond.mode === "MANUAL" ? "flex" : "none";
+
+      // Logs
+      document.getElementById("sim-event-log").innerHTML = pond.logs
+        .slice(0, 12)
+        .map(
+          (l) => `<div class="event-item">
+            <div class="flex justify-between xs muted">
+              <span class="mono">${l.time}</span>
+              <span>${l.risk}</span>
+            </div>
+            <div>${l.msg}</div>
+          </div>`
+        )
+        .join("");
+
+      // JSON packet
+      const packet = {
+        pond_id: pond.id,
+        device_id: `PONDIQ-ESP32-0${pond.code.slice(-1)}`,
+        do_mg_l: pond.fault ? null : Number(pond.do.toFixed(2)),
+        temp_c: pond.temp,
+        ph: pond.ph,
+        tds_ppm: pond.tds,
+        fault_injected: pond.fault,
+        mode: pond.mode,
+        aerator_command: pond.aeratorOn,
+        risk_status: pond.risk,
+      };
+      document.getElementById("json-preview").textContent = JSON.stringify(packet, null, 2);
+    }
+
+    // Initialize
+    state.ponds = cloneInitialPonds();
+    renderAll();
+
+    checkBackendAvailable().then((ok) => {
+      state.backendOnline = ok;
+      const badge = document.getElementById("sync-badge");
+      if (ok) {
+        badge.textContent = "Backend Available";
+        badge.className = "badge badge-normal";
+      }
+    });
+
+    let timer = setInterval(() => {
+      if (state.running) stepSimulation();
+    }, 1800);
+
+    function restartTimer() {
+      clearInterval(timer);
+      const ms = state.speed === 1 ? 2600 : state.speed === 5 ? 1400 : 600;
+      timer = setInterval(() => {
+        if (state.running) stepSimulation();
+      }, ms);
+    }
+
+    document.getElementById("btn-play").addEventListener("click", (e) => {
+      state.running = !state.running;
+      e.target.textContent = state.running ? "Pause Simulation" : "Resume Simulation";
+    });
+
+    document.getElementById("sim-speed").addEventListener("change", (e) => {
+      state.speed = Number(e.target.value);
+      restartTimer();
+    });
+
+    document.getElementById("time-slider").addEventListener("input", (e) => {
+      state.minutesOfDay = Number(e.target.value);
+      renderAll();
+    });
+
+    document.getElementById("weather-select").addEventListener("change", (e) => {
+      state.weather = e.target.value;
+    });
+
+    document.getElementById("btn-predawn").addEventListener("click", () => {
+      state.minutesOfDay = 300; // 05:00
+      state.ponds.forEach((p) => {
+        if (!p.fault) {
+          p.do = Number(Math.max(1.8, p.do - 1.35).toFixed(2));
+        }
+        evaluateAndRecord(p, "Pre-dawn respiration drop scenario applied (05:00 AM)");
+      });
+      renderAll();
+      showToast("Simulated 05:00 AM pre-dawn oxygen drop across ponds.", "warning");
+    });
+
+    document.getElementById("btn-cloudy").addEventListener("click", () => {
+      state.weather = "cloudy";
+      document.getElementById("weather-select").value = "cloudy";
+      showToast("Switched weather to Overcast / Low Photosynthesis.");
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      state.minutesOfDay = 315;
+      state.weather = "sunny";
+      document.getElementById("weather-select").value = "sunny";
+      state.ponds = cloneInitialPonds();
+      renderAll();
+      showToast("Fleet reset to initial hatchery conditions.");
+    });
+
+    document.getElementById("btn-sync-toggle").addEventListener("click", (e) => {
+      if (!state.backendOnline) {
+        showToast("Start the Python backend server to stream telemetry to SQLite.", "warning");
+        return;
+      }
+      state.syncEnabled = !state.syncEnabled;
+      e.target.textContent = `Stream to SQLite Backend: ${state.syncEnabled ? "ON" : "OFF"}`;
+      e.target.className = `btn btn-sm w-full ${state.syncEnabled ? "btn-primary" : ""}`;
+      if (state.syncEnabled) {
+        pushTelemetryPacket(getSelectedPond(), false);
+      }
+    });
+
+    // ESP32 Twin & Contextual Sliders
+    document.getElementById("slider-do").addEventListener("input", (e) => {
+      const p = getSelectedPond();
+      p.do = Number(e.target.value);
+      evaluateAndRecord(p);
+      renderAll();
+    });
+
+    document.getElementById("slider-temp").addEventListener("input", (e) => {
+      const p = getSelectedPond();
+      p.temp = Number(e.target.value);
+      evaluateAndRecord(p);
+      renderAll();
+    });
+
+    document.getElementById("slider-ph").addEventListener("input", (e) => {
+      const p = getSelectedPond();
+      p.ph = Number(e.target.value);
+      evaluateAndRecord(p);
+      renderAll();
+    });
+
+    document.getElementById("slider-tds").addEventListener("input", (e) => {
+      const p = getSelectedPond();
+      p.tds = Number(e.target.value);
+      evaluateAndRecord(p);
+      renderAll();
+    });
+
+    document.getElementById("btn-esp-fault").addEventListener("click", () => {
+      const p = getSelectedPond();
+      p.fault = !p.fault;
+      evaluateAndRecord(
+        p,
+        p.fault ? "GPIO 27 Fault injected — safety interlock holding relay" : "GPIO 27 Fault cleared — normal sensing restored"
+      );
+      renderAll();
+    });
+
+    document.getElementById("btn-esp-mode").addEventListener("click", () => {
+      const p = getSelectedPond();
+      p.mode = p.mode === "AUTO" ? "MANUAL" : "AUTO";
+      evaluateAndRecord(p, `GPIO 14 Mode toggled to ${p.mode}`);
+      renderAll();
+    });
+
+    document.getElementById("btn-manual-relay").addEventListener("click", () => {
+      const p = getSelectedPond();
+      if (p.mode !== "MANUAL") return;
+      p.aeratorOn = !p.aeratorOn;
+      evaluateAndRecord(p, `MANUAL relay switched ${p.aeratorOn ? "ON" : "OFF"}`);
+      renderAll();
+    });
+
+    document.getElementById("btn-push-once").addEventListener("click", () => {
+      pushTelemetryPacket(getSelectedPond(), false);
+    });
+  </script>
+</body>
+</html>

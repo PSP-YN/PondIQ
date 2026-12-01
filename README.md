@@ -1,63 +1,41 @@
-# PondIQ
+# PondIQ — Freshwater Hatchery Oxygen-Safety & Operations Platform
 
-**Freshwater Hatchery Oxygen Safety and Operations Platform**
-**Make for Mysuru 2026 · Challenge 03: Aeration Management for Fish Pond**
+> **Know the pond. Understand the risk. Trace the response.**
 
-PondIQ is a proposed vendor-neutral operations layer for freshwater hatcheries. Its product hypothesis is to connect supported, documented existing pond equipment to an auditable workflow: sensor quality, explainable alerts, operator acknowledgement, shift handover, device state and recovery review.
+PondIQ is a full-stack freshwater hatchery operations and oxygen-safety platform built across 5 connected layers:
 
-## Public project links
+1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with realistic diurnal physics in the interactive simulator.
+2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
+3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
+4. **Layer 4 — Backend & SQLite Store**: Thread-safe Python HTTP+JSON server (`backend/server.py`) with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an immutable audit log with role-based access control.
+5. **Layer 5 — Operator Application & Simulator**:
+   - **Landing Page** (`docs/index.html` / `/`)
+   - **Interactive Multi-Pond Simulator** (`docs/simulator/index.html` / `/simulator/`)
+   - **Role-Based Operations App** (`docs/app/index.html` / `/app/`) supporting all 6 hatchery roles: Farm Owner, Hatchery Manager, Pond Operator, Technician, System Administrator, and Equipment Integrator.
 
-- Website: https://psp-yn.github.io/PondIQ/
-- Interactive simulator: https://psp-yn.github.io/PondIQ/simulator/
-- Source repository: https://github.com/PSP-YN/PondIQ
+## Quick Start
 
-## Repository contents
+### 1. Run the Full-Stack Server (Recommended)
+```bash
+python -m backend.server --port 8080
+```
+Then open:
+- Landing Page: `http://127.0.0.1:8080/`
+- Interactive Simulator: `http://127.0.0.1:8080/simulator/`
+- Live Operations Platform: `http://127.0.0.1:8080/app/`
 
-- `docs/index.html` - public product landing page.
-- `docs/simulator/` - multi-pond interactive simulator using synthetic data.
-- `firmware/`, `src/`, `sketch.ino`, `diagram.json`, `wokwi/` - ESP32 reference firmware and Wokwi circuit description.
-- `tests/` - example controller state-machine unit tests.
-- `demo/` - earlier single-pond browser demonstration.
-- `tools/` - local build scripts for the pitch deck and supporting documents.
+### 2. Run Automated Tests
+```bash
+python -m unittest discover -s tests -v
+```
 
-**Submission files are intentionally kept outside this public repository.** The private submission folder on the development laptop is `~/Downloads/PondIQ_Submission_Ready/`. It contains the introduction, methodology, problem scope, presentation, poster, architecture diagram and supporting documents as separate files.
+### 3. Demo Role Credentials
+All demo accounts use password `pondiq123` (and the Operations App includes a one-click role switcher):
+- `operator` (Pond Operator)
+- `manager` (Hatchery Manager)
+- `owner` (Farm Owner)
+- `technician` (Technician)
+- `admin` (System Administrator)
+- `integrator` (Equipment Integrator)
 
-## Verified prototype status
-
-- Landing page and simulator are static web assets.
-- Simulator readings, ponds and seed-batch labels are synthetic.
-- ESP32 reference firmware compiles for the ESP32 Dev Module.
-- Five example controller-state unit tests pass.
-- Wokwi circuit files are prepared; a live Wokwi run is not claimed.
-- No real DO/pH/TDS sensors, live aerator or vendor-device integration are connected.
-- No farm pilot, paid customer, customer LOI, measured energy savings or fish-mortality reduction is claimed.
-
-## Run locally
-
-Start the website from the `docs` directory:
-
-    cd docs
-    python3 -m http.server 4173
-
-Open:
-
-- http://localhost:4173/
-- http://localhost:4173/simulator/
-
-Build the ESP32 reference firmware:
-
-    pio run
-
-Run the example tests:
-
-    python3 -m unittest discover -s tests -v
-
-## Product boundary
-
-PondIQ does not claim that dissolved-oxygen sensing or automatic aeration is new. Commercial products already provide substantial overlapping capabilities. The differentiating workflow hypothesis must be validated against hatchery operators and their installed products.
-
-The simulator does not measure real water. Its example setpoints are not operating recommendations. Actual thresholds require site- and species-specific approval. Any live aerator integration requires an authorised interface, calibrated sensors, qualified electrical review, manual override, local fallback behaviour and a field rollback plan.
-
-## Submission materials
-
-Submission documents and visual assets are not stored on GitHub. Keep the files in the separate `PondIQ_Submission_Ready` folder and upload only what the organiser's portal permits.
+> **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment.
