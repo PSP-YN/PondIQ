@@ -1,0 +1,1142 @@
+"""PondIQ Layer 4 & 5: Thread-safe HTTP+JSON backend server and static docs host."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import mimetypes
+import secrets
+import sqlite3
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import parse_qs, urlparse
+
+from backend.control_logic import evaluate_pond_control
+from backend.database import (
+    DEFAULT_DB_PATH,
+    ROLE_PERMISSIONS,
+    append_audit,
+    hash_password,
+    init_db,
+    seed_demo_data,
+    utc_now_iso,
+)
+
+DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
+
+
+class PondIQApp:
+    """Application state & SQLite operations for PondIQ."""
+
+    def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
+        self.db_path = Path(db_path)
+        self.lock = threading.RLock()
+        self.conn = init_db(self.db_path, seed=True)
+
+    def close(self) -> None:
+        with self.lock:
+            self.conn.close()
+
+    def _rows_to_dicts(self, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+        return [dict(r) for r in rows]
+
+    def authenticate_token(self, token: Optional[str]) -> Optional[dict[str, Any]]:
+        if not token:
+            return None
+        with self.lock:
+            row = self.conn.execute(
+                """
+                SELECT u.id, u.username, u.display_name, u.role, u.active
+                FROM sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token = ? AND u.active = 1
+                """,
+                (token,),
+            ).fetchone()
+            if not row:
+                return None
+            user = dict(row)
+            user["permissions"] = sorted(ROLE_PERMISSIONS.get(user["role"], set()))
+            return user
+
+    def authenticate_device(self, api_key: Optional[str]) -> Optional[dict[str, Any]]:
+        if not api_key:
+            return None
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT * FROM devices WHERE api_key = ?", (api_key,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def login(self, username: str, password: str) -> Optional[dict[str, Any]]:
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT * FROM users WHERE username = ? AND active = 1",
+                (username.strip().lower(),),
+            ).fetchone()
+            if not row:
+                return None
+            if row["password_hash"] != hash_password(password):
+                return None
+            token = secrets.token_urlsafe(24)
+            self.conn.execute(
+                "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
+                (token, row["id"], utc_now_iso()),
+            )
+            self.conn.commit()
+            user = {
+                "id": row["id"],
+                "username": row["username"],
+                "display_name": row["display_name"],
+                "role": row["role"],
+                "permissions": sorted(ROLE_PERMISSIONS.get(row["role"], set())),
+            }
+            return {"token": token, "user": user}
+
+    def list_users(self) -> list[dict[str, Any]]:
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT id, username, display_name, role, active, created_at FROM users ORDER BY created_at ASC"
+            ).fetchall()
+            users = self._rows_to_dicts(rows)
+            for u in users:
+                u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
+            return users
+
+    def get_overview(self) -> dict[str, Any]:
+        with self.lock:
+            farm = dict(self.conn.execute("SELECT * FROM farms LIMIT 1").fetchone())
+            ponds = self._rows_to_dicts(
+                self.conn.execute("SELECT * FROM ponds ORDER BY code ASC").fetchall()
+            )
+            for p in ponds:
+                recent = self._rows_to_dicts(
+                    self.conn.execute(
+                        """
+                        SELECT id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm, valid,
+                               validation_reason, risk_status, aerator_commanded,
+                               aerator_feedback, source, recorded_at
+                        FROM readings
+                        WHERE pond_id = ?
+                        ORDER BY id DESC
+                        LIMIT 24
+                        """,
+                        (p["id"],),
+                    ).fetchall()
+                )
+                p["recent_readings"] = list(reversed(recent))
+
+            alerts = self._rows_to_dicts(
+                self.conn.execute(
+                    """
+                    SELECT a.*, p.code AS pond_code, p.name AS pond_name
+                    FROM alerts a
+                    JOIN ponds p ON p.id = a.pond_id
+                    ORDER BY
+                        CASE a.status WHEN 'OPEN' THEN 0 WHEN 'ACKNOWLEDGED' THEN 1 ELSE 2 END,
+                        a.id DESC
+                    LIMIT 40
+                    """
+                ).fetchall()
+            )
+            devices = self._rows_to_dicts(
+                self.conn.execute(
+                    """
+                    SELECT d.*, p.code AS pond_code, p.name AS pond_name
+                    FROM devices d
+                    JOIN ponds p ON p.id = d.pond_id
+                    ORDER BY d.hardware_id ASC
+                    """
+                ).fetchall()
+            )
+            calibrations = self._rows_to_dicts(
+                self.conn.execute(
+                    """
+                    SELECT c.*, p.code AS pond_code, d.hardware_id
+                    FROM calibrations c
+                    JOIN ponds p ON p.id = c.pond_id
+                    JOIN devices d ON d.id = c.device_id
+                    ORDER BY c.id DESC
+                    LIMIT 25
+                    """
+                ).fetchall()
+            )
+            handovers = self._rows_to_dicts(
+                self.conn.execute(
+                    "SELECT * FROM shift_handovers ORDER BY id DESC LIMIT 15"
+                ).fetchall()
+            )
+            commands = self._rows_to_dicts(
+                self.conn.execute(
+                    """
+                    SELECT c.*, p.code AS pond_code, p.name AS pond_name
+                    FROM commands c
+                    JOIN ponds p ON p.id = c.pond_id
+                    ORDER BY c.id DESC
+                    LIMIT 25
+                    """
+                ).fetchall()
+            )
+            audit_logs = self._rows_to_dicts(
+                self.conn.execute(
+                    "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 60"
+                ).fetchall()
+            )
+
+            counts = {"Normal": 0, "Warning": 0, "Critical": 0, "Fault": 0}
+            active_aerators = 0
+            total_energy_kwh = 0.0
+            total_biomass_kg = 0.0
+            for p in ponds:
+                counts[p["current_risk"]] = counts.get(p["current_risk"], 0) + 1
+                if p["aerator_commanded"]:
+                    active_aerators += 1
+                total_energy_kwh += float(p["energy_kwh"] or 0.0)
+                total_biomass_kg += float(p["biomass_kg"] or 0.0)
+
+            open_alerts = sum(1 for a in alerts if a["status"] == "OPEN")
+            acked_alerts = sum(1 for a in alerts if a["status"] == "ACKNOWLEDGED")
+
+            return {
+                "farm": farm,
+                "summary": {
+                    "total_ponds": len(ponds),
+                    "risk_counts": counts,
+                    "active_aerators": active_aerators,
+                    "open_alerts": open_alerts,
+                    "acknowledged_alerts": acked_alerts,
+                    "total_energy_kwh": round(total_energy_kwh, 2),
+                    "total_biomass_kg": round(total_biomass_kg, 1),
+                    "server_time": utc_now_iso(),
+                },
+                "ponds": ponds,
+                "alerts": alerts,
+                "devices": devices,
+                "calibrations": calibrations,
+                "handovers": handovers,
+                "commands": commands,
+                "audit_logs": audit_logs,
+            }
+
+    def ingest_telemetry(
+        self,
+        payload: dict[str, Any],
+        actor_name: str,
+        actor_role: str,
+    ) -> tuple[int, dict[str, Any]]:
+        pond_id = payload.get("pond_id")
+        if not pond_id:
+            return 400, {"error": "pond_id is required"}
+
+        with self.lock:
+            pond_row = self.conn.execute(
+                "SELECT * FROM ponds WHERE id = ? OR code = ?", (pond_id, pond_id)
+            ).fetchone()
+            if not pond_row:
+                return 404, {"error": f"Pond '{pond_id}' not found"}
+            pond = dict(pond_row)
+
+            do_mg_l = payload.get("do_mg_l")
+            temp_c = payload.get("temp_c", pond["current_temp"])
+            ph = payload.get("ph", pond["current_ph"])
+            tds_ppm = payload.get("tds_ppm", pond["current_tds"])
+            fault_injected = bool(payload.get("fault_injected", False))
+            source = str(payload.get("source") or "API_INGEST")
+            mode = str(payload.get("mode") or pond["mode"]).upper()
+            manual_target = payload.get("manual_aerator_on")
+
+            decision = evaluate_pond_control(
+                do_mg_l=do_mg_l,
+                previous_aerator_on=bool(pond["aerator_commanded"]),
+                mode=mode,
+                manual_aerator_on=manual_target,
+                on_threshold=float(pond["on_threshold"]),
+                off_threshold=float(pond["off_threshold"]),
+                temp_c=temp_c,
+                ph=ph,
+                tds_ppm=tds_ppm,
+                fault_injected=fault_injected,
+            )
+
+            now = utc_now_iso()
+            prev_cmd = bool(pond["aerator_commanded"])
+            new_cmd = decision.aerator_command
+            feedback = "CONFIRMED_ON" if new_cmd else "CONFIRMED_OFF"
+            ec_us_cm = round(float(tds_ppm) * 1.54, 1) if tds_ppm is not None else None
+
+            # Accumulate small runtime increment when aerator is running
+            add_hours = round(1.0 / 60.0, 4) if new_cmd else 0.0
+            new_runtime = round(float(pond["runtime_hours"]) + add_hours, 3)
+            new_energy = round(new_runtime * float(pond["aerator_kw"]), 2)
+
+            device_row = self.conn.execute(
+                "SELECT id FROM devices WHERE pond_id = ? LIMIT 1", (pond["id"],)
+            ).fetchone()
+            device_id = payload.get("device_id") or (device_row["id"] if device_row else None)
+
+            if device_id:
+                self.conn.execute(
+                    "UPDATE devices SET status = ?, last_heartbeat = ? WHERE id = ?",
+                    ("FAULT" if not decision.validation.valid else "ONLINE", now, device_id),
+                )
+
+            self.conn.execute(
+                """
+                UPDATE ponds
+                SET mode = ?,
+                    aerator_commanded = ?,
+                    aerator_feedback = ?,
+                    runtime_hours = ?,
+                    energy_kwh = ?,
+                    current_do = ?,
+                    current_temp = ?,
+                    current_ph = ?,
+                    current_tds = ?,
+                    current_risk = ?,
+                    fault_active = ?,
+                    fault_reason = ?,
+                    last_reading_at = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    decision.mode,
+                    1 if new_cmd else 0,
+                    feedback,
+                    new_runtime,
+                    new_energy,
+                    float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else (None if fault_injected else do_mg_l),
+                    temp_c,
+                    ph,
+                    tds_ppm,
+                    decision.risk_status,
+                    0 if decision.validation.valid else 1,
+                    decision.validation.reason,
+                    now,
+                    now,
+                    pond["id"],
+                ),
+            )
+
+            self.conn.execute(
+                """
+                INSERT INTO readings (
+                    pond_id, device_id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm,
+                    valid, validation_reason, risk_status, aerator_commanded,
+                    aerator_feedback, source, recorded_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pond["id"],
+                    device_id,
+                    do_mg_l,
+                    temp_c,
+                    ph,
+                    tds_ppm,
+                    ec_us_cm,
+                    1 if decision.validation.valid else 0,
+                    decision.validation.reason,
+                    decision.risk_status,
+                    1 if new_cmd else 0,
+                    feedback,
+                    source,
+                    now,
+                ),
+            )
+
+            if new_cmd != prev_cmd:
+                self.conn.execute(
+                    """
+                    INSERT INTO commands (pond_id, requested_by, mode, target_state, feedback_state, reason, created_at, confirmed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        pond["id"],
+                        actor_name,
+                        decision.mode,
+                        1 if new_cmd else 0,
+                        feedback,
+                        decision.decision_reason,
+                        now,
+                        now,
+                    ),
+                )
+                append_audit(
+                    self.conn,
+                    "AERATOR_CMD",
+                    actor_name,
+                    actor_role,
+                    f"{pond['code']} aerator -> {'ON' if new_cmd else 'OFF'} ({decision.mode})",
+                    pond_id=pond["id"],
+                    details={"reason": decision.decision_reason, "feedback": feedback},
+                    created_at=now,
+                )
+
+            if decision.interlock_active and not pond["fault_active"]:
+                append_audit(
+                    self.conn,
+                    "FAULT_INTERLOCK_HOLD",
+                    "Safety Interlock",
+                    actor_role,
+                    f"{pond['code']} sensor fault ({decision.validation.reason}): auto-OFF inhibited, held {'ON' if new_cmd else 'OFF'}",
+                    pond_id=pond["id"],
+                    details=decision.to_dict(),
+                    created_at=now,
+                )
+
+            created_alert = None
+            if decision.risk_status in ("Critical", "Warning", "Fault"):
+                existing = self.conn.execute(
+                    """
+                    SELECT id FROM alerts
+                    WHERE pond_id = ? AND severity = ? AND status IN ('OPEN', 'ACKNOWLEDGED')
+                    LIMIT 1
+                    """,
+                    (pond["id"], decision.risk_status),
+                ).fetchone()
+                if not existing:
+                    title_map = {
+                        "Critical": f"Critically low DO in {pond['name']}",
+                        "Warning": f"DO declining in {pond['name']}",
+                        "Fault": f"Sensor fault interlock active in {pond['name']}",
+                    }
+                    cur = self.conn.execute(
+                        """
+                        INSERT INTO alerts (pond_id, severity, title, message, status, do_at_trigger, triggered_at)
+                        VALUES (?, ?, ?, ?, 'OPEN', ?, ?)
+                        """,
+                        (
+                            pond["id"],
+                            decision.risk_status,
+                            title_map[decision.risk_status],
+                            decision.decision_reason,
+                            do_mg_l if decision.validation.valid else None,
+                            now,
+                        ),
+                    )
+                    created_alert = cur.lastrowid
+                    append_audit(
+                        self.conn,
+                        "ALERT_TRIGGERED",
+                        actor_name,
+                        actor_role,
+                        f"{decision.risk_status} alert raised on {pond['code']}: {decision.decision_reason}",
+                        pond_id=pond["id"],
+                        details={"alert_id": created_alert, "do_mg_l": do_mg_l},
+                        created_at=now,
+                    )
+
+            self.conn.commit()
+            updated_pond = dict(
+                self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond["id"],)).fetchone()
+            )
+            return 200, {
+                "pond": updated_pond,
+                "decision": decision.to_dict(),
+                "alert_created_id": created_alert,
+            }
+
+    def command_pond(
+        self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Pond not found"}
+            pond = dict(row)
+
+            mode = str(payload.get("mode", pond["mode"])).upper()
+            if mode not in ("AUTO", "MANUAL"):
+                return 400, {"error": "mode must be AUTO or MANUAL"}
+
+            target_state = payload.get("target_state")
+            if mode == "MANUAL" and target_state is None:
+                target_state = bool(pond["aerator_commanded"])
+
+            decision = evaluate_pond_control(
+                do_mg_l=pond["current_do"],
+                previous_aerator_on=bool(pond["aerator_commanded"]),
+                mode=mode,
+                manual_aerator_on=bool(target_state) if target_state is not None else None,
+                on_threshold=float(pond["on_threshold"]),
+                off_threshold=float(pond["off_threshold"]),
+                temp_c=pond["current_temp"],
+                ph=pond["current_ph"],
+                tds_ppm=pond["current_tds"],
+                fault_injected=bool(pond["fault_active"]),
+            )
+
+            now = utc_now_iso()
+            feedback = str(
+                payload.get("simulate_feedback")
+                or ("CONFIRMED_ON" if decision.aerator_command else "CONFIRMED_OFF")
+            )
+            self.conn.execute(
+                """
+                UPDATE ponds
+                SET mode = ?, aerator_commanded = ?, aerator_feedback = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (decision.mode, 1 if decision.aerator_command else 0, feedback, now, pond_id),
+            )
+            self.conn.execute(
+                """
+                INSERT INTO commands (pond_id, requested_by, mode, target_state, feedback_state, reason, created_at, confirmed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pond_id,
+                    user["display_name"],
+                    decision.mode,
+                    1 if decision.aerator_command else 0,
+                    feedback,
+                    decision.decision_reason,
+                    now,
+                    now,
+                ),
+            )
+            append_audit(
+                self.conn,
+                "AERATOR_CMD",
+                user["display_name"],
+                user["role"],
+                f"{pond['code']} set to {decision.mode}, aerator {'ON' if decision.aerator_command else 'OFF'} ({feedback})",
+                pond_id=pond_id,
+                details=decision.to_dict(),
+                created_at=now,
+            )
+            self.conn.commit()
+            updated = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone())
+            return 200, {"pond": updated, "decision": decision.to_dict()}
+
+    def configure_pond(
+        self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Pond not found"}
+            pond = dict(row)
+
+            on_t = float(payload.get("on_threshold", pond["on_threshold"]))
+            off_t = float(payload.get("off_threshold", pond["off_threshold"]))
+            if on_t >= off_t:
+                return 400, {"error": "on_threshold must be strictly lower than off_threshold for hysteresis"}
+
+            species = str(payload.get("species", pond["species"]))
+            seed_batch = str(payload.get("seed_batch_code", pond["seed_batch_code"]))
+            stocking = int(payload.get("stocking_count", pond["stocking_count"]))
+            biomass = float(payload.get("biomass_kg", pond["biomass_kg"]))
+            aerator_kw = float(payload.get("aerator_kw", pond["aerator_kw"]))
+
+            now = utc_now_iso()
+            self.conn.execute(
+                """
+                UPDATE ponds
+                SET species = ?, seed_batch_code = ?, stocking_count = ?, biomass_kg = ?,
+                    on_threshold = ?, off_threshold = ?, aerator_kw = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (species, seed_batch, stocking, biomass, on_t, off_t, aerator_kw, now, pond_id),
+            )
+            append_audit(
+                self.conn,
+                "POND_CONFIG",
+                user["display_name"],
+                user["role"],
+                f"Updated {pond['code']} config (batch {seed_batch}, hysteresis {on_t:.1f}–{off_t:.1f} mg/L)",
+                pond_id=pond_id,
+                details=payload,
+                created_at=now,
+            )
+            self.conn.commit()
+            updated = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone())
+            return 200, {"pond": updated}
+
+    def set_pond_fault(
+        self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        fault_active = bool(payload.get("fault_active", True))
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Pond not found"}
+            pond = dict(row)
+            restored_do = payload.get("do_mg_l", 5.1 if not fault_active else None)
+            return self.ingest_telemetry(
+                {
+                    "pond_id": pond_id,
+                    "do_mg_l": None if fault_active else restored_do,
+                    "temp_c": pond["current_temp"],
+                    "ph": pond["current_ph"],
+                    "tds_ppm": pond["current_tds"],
+                    "fault_injected": fault_active,
+                    "source": "TECHNICIAN_CONSOLE",
+                },
+                actor_name=user["display_name"],
+                actor_role=user["role"],
+            )
+
+    def acknowledge_alert(
+        self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Alert not found"}
+            alert = dict(row)
+            if alert["status"] == "RESOLVED":
+                return 400, {"error": "Alert is already resolved"}
+
+            note = str(payload.get("note") or "Acknowledged by operator; inspecting pond.").strip()
+            now = utc_now_iso()
+            self.conn.execute(
+                """
+                UPDATE alerts
+                SET status = 'ACKNOWLEDGED', acknowledged_by = ?, acknowledged_at = ?, ack_note = ?
+                WHERE id = ?
+                """,
+                (user["display_name"], now, note, alert_id),
+            )
+            append_audit(
+                self.conn,
+                "ALERT_ACK",
+                user["display_name"],
+                user["role"],
+                f"Acknowledged alert #{alert_id} ({alert['title']}): {note}",
+                pond_id=alert["pond_id"],
+                details={"alert_id": alert_id, "note": note},
+                created_at=now,
+            )
+            self.conn.commit()
+            updated = dict(self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
+            return 200, {"alert": updated}
+
+    def verify_recovery(
+        self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Alert not found"}
+            alert = dict(row)
+            pond = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (alert["pond_id"],)).fetchone())
+
+            recovery_do = payload.get("recovery_do", pond["current_do"])
+            if pond["fault_active"] or recovery_do is None:
+                return 400, {"error": "Cannot verify recovery while sensor fault is active"}
+            if float(recovery_do) < 4.0 and not payload.get("force_verify", False):
+                return 400, {
+                    "error": f"Current DO ({float(recovery_do):.2f} mg/L) is still below 4.0 mg/L. Confirm recovery after DO stabilizes or clear fault."
+                }
+
+            note = str(
+                payload.get("note")
+                or f"Recovery verified: DO stabilized at {float(recovery_do):.2f} mg/L and equipment confirmed."
+            ).strip()
+            now = utc_now_iso()
+            self.conn.execute(
+                """
+                UPDATE alerts
+                SET status = 'RESOLVED',
+                    acknowledged_by = COALESCE(acknowledged_by, ?),
+                    acknowledged_at = COALESCE(acknowledged_at, ?),
+                    resolved_by = ?,
+                    resolved_at = ?,
+                    recovery_do = ?,
+                    recovery_note = ?
+                WHERE id = ?
+                """,
+                (user["display_name"], now, user["display_name"], now, float(recovery_do), note, alert_id),
+            )
+            append_audit(
+                self.conn,
+                "RECOVERY_VERIFIED",
+                user["display_name"],
+                user["role"],
+                f"Verified recovery for alert #{alert_id} on {pond['code']} at {float(recovery_do):.2f} mg/L",
+                pond_id=pond["id"],
+                details={"alert_id": alert_id, "recovery_do": float(recovery_do), "note": note},
+                created_at=now,
+            )
+            self.conn.commit()
+            updated = dict(self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
+            return 200, {"alert": updated}
+
+    def record_calibration(
+        self, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        device_id = payload.get("device_id")
+        parameter = str(payload.get("parameter") or "DO (mg/L)")
+        ref_val = payload.get("reference_value")
+        meas_val = payload.get("measured_value")
+        notes = str(payload.get("notes") or "")
+        if not device_id or ref_val is None or meas_val is None:
+            return 400, {"error": "device_id, reference_value, and measured_value are required"}
+
+        with self.lock:
+            dev = self.conn.execute("SELECT * FROM devices WHERE id = ?", (device_id,)).fetchone()
+            if not dev:
+                return 404, {"error": "Device not found"}
+            offset_val = round(float(ref_val) - float(meas_val), 3)
+            now = utc_now_iso()
+            cur = self.conn.execute(
+                """
+                INSERT INTO calibrations (device_id, pond_id, parameter, offset_value, reference_value, measured_value, performed_by, notes, calibrated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    device_id,
+                    dev["pond_id"],
+                    parameter,
+                    offset_val,
+                    float(ref_val),
+                    float(meas_val),
+                    user["display_name"],
+                    notes,
+                    now,
+                ),
+            )
+            self.conn.execute(
+                "UPDATE devices SET status = 'ONLINE', last_heartbeat = ? WHERE id = ?",
+                (now, device_id),
+            )
+            append_audit(
+                self.conn,
+                "CALIBRATION",
+                user["display_name"],
+                user["role"],
+                f"Calibrated {dev['hardware_id']} ({parameter}, offset {offset_val:+.3f})",
+                pond_id=dev["pond_id"],
+                details={"calibration_id": cur.lastrowid, "offset": offset_val, "notes": notes},
+                created_at=now,
+            )
+            self.conn.commit()
+            return 201, {"id": cur.lastrowid, "offset_value": offset_val}
+
+    def register_device(
+        self, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        pond_id = payload.get("pond_id")
+        hardware_id = str(payload.get("hardware_id") or "").strip()
+        device_type = str(payload.get("device_type") or "ESP32 Edge Gateway")
+        protocol = str(payload.get("protocol") or "HTTP-JSON")
+        firmware = str(payload.get("firmware_version") or "v1.4.2")
+        if not pond_id or not hardware_id:
+            return 400, {"error": "pond_id and hardware_id are required"}
+
+        with self.lock:
+            pond = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
+            if not pond:
+                return 404, {"error": "Pond not found"}
+            existing = self.conn.execute(
+                "SELECT id FROM devices WHERE hardware_id = ?", (hardware_id,)
+            ).fetchone()
+            if existing:
+                return 400, {"error": f"hardware_id '{hardware_id}' already registered"}
+            dev_id = f"dev-{secrets.token_hex(4)}"
+            api_key = f"pk_live_{secrets.token_hex(8)}"
+            now = utc_now_iso()
+            self.conn.execute(
+                """
+                INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol, firmware_version, status, last_heartbeat, api_key, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'ONLINE', ?, ?, ?)
+                """,
+                (dev_id, pond_id, hardware_id, device_type, protocol, firmware, now, api_key, now),
+            )
+            append_audit(
+                self.conn,
+                "DEVICE_REGISTERED",
+                user["display_name"],
+                user["role"],
+                f"Registered device {hardware_id} ({protocol}) on {pond['code']}",
+                pond_id=pond_id,
+                details={"device_id": dev_id, "hardware_id": hardware_id},
+                created_at=now,
+            )
+            self.conn.commit()
+            created = dict(self.conn.execute("SELECT * FROM devices WHERE id = ?", (dev_id,)).fetchone())
+            return 201, {"device": created}
+
+    def create_handover(
+        self, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        shift_name = str(payload.get("shift_name") or "Shift Handover").strip()
+        incoming_user = str(payload.get("incoming_user") or "Next Shift Lead").strip()
+        priority_ponds = str(payload.get("priority_ponds") or "All normal").strip()
+        summary = str(payload.get("summary") or "").strip()
+        if not summary:
+            return 400, {"error": "summary is required"}
+
+        with self.lock:
+            now = utc_now_iso()
+            cur = self.conn.execute(
+                """
+                INSERT INTO shift_handovers (farm_id, shift_name, outgoing_user, incoming_user, priority_ponds, summary, created_at)
+                VALUES ('farm-mysuru-01', ?, ?, ?, ?, ?, ?)
+                """,
+                (shift_name, user["display_name"], incoming_user, priority_ponds, summary, now),
+            )
+            append_audit(
+                self.conn,
+                "SHIFT_HANDOVER",
+                user["display_name"],
+                user["role"],
+                f"Shift handover ({shift_name}) to {incoming_user}: {priority_ponds}",
+                details={"handover_id": cur.lastrowid},
+                created_at=now,
+            )
+            self.conn.commit()
+            row = dict(
+                self.conn.execute("SELECT * FROM shift_handovers WHERE id = ?", (cur.lastrowid,)).fetchone()
+            )
+            return 201, {"handover": row}
+
+    def export_report_csv(self) -> str:
+        overview = self.get_overview()
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "Pond Code",
+            "Pond Name",
+            "Species",
+            "Seed Batch",
+            "Biomass (kg)",
+            "Current DO (mg/L)",
+            "Temp (C)",
+            "pH",
+            "TDS (ppm)",
+            "Risk Status",
+            "Mode",
+            "Aerator Feedback",
+            "Runtime (hrs)",
+            "Energy (kWh)",
+        ])
+        for p in overview["ponds"]:
+            writer.writerow([
+                p["code"],
+                p["name"],
+                p["species"],
+                p["seed_batch_code"],
+                p["biomass_kg"],
+                p["current_do"] if p["current_do"] is not None else "FAULT",
+                p["current_temp"],
+                p["current_ph"],
+                p["current_tds"],
+                p["current_risk"],
+                p["mode"],
+                p["aerator_feedback"],
+                p["runtime_hours"],
+                p["energy_kwh"],
+            ])
+        return buf.getvalue()
+
+    def reset_demo(self) -> dict[str, Any]:
+        with self.lock:
+            for table in [
+                "audit_logs",
+                "shift_handovers",
+                "commands",
+                "alerts",
+                "readings",
+                "calibrations",
+                "devices",
+                "ponds",
+                "sessions",
+                "users",
+                "farms",
+            ]:
+                self.conn.execute(f"DELETE FROM {table};")
+            self.conn.commit()
+            seed_demo_data(self.conn)
+            return {"status": "reset_complete"}
+
+
+def make_handler(app: PondIQApp):
+    class PondIQHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *args: Any) -> None:
+            # Keep server output clean during tests and runs
+            return
+
+        def _send_json(self, status: int, data: Any) -> None:
+            body = json.dumps(data).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_text(self, status: int, text: str, content_type: str = "text/plain; charset=utf-8") -> None:
+            body = text.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            return json.loads(raw.decode("utf-8"))
+
+        def _current_user(self) -> Optional[dict[str, Any]]:
+            auth = self.headers.get("Authorization", "")
+            if auth.startswith("Bearer "):
+                return app.authenticate_token(auth[7:].strip())
+            return None
+
+        def _require_permission(self, permission: str) -> Optional[dict[str, Any]]:
+            user = self._current_user()
+            if not user:
+                self._send_json(401, {"error": "Authentication required"})
+                return None
+            if permission not in user["permissions"]:
+                self._send_json(
+                    403,
+                    {
+                        "error": f"Role '{user['role']}' lacks permission '{permission}'",
+                        "required_permission": permission,
+                    },
+                )
+                return None
+            return user
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+
+            if path == "/api/health":
+                self._send_json(200, {"status": "ok", "service": "PondIQ", "time": utc_now_iso()})
+                return
+            if path == "/api/overview":
+                self._send_json(200, app.get_overview())
+                return
+            if path == "/api/users":
+                self._send_json(200, {"users": app.list_users()})
+                return
+            if path == "/api/auth/me":
+                user = self._current_user()
+                if not user:
+                    self._send_json(401, {"error": "Not authenticated"})
+                    return
+                self._send_json(200, {"user": user})
+                return
+            if path == "/api/reports/export":
+                user = self._require_permission("export_reports")
+                if not user:
+                    return
+                qs = parse_qs(parsed.query)
+                fmt = qs.get("format", ["csv"])[0]
+                if fmt == "json":
+                    self._send_json(200, app.get_overview())
+                else:
+                    csv_data = app.export_report_csv()
+                    body = csv_data.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Disposition", 'attachment; filename="pondiq-hatchery-report.csv"')
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                return
+
+            if path.startswith("/api/"):
+                self._send_json(404, {"error": f"Unknown endpoint {path}"})
+                return
+
+            self._serve_static(path)
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            try:
+                payload = self._read_json()
+            except Exception as exc:
+                self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+                return
+
+            if path == "/api/auth/login":
+                username = str(payload.get("username") or "")
+                password = str(payload.get("password") or "")
+                res = app.login(username, password)
+                if not res:
+                    self._send_json(401, {"error": "Invalid username or password"})
+                    return
+                self._send_json(200, res)
+                return
+
+            if path == "/api/telemetry":
+                device_key = self.headers.get("X-Device-Key") or payload.get("api_key")
+                device = app.authenticate_device(device_key)
+                user = self._current_user()
+                if device:
+                    actor_name = device["hardware_id"]
+                    actor_role = "integrator"
+                    payload.setdefault("pond_id", device["pond_id"])
+                    payload.setdefault("device_id", device["id"])
+                elif user and (
+                    "ingest_telemetry" in user["permissions"]
+                    or "command_aerator" in user["permissions"]
+                    or "manage_faults" in user["permissions"]
+                ):
+                    actor_name = user["display_name"]
+                    actor_role = user["role"]
+                else:
+                    self._send_json(401, {"error": "Valid user token with telemetry permission or X-Device-Key required"})
+                    return
+                status, data = app.ingest_telemetry(payload, actor_name, actor_role)
+                self._send_json(status, data)
+                return
+
+            if path == "/api/reset-demo":
+                res = app.reset_demo()
+                self._send_json(200, res)
+                return
+
+            if path == "/api/calibrations":
+                user = self._require_permission("calibrate_sensor")
+                if not user:
+                    return
+                status, data = app.record_calibration(payload, user)
+                self._send_json(status, data)
+                return
+
+            if path == "/api/devices":
+                user = self._require_permission("manage_devices")
+                if not user:
+                    return
+                status, data = app.register_device(payload, user)
+                self._send_json(status, data)
+                return
+
+            if path == "/api/handovers":
+                user = self._require_permission("create_handover")
+                if not user:
+                    return
+                status, data = app.create_handover(payload, user)
+                self._send_json(status, data)
+                return
+
+            parts = [p for p in path.split("/") if p]
+            # /api/ponds/<id>/command | config | fault
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "ponds":
+                pond_id, action = parts[2], parts[3]
+                if action == "command":
+                    user = self._require_permission("command_aerator")
+                    if not user:
+                        return
+                    status, data = app.command_pond(pond_id, payload, user)
+                    self._send_json(status, data)
+                    return
+                if action == "config":
+                    user = self._require_permission("configure_pond")
+                    if not user:
+                        return
+                    status, data = app.configure_pond(pond_id, payload, user)
+                    self._send_json(status, data)
+                    return
+                if action == "fault":
+                    user = self._require_permission("manage_faults")
+                    if not user:
+                        return
+                    status, data = app.set_pond_fault(pond_id, payload, user)
+                    self._send_json(status, data)
+                    return
+
+            # /api/alerts/<id>/acknowledge | verify
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "alerts":
+                try:
+                    alert_id = int(parts[2])
+                except ValueError:
+                    self._send_json(400, {"error": "Invalid alert ID"})
+                    return
+                action = parts[3]
+                if action == "acknowledge":
+                    user = self._require_permission("ack_alert")
+                    if not user:
+                        return
+                    status, data = app.acknowledge_alert(alert_id, payload, user)
+                    self._send_json(status, data)
+                    return
+                if action == "verify":
+                    user = self._require_permission("verify_recovery")
+                    if not user:
+                        return
+                    status, data = app.verify_recovery(alert_id, payload, user)
+                    self._send_json(status, data)
+                    return
+
+            self._send_json(404, {"error": f"Unknown endpoint {path}"})
+
+        def _serve_static(self, req_path: str) -> None:
+            clean = req_path.lstrip("/")
+            if not clean:
+                target = DOCS_DIR / "index.html"
+            else:
+                candidate = (DOCS_DIR / clean).resolve()
+                if not str(candidate).startswith(str(DOCS_DIR.resolve())):
+                    self._send_text(403, "Forbidden")
+                    return
+                if candidate.is_dir():
+                    target = candidate / "index.html"
+                else:
+                    target = candidate
+
+            if not target.exists() or not target.is_file():
+                self._send_text(404, f"Not Found: {req_path}")
+                return
+
+            mime, _ = mimetypes.guess_type(str(target))
+            content = target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mime or "application/octet-stream")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
+    return PondIQHandler
+
+
+def run_server(host: str = "127.0.0.1", port: int = 8080, db_path: Path | str = DEFAULT_DB_PATH) -> None:
+    app = PondIQApp(db_path=db_path)
+    server = ThreadingHTTPServer((host, port), make_handler(app))
+    print(f"PondIQ server listening on http://{host}:{port}")
+    print(f"  Landing page : http://{host}:{port}/")
+    print(f"  Simulator    : http://{host}:{port}/simulator/")
+    print(f"  Operations UI: http://{host}:{port}/app/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        app.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run PondIQ full-stack server")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--db", default=str(DEFAULT_DB_PATH))
+    args = parser.parse_args()
+    run_server(host=args.host, port=args.port, db_path=args.db)

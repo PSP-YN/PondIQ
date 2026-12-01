@@ -1,0 +1,201 @@
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from backend.server import PondIQApp, make_handler
+
+
+class TestPondIQApiAndWorkflow(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_pondiq.db"
+        self.app = PondIQApp(db_path=self.db_path)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.port}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.app.close()
+        self.tmpdir.cleanup()
+
+    def _request(self, method: str, path: str, body=None, headers=None):
+        hdrs = dict(headers or {})
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=hdrs, method=method)
+        try:
+            with urllib.request.urlopen(req) as resp:
+                raw = resp.read().decode("utf-8")
+                ct = resp.headers.get("Content-Type", "")
+                return resp.status, (json.loads(raw) if "application/json" in ct else raw)
+        except urllib.error.HTTPError as err:
+            raw = err.read().decode("utf-8")
+            return err.code, json.loads(raw)
+
+    def _login(self, username: str) -> str:
+        status, res = self._request("POST", "/api/auth/login", {"username": username, "password": "pondiq123"})
+        self.assertEqual(status, 200)
+        return res["token"]
+
+    def test_static_pages_served(self):
+        for route in ["/", "/simulator/", "/app/", "/assets/styles.css", "/assets/shared.js"]:
+            status, body = self._request("GET", route)
+            self.assertEqual(status, 200, f"Failed serving {route}")
+            self.assertTrue(len(body) > 100)
+
+    def test_rbac_enforcement_across_roles(self):
+        owner_tok = self._login("owner")
+        # Owner is read-only for actuation and faults
+        status, _ = self._request(
+            "POST",
+            "/api/ponds/pond-03/command",
+            {"mode": "MANUAL", "target_state": False},
+            {"Authorization": f"Bearer {owner_tok}"},
+        )
+        self.assertEqual(status, 403)
+
+        # Owner can export CSV report
+        status, csv_text = self._request(
+            "GET",
+            "/api/reports/export?format=csv",
+            headers={"Authorization": f"Bearer {owner_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("Broodstock Alpha", csv_text)
+
+    def test_full_closed_loop_monitor_ack_recover_verify_audit(self):
+        op_tok = self._login("operator")
+        mgr_tok = self._login("manager")
+        tech_tok = self._login("technician")
+        admin_tok = self._login("admin")
+
+        # 1. Admin registers a new device and gets an API key
+        status, dev_res = self._request(
+            "POST",
+            "/api/devices",
+            {"pond_id": "pond-01", "hardware_id": "PONDIQ-ESP32-TEST99"},
+            {"Authorization": f"Bearer {admin_tok}"},
+        )
+        self.assertEqual(status, 201)
+        device_key = dev_res["device"]["api_key"]
+
+        # 2. Device pushes critical DO telemetry via X-Device-Key -> triggers Aerator ON & Critical Alert
+        status, tel_res = self._request(
+            "POST",
+            "/api/telemetry",
+            {"do_mg_l": 2.45, "temp_c": 29.1, "ph": 7.2, "tds_ppm": 355},
+            {"X-Device-Key": device_key},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(tel_res["decision"]["risk_status"], "Critical")
+        self.assertTrue(tel_res["decision"]["aerator_command"])
+        alert_id = tel_res["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+
+        # 3. Operator acknowledges the alert
+        status, ack_res = self._request(
+            "POST",
+            f"/api/alerts/{alert_id}/acknowledge",
+            {"note": "Checked pond-01 paddlewheel"},
+            {"Authorization": f"Bearer {op_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(ack_res["alert"]["status"], "ACKNOWLEDGED")
+
+        # 4. Verifying recovery while DO is still 2.45 must be rejected
+        status, _ = self._request(
+            "POST",
+            f"/api/alerts/{alert_id}/verify",
+            {"note": "Premature verify"},
+            {"Authorization": f"Bearer {op_tok}"},
+        )
+        self.assertEqual(status, 400)
+
+        # 5. Telemetry recovers above OFF threshold (5.5 mg/L) -> Aerator turns OFF
+        status, rec_res = self._request(
+            "POST",
+            "/api/telemetry",
+            {"do_mg_l": 5.5, "temp_c": 28.0, "ph": 7.4, "tds_ppm": 350},
+            {"X-Device-Key": device_key},
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(rec_res["decision"]["aerator_command"])
+        self.assertEqual(rec_res["decision"]["risk_status"], "Normal")
+
+        # 6. Operator verifies recovery -> Alert RESOLVED
+        status, ver_res = self._request(
+            "POST",
+            f"/api/alerts/{alert_id}/verify",
+            {"note": "Confirmed DO stabilized at 5.5 mg/L"},
+            {"Authorization": f"Bearer {op_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(ver_res["alert"]["status"], "RESOLVED")
+
+        # 7. Technician calibrates device & clears fault on pond-04
+        status, cal_res = self._request(
+            "POST",
+            "/api/calibrations",
+            {
+                "device_id": "dev-esp32-04",
+                "parameter": "DO (mg/L)",
+                "reference_value": 8.20,
+                "measured_value": 8.05,
+                "notes": "Replaced probe membrane",
+            },
+            {"Authorization": f"Bearer {tech_tok}"},
+        )
+        self.assertEqual(status, 201)
+        self.assertAlmostEqual(cal_res["offset_value"], 0.15, places=2)
+
+        # 8. Manager validates hysteresis config guard & submits shift handover
+        status, _ = self._request(
+            "POST",
+            "/api/ponds/pond-01/config",
+            {"on_threshold": 5.5, "off_threshold": 4.0},
+            {"Authorization": f"Bearer {mgr_tok}"},
+        )
+        self.assertEqual(status, 400)
+
+        status, ho_res = self._request(
+            "POST",
+            "/api/handovers",
+            {
+                "shift_name": "Day -> Night",
+                "incoming_user": "Karthik Gowda",
+                "priority_ponds": "Pond 01 recovered",
+                "summary": "All aerators responsive and verified.",
+            },
+            {"Authorization": f"Bearer {mgr_tok}"},
+        )
+        self.assertEqual(status, 201)
+
+        # 9. Verify full audit trail exists in overview
+        status, ov = self._request("GET", "/api/overview")
+        self.assertEqual(status, 200)
+        event_types = {log["event_type"] for log in ov["audit_logs"]}
+        for expected in [
+            "DEVICE_REGISTERED",
+            "AERATOR_CMD",
+            "ALERT_TRIGGERED",
+            "ALERT_ACK",
+            "RECOVERY_VERIFIED",
+            "CALIBRATION",
+            "SHIFT_HANDOVER",
+        ]:
+            self.assertIn(expected, event_types)
+
+
+if __name__ == "__main__":
+    unittest.main()
