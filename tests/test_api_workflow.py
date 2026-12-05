@@ -8,6 +8,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from backend.server import PondIQApp, make_handler
+from backend.database import init_db
 
 
 class TestPondIQApiAndWorkflow(unittest.TestCase):
@@ -221,6 +222,34 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         command = overview["commands"][0]
         self.assertEqual(command["feedback_state"], "UNVERIFIED")
         self.assertIsNone(command["confirmed_at"])
+
+
+    def test_legacy_command_feedback_labels_are_downgraded_on_migration(self):
+        legacy_path = Path(self.tmpdir.name) / "legacy_feedback.db"
+        conn = init_db(legacy_path, seed=True)
+        conn.execute("UPDATE ponds SET aerator_feedback = 'CONFIRMED_ON' WHERE id = 'pond-03'")
+        conn.execute("UPDATE readings SET aerator_feedback = 'CONFIRMED_ON'")
+        conn.execute("UPDATE commands SET feedback_state = 'CONFIRMED_ON', confirmed_at = created_at")
+        conn.commit()
+        conn.close()
+
+        migrated = init_db(legacy_path, seed=False)
+        try:
+            pond = migrated.execute(
+                "SELECT aerator_feedback FROM ponds WHERE id = 'pond-03'"
+            ).fetchone()
+            reading = migrated.execute(
+                "SELECT aerator_feedback FROM readings LIMIT 1"
+            ).fetchone()
+            command = migrated.execute(
+                "SELECT feedback_state, confirmed_at FROM commands LIMIT 1"
+            ).fetchone()
+            self.assertEqual(pond["aerator_feedback"], "UNVERIFIED")
+            self.assertEqual(reading["aerator_feedback"], "UNVERIFIED")
+            self.assertEqual(command["feedback_state"], "UNVERIFIED")
+            self.assertIsNone(command["confirmed_at"])
+        finally:
+            migrated.close()
 
 
 if __name__ == "__main__":
