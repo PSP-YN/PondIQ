@@ -1,13 +1,13 @@
-# PondIQ — Freshwater Hatchery Oxygen-Safety & Operations Platform
+# PondIQ — Freshwater Hatchery Operations Prototype
 
 > **Know the pond. Understand the risk. Trace the response.**
 
-PondIQ is a full-stack freshwater hatchery operations and oxygen-safety platform built across 5 connected layers:
+PondIQ is an engineering prototype exploring a freshwater hatchery operations and oxygen-safety workflow across five connected layers:
 
-1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with realistic diurnal physics in the interactive simulator.
+1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
 2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
 3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
-4. **Layer 4 — Backend & SQLite Store**: Thread-safe Python HTTP+JSON server (`backend/server.py`) with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an immutable audit log with role-based access control.
+4. **Layer 4 — Backend & SQLite Store**: Thread-safe Python HTTP+JSON server (`backend/server.py`) with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
 5. **Layer 5 — Operator Application & Simulator**:
    - **Landing Page** (`docs/index.html` / `/`)
    - **Interactive Multi-Pond Simulator** (`docs/simulator/index.html` / `/simulator/`)
