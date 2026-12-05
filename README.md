@@ -38,4 +38,10 @@ All demo accounts use password `pondiq123` (and the Operations App includes a on
 - `admin` (System Administrator)
 - `integrator` (Equipment Integrator)
 
-> **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment.
+> **Demo-only security warning:** The seeded accounts and shared password are public demonstration credentials. Do not reuse them or expose this demo backend to the internet. The current authentication and device-key handling are not production hardened.
+
+> **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment. The browser simulator uses synthetic readings; the ESP32 proof-of-concept uses a potentiometer and LED, not a real DO probe or aerator.
+
+## Engineering readiness
+
+See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria.
