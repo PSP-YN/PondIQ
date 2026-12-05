@@ -255,6 +255,7 @@
       overview: null,
       users: [],
       authMessage: "Not signed in",
+      deviceKeyOnce: null,
     };
 
     async function apiFetch(url, options = {}) {
@@ -886,6 +887,7 @@
               <strong class="small">New device credential — copy it now</strong>
               <p class="xs muted mb-1">This secret is shown once. Store it in the device's protected configuration; it cannot be retrieved from the database later.</p>
               <code id="device-key-value" class="mono"></code>
+              <button id="btn-dismiss-device-key" class="btn btn-sm mt-1" type="button">Dismiss secret</button>
             </div>
           </div>
         </div>
@@ -935,6 +937,16 @@
         </div>
       `;
 
+      if (appState.deviceKeyOnce) {
+        const keyResult = document.getElementById("device-key-result");
+        keyResult.style.display = "block";
+        document.getElementById("device-key-value").textContent = appState.deviceKeyOnce;
+        document.getElementById("btn-dismiss-device-key").addEventListener("click", () => {
+          appState.deviceKeyOnce = null;
+          keyResult.style.display = "none";
+        });
+      }
+
       document.getElementById("cal-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -964,11 +976,9 @@
             method: "POST",
             body: JSON.stringify(Object.fromEntries(fd.entries())),
           });
+          appState.deviceKeyOnce = result.api_key_once || null;
           showToast("Registered device. Copy its credential now; it will not be shown again.");
           await loadOverview();
-          const keyResult = document.getElementById("device-key-result");
-          document.getElementById("device-key-value").textContent = result.api_key_once || "Credential was not returned.";
-          keyResult.style.display = result.api_key_once ? "block" : "none";
         } catch (err) {
           showToast(err.message, "error");
         }
