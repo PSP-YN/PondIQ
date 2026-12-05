@@ -120,6 +120,23 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([pond["id"] for pond in other_overview["ponds"]], ["pond-other"])
 
+        status, _ = self.request_json(
+            "/api/ponds/pond-other/command",
+            method="POST",
+            payload={"mode": "MANUAL", "target_state": True},
+            token=multi_farm_user["token"],
+            farm_id="farm-mysuru-01",
+        )
+        self.assertEqual(status, 404)
+        status, _ = self.request_json(
+            "/api/ponds/pond-other/command",
+            method="POST",
+            payload={"mode": "MANUAL", "target_state": True},
+            token=multi_farm_user["token"],
+            farm_id="farm-other",
+        )
+        self.assertEqual(status, 200)
+
     def test_device_key_cannot_spoof_another_pond(self):
         from backend.database import hash_device_api_key
 
