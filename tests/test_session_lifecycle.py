@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 import tempfile
 import unittest
@@ -22,10 +23,18 @@ class TestSessionLifecycle(unittest.TestCase):
         self.assertIsNotNone(result)
         token = result["token"]
         row = self.app.conn.execute(
-            "SELECT created_at, expires_at FROM sessions WHERE token = ?", (token,)
+            "SELECT created_at, expires_at FROM sessions WHERE token = ?", (hashlib.sha256(token.encode("utf-8")).hexdigest(),)
         ).fetchone()
         self.assertIsNotNone(row["expires_at"])
         self.assertGreater(row["expires_at"], row["created_at"])
+        self.assertIsNotNone(self.app.authenticate_token(token))
+
+    def test_bearer_token_is_hashed_at_rest(self):
+        result = self.app.login("operator", "pondiq123")
+        token = result["token"]
+        stored = self.app.conn.execute("SELECT token FROM sessions").fetchone()["token"]
+        self.assertNotEqual(stored, token)
+        self.assertEqual(stored, hashlib.sha256(token.encode("utf-8")).hexdigest())
         self.assertIsNotNone(self.app.authenticate_token(token))
 
     def test_expired_session_is_rejected(self):
@@ -33,7 +42,7 @@ class TestSessionLifecycle(unittest.TestCase):
         token = result["token"]
         self.app.conn.execute(
             "UPDATE sessions SET expires_at = ? WHERE token = ?",
-            ("2000-01-01T00:00:00+00:00", token),
+            ("2000-01-01T00:00:00+00:00", hashlib.sha256(token.encode("utf-8")).hexdigest()),
         )
         self.app.conn.commit()
         self.assertIsNone(self.app.authenticate_token(token))
