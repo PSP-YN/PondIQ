@@ -293,7 +293,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         password = str(payload.get("password") or "")
         client_ip = _client_ip(request, pond_app)
         try:
-            allowed, retry_after = pond_app.login_limiter.check(client_ip, username)
+            allowed, retry_after, reservation = pond_app.login_limiter.check(client_ip, username)
         except RateLimitUnavailable:
             raise APIError(503, {"error": "Login protection is temporarily unavailable"})
         if not allowed:
@@ -304,13 +304,9 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             )
         result = pond_app.login(username, password)
         if not result:
-            try:
-                pond_app.login_limiter.record_failure(client_ip, username)
-            except RateLimitUnavailable:
-                raise APIError(503, {"error": "Login protection is temporarily unavailable"})
             raise APIError(401, {"error": "Invalid username or password"})
         try:
-            pond_app.login_limiter.clear_identity(client_ip, username)
+            pond_app.login_limiter.clear_identity(client_ip, username, reservation)
         except RateLimitUnavailable:
             pond_app.logout(result["token"])
             raise APIError(503, {"error": "Login protection is temporarily unavailable"})
