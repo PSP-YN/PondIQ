@@ -107,6 +107,32 @@
     .alert-card.Warning { border-left-color: var(--warning); }
     .alert-card.Fault { border-left-color: var(--fault); }
     .alert-card.RESOLVED { opacity: 0.72; border-left-color: var(--normal); }
+    .prototype-boundary {
+      border: 1px solid var(--warning);
+      background: var(--warning-soft);
+      border-radius: var(--radius-md);
+      padding: 0.85rem 1rem;
+    }
+    .pond-priority-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin: 0.15rem 0 0.65rem;
+    }
+    .pond-row-card .pond-reading-meta {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.9rem;
+      border-top: 1px solid var(--border);
+      padding-top: 0.45rem;
+    }
+    .pond-row-card:focus-visible {
+      outline: 3px solid var(--accent-bright);
+      outline-offset: 2px;
+    }
 
     /* Responsive operations workspace and keyboard-accessible controls */
     .app-shell { grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); }
@@ -351,7 +377,7 @@
         appState.users = usersRes.users || [];
         document.getElementById("offline-banner").style.display = "none";
         const badge = document.getElementById("conn-badge");
-        badge.textContent = "SQLite Live";
+        badge.textContent = "API Connected";
         badge.className = "badge badge-normal";
         document.getElementById("farm-subtitle").textContent = `${ov.farm.name} · ${ov.farm.district}`;
         renderKPIs();
@@ -385,9 +411,9 @@
           <div class="xs muted">Immediate attention queue</div>
         </div>
         <div class="card">
-          <div class="xs muted">Active Aerators</div>
+          <div class="xs muted">Aerator commands ON</div>
           <div class="kpi-value tabular" style="color:var(--accent-bright)">${s.active_aerators} / ${s.total_ponds}</div>
-          <div class="xs muted">Confirmed relay states</div>
+          <div class="xs muted">Software command state; hardware feedback unverified</div>
         </div>
         <div class="card">
           <div class="xs muted">Open / Acked Alerts</div>
@@ -473,11 +499,32 @@
       appState.selectedPondId = sel.id;
       const stage = getWorkflowStage(sel, alerts);
 
-      const pondRows = ponds
+      const riskRank = { Fault: 0, Critical: 1, Warning: 2, Normal: 3 };
+      const sortedPonds = [...ponds].sort((a, b) => {
+        const aRank = riskRank[a.current_risk] ?? 4;
+        const bRank = riskRank[b.current_risk] ?? 4;
+        if (aRank !== bRank) return aRank - bRank;
+        const aTime = Date.parse(a.last_reading_at || "") || 0;
+        const bTime = Date.parse(b.last_reading_at || "") || 0;
+        return aTime - bTime;
+      });
+
+      const pondRows = sortedPonds
         .map((p) => {
           const isSel = p.id === sel.id ? "selected" : "";
           const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
-          return `<div class="pond-row-card ${isSel}" data-select-pond="${p.id}">
+          const latest = Array.isArray(p.recent_readings) ? p.recent_readings[p.recent_readings.length - 1] : null;
+          const source = latest?.source || "source not recorded";
+          const readingTime = p.last_reading_at || latest?.recorded_at;
+          const parsedTime = Date.parse(readingTime || "");
+          const ageMinutes = Number.isFinite(parsedTime) ? Math.max(0, Math.floor((Date.now() - parsedTime) / 60000)) : null;
+          const ageLabel = ageMinutes === null
+            ? "Reading age unknown"
+            : ageMinutes < 1 ? "Updated less than 1 min ago"
+            : ageMinutes < 60 ? `Updated ${ageMinutes} min ago`
+            : ageMinutes < 1440 ? `Updated ${Math.floor(ageMinutes / 60)} hr ago`
+            : `Updated ${Math.floor(ageMinutes / 1440)} day(s) ago`;
+          return `<div class="pond-row-card ${isSel}" data-select-pond="${p.id}" tabindex="0" role="button" aria-pressed="${p.id === sel.id}">
             <div>
               <strong>${p.code} · ${p.name}</strong>
               <div class="xs muted">${p.species} · ${p.seed_batch_code}</div>
@@ -485,10 +532,14 @@
             <div class="mono tabular"><strong>${doTxt}</strong><div class="xs muted">${p.current_temp ?? "—"} °C</div></div>
             <div><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></div>
             <div>
-              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}">${p.aerator_feedback}</span>
-              <div class="xs muted">${p.mode} mode</div>
+              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}">${p.aerator_feedback || (p.aerator_commanded ? "COMMAND_ON" : "COMMAND_OFF")}</span>
+              <div class="xs muted">${p.mode} mode · reported state</div>
             </div>
-            <div class="xs muted">${formatTimeShort(p.last_reading_at)}</div>
+            <div class="xs muted">${formatTimeShort(readingTime)}</div>
+            <div class="pond-reading-meta xs muted">
+              <span>${ageLabel}</span>
+              <span>Source: ${source}</span>
+            </div>
           </div>`;
         })
         .join("");
@@ -498,6 +549,14 @@
       const canCfg = hasPerm("configure_pond");
 
       box.innerHTML = `
+        <div class="prototype-boundary mb-2" role="note">
+          <strong>Prototype data boundary</strong>
+          <div class="xs mt-1">Seeded and simulator/API-ingested readings are not independently verified sensor measurements. No physical aerator feedback is connected in this prototype. Do not use this screen to operate real hatchery equipment.</div>
+        </div>
+        <div class="pond-priority-heading">
+          <div><h3 class="mb-0">Pond priority queue</h3><p class="xs muted mb-0">Fault → Critical → Warning → Normal; oldest reading first within each risk level.</p></div>
+          <span class="xs muted">${ponds.length} ponds · sorted for triage</span>
+        </div>
         <div class="grid mb-2" style="gap: 0.55rem;" id="pond-list">${pondRows}</div>
         <div class="split-2">
           <div class="card">
@@ -543,7 +602,7 @@
 
           <div class="grid" style="gap: 1rem;">
             <div class="card">
-              <h3>Aerator Control &amp; Safety Interlock</h3>
+              <h3>Aerator Command &amp; Safety Interlock</h3>
               <p class="xs muted mb-2">
                 Hysteresis: ON &lt; ${sel.on_threshold} mg/L · OFF &gt; ${sel.off_threshold} mg/L.
                 ${sel.fault_active ? '<strong style="color:var(--fault)">Sensor fault active: Auto-OFF inhibited!</strong>' : ""}
@@ -603,9 +662,16 @@
       renderDOChart(document.getElementById("pond-detail-chart"), sel.recent_readings, sel.on_threshold, sel.off_threshold);
 
       box.querySelectorAll("[data-select-pond]").forEach((el) => {
-        el.addEventListener("click", () => {
+        const selectPond = () => {
           appState.selectedPondId = el.dataset.selectPond;
           renderPondsTab(box);
+        };
+        el.addEventListener("click", selectPond);
+        el.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectPond();
+          }
         });
       });
 
