@@ -73,12 +73,22 @@ The API container has no host-published port. Do not add one for convenience. Ke
 Create a consistent, integrity-checked backup:
 
 ```bash
-docker compose exec app python -m backend.backup \
+docker compose exec app python -m backend.backup create \
   --source /data/pondiq.db \
   --destination-dir /backups
 ```
 
-The backup command checks SQLite integrity and foreign-key consistency and refuses to overwrite an existing backup. It does **not** encrypt or transfer the file off-host. Configure an independent encrypted backup destination, retention, alerting, and a recurring restore drill before storing operational data.
+The backup command checks SQLite integrity and foreign-key consistency, publishes atomically, uses file mode `0600`, and refuses to overwrite an existing backup. It does **not** encrypt or transfer the file off-host. Configure an independent encrypted backup destination, retention, alerting, and scheduled backup jobs before storing operational data.
+
+To exercise a restore without replacing the active database, restore into a separate file on the persistent volume:
+
+```bash
+docker compose exec app python -m backend.backup restore \
+  --backup /backups/pondiq-YYYYMMDDTHHMMSSZ.sqlite3 \
+  --destination /data/restore-drill/pondiq-restored.sqlite3
+```
+
+The restore command validates the source and restored database integrity and foreign keys, publishes the result atomically, and refuses to overwrite an existing destination unless `--replace` is explicitly supplied. Never restore over the live database while the app is running. Compare expected row counts and representative tenant-scoped queries, then record the drill result. This command does not schedule backups, encrypt them, or copy them off-host.
 
 ## Operations
 
@@ -91,7 +101,7 @@ The backup command checks SQLite integrity and foreign-key consistency and refus
 
 ## Important limitations
 
-This profile improves deployment isolation and TLS termination and serves the API through FastAPI/Uvicorn. It remains a single-node SQLite deployment with one ASGI worker; the login limiter is process-local. Do not increase worker count or run multiple replicas until the database connection lifecycle, shared rate limiting, migration coordination, and concurrency behavior have been redesigned and load-tested. Verified email invitations, password reset, MFA, distributed rate limiting, schema-versioned migrations, off-host encrypted backup automation, tested restore procedures, monitoring/alerting, and an independent security review remain incomplete.
+This profile improves deployment isolation and TLS termination and serves the API through FastAPI/Uvicorn. It remains a single-node SQLite deployment with one ASGI worker. Login throttling is shared through Redis, but Redis is intentionally ephemeral and counters reset on restart. Do not increase worker count or run multiple replicas until database connection lifecycle, migration coordination, and concurrency behavior have been redesigned and load-tested. Verified email invitations, password reset, MFA, a general ordered migration runner, scheduled encrypted off-host backup automation, recurring restore drills, monitoring/alerting, and an independent security review remain incomplete.
 
 The current ESP32 build is a bench proof-of-concept: potentiometer input and LED command indicator, not a calibrated DO sensor or a safe aerator controller. Keep all physical actuation disconnected. A real deployment requires a selected and calibrated probe, independent actuator feedback, qualified electrical design, site-specific operating limits, emergency stop, supervised commissioning, and a documented hazard review.
 
