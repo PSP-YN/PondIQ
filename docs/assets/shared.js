@@ -3,6 +3,15 @@
  * Mirrors backend/control_logic.py thresholds and safety policies.
  */
 
+const PONDIQ_API_BASE_URL = String(window.PONDIQ_CONFIG?.apiBaseUrl || "").trim().replace(/\/+$/, "");
+
+function pondiqApiUrl(path) {
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) {
+    throw new TypeError("PondIQ API paths must be absolute paths.");
+  }
+  return `${PONDIQ_API_BASE_URL}${path}`;
+}
+
 const PONDIQ_CONSTANTS = {
   AERATOR_ON_THRESHOLD: 4.0,
   AERATOR_OFF_THRESHOLD: 5.2,
@@ -322,7 +331,7 @@ function renderDOChart(container, readings, onThreshold = 4.0, offThreshold = 5.
 
 async function checkBackendAvailable() {
   try {
-    const res = await fetch("/api/health", { cache: "no-store" });
+    const res = await fetch(pondiqApiUrl("/api/health"), { cache: "no-store" });
     return res.ok;
   } catch {
     return false;
