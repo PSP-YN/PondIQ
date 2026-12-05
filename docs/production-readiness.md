@@ -23,9 +23,17 @@
 4. Manual control must be authenticated, permission-checked, confirmed, time-stamped, and auditable. Physical equipment feedback must be measured independently of a software command.
 5. The browser simulator and seeded readings are synthetic. Never present them as real telemetry or pilot evidence.
 
-## Tenant isolation — not yet implemented
+## Tenant isolation — foundation implemented; commercial multi-tenant readiness incomplete
 
-The current data model and application queries are still single-farm/demo scoped. Users do not yet have explicit farm memberships, and the backend does not yet enforce a tenant boundary across every pond, alert, device, calibration, report, handover, and audit query or mutation. Do not deploy this backend for multiple independent hatcheries or treat role-based permissions as tenant isolation. The unauthenticated `GET /api/overview` exposure has been closed: overview now requires a valid session with `view_ponds`; a regression test covers unauthenticated rejection and authenticated access.
+The backend now has an explicit `farm_memberships` relation. Existing demo users are backfilled only into the original `farm-mysuru-01` tenant; the migration does not grant them access to any other farm. Authenticated sessions resolve their farm memberships, and the optional `X-Farm-ID` request header selects an active tenant only when it is present in that user's membership set. Cross-tenant selection is rejected.
+
+The following server paths are now farm-scoped or membership-checked:
+- Overview, pond lists, alert/device/calibration/command collections, handovers, audit entries associated with a pond, user directory, and CSV/JSON reports.
+- Pond command/configuration/fault operations, alert acknowledgement/recovery, device registration/calibration/key rotation/revocation, handover creation, and user-authenticated telemetry ingestion.
+- Device-key telemetry is pinned to the device's registered pond; caller-supplied pond or device identifiers cannot redirect a device credential to another resource. User telemetry device IDs must belong to the requested pond.
+- Global demo reset is refused once more than one farm exists.
+
+This is an initial tenant-enforcement layer, **not a completed enterprise multi-tenant product**. Membership administration/invitations, tenant-aware role assignments, a farm switcher in the browser UI, tenant-scoped audit records for events without a pond, production database migrations/backup strategy, and broader two-tenant integration testing remain open. Keep the service private and do not onboard independent hatcheries until those items and the full security review are complete. The unauthenticated `GET /api/overview` exposure is closed and regression-tested.
 
 ## Security blockers before any internet-facing deployment
 
