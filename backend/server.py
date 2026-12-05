@@ -301,10 +301,11 @@ class PondIQApp:
                 self.conn.execute(
                     """
                     SELECT * FROM audit_logs
-                    WHERE pond_id IN (SELECT id FROM ponds WHERE farm_id = ?)
+                    WHERE farm_id = ?
+                       OR pond_id IN (SELECT id FROM ponds WHERE farm_id = ?)
                     ORDER BY id DESC LIMIT 60
                     """,
-                    (farm_id,),
+                    (farm_id, farm_id),
                 ).fetchall()
             )
 
@@ -969,6 +970,7 @@ class PondIQApp:
                 f"Shift handover ({shift_name}) to {incoming_user}: {priority_ponds}",
                 details={"handover_id": cur.lastrowid},
                 created_at=now,
+                farm_id=user["farm_id"],
             )
             self.conn.commit()
             row = dict(
