@@ -25,6 +25,7 @@ from backend.database import DEFAULT_DB_PATH, ROLE_PERMISSIONS, utc_now_iso
 from backend.server import (
     MAX_REQUEST_BODY_BYTES,
     PondIQApp,
+    RateLimitUnavailable,
     build_content_security_policy,
 )
 
@@ -290,7 +291,10 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         username = str(payload.get("username") or "")
         password = str(payload.get("password") or "")
         client_ip = _client_ip(request, pond_app)
-        allowed, retry_after = pond_app.login_limiter.check(client_ip, username)
+        try:
+            allowed, retry_after = pond_app.login_limiter.check(client_ip, username)
+        except RateLimitUnavailable:
+            raise APIError(503, {"error": "Login protection is temporarily unavailable"})
         if not allowed:
             return JSONResponse(
                 status_code=429,
@@ -299,9 +303,16 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             )
         result = pond_app.login(username, password)
         if not result:
-            pond_app.login_limiter.record_failure(client_ip, username)
+            try:
+                pond_app.login_limiter.record_failure(client_ip, username)
+            except RateLimitUnavailable:
+                raise APIError(503, {"error": "Login protection is temporarily unavailable"})
             raise APIError(401, {"error": "Invalid username or password"})
-        pond_app.login_limiter.clear_identity(client_ip, username)
+        try:
+            pond_app.login_limiter.clear_identity(client_ip, username)
+        except RateLimitUnavailable:
+            pond_app.logout(result["token"])
+            raise APIError(503, {"error": "Login protection is temporarily unavailable"})
         return result
 
     @api.post("/api/auth/logout")
