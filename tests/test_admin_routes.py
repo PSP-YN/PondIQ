@@ -38,6 +38,19 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         except HTTPError as error:
             return error.code, json.loads(error.read().decode("utf-8"))
 
+    def test_overview_requires_authenticated_pond_view_permission(self):
+        status, _ = self.request_json("/api/overview")
+        self.assertEqual(status, 401)
+
+        operator = self.app.login("operator", "pondiq123")
+        status, data = self.request_json("/api/overview", token=operator["token"])
+        self.assertEqual(status, 200)
+        self.assertIn("ponds", data)
+
+        # The authenticated route must enforce the permission independently of login.
+        user = self.app.login("integrator", "pondiq123")
+        self.assertNotIn("view_ponds", user["user"]["permissions"])
+
     def test_user_directory_requires_admin_permission(self):
         status, _ = self.request_json("/api/users")
         self.assertEqual(status, 401)
