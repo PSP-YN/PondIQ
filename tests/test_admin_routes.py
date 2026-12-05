@@ -190,7 +190,7 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
             method="POST",
             token=admin["token"],
             payload={
-                "username": "new.tech",
+                "username": "new-tech",
                 "display_name": "New Technician",
                 "password": "StrongPassphrase2026!",
                 "role": "technician",
@@ -201,7 +201,7 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertEqual(created["user"]["role"], "technician")
 
         # New accounts receive access to the active farm only.
-        new_user = self.app.login("new.tech", "StrongPassphrase2026!")
+        new_user = self.app.login("new-tech", "StrongPassphrase2026!")
         self.assertEqual(new_user["user"]["farm_ids"], ["farm-mysuru-01"])
         self.assertEqual(new_user["user"]["role"], "technician")
 
@@ -241,7 +241,7 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
             payload={},
         )
         self.assertEqual(status, 200)
-        self.assertIsNone(self.app.login("new.tech", "StrongPassphrase2026!"))
+        self.assertIsNone(self.app.login("new-tech", "StrongPassphrase2026!"))
 
     def test_farm_role_isolated_between_tenants(self):
         admin = self.app.login("admin", "pondiq123")
