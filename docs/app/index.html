@@ -964,11 +964,11 @@
             method: "POST",
             body: JSON.stringify(Object.fromEntries(fd.entries())),
           });
+          showToast("Registered device. Copy its credential now; it will not be shown again.");
+          await loadOverview();
           const keyResult = document.getElementById("device-key-result");
           document.getElementById("device-key-value").textContent = result.api_key_once || "Credential was not returned.";
           keyResult.style.display = result.api_key_once ? "block" : "none";
-          showToast("Registered device. Copy its credential now; it will not be shown again.");
-          await loadOverview();
         } catch (err) {
           showToast(err.message, "error");
         }
