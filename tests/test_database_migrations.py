@@ -1,11 +1,10 @@
 import sqlite3
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import backend.database as database
-from pathlib import Path
-
 from backend.database import SCHEMA_VERSION, init_db
 
 
