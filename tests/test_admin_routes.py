@@ -183,6 +183,95 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(data["users"])
 
+    def test_farm_user_provisioning_role_changes_and_last_admin_guard(self):
+        admin = self.app.login("admin", "pondiq123")
+        status, created = self.request_json(
+            "/api/users",
+            method="POST",
+            token=admin["token"],
+            payload={
+                "username": "new.tech",
+                "display_name": "New Technician",
+                "password": "StrongPassphrase2026!",
+                "role": "technician",
+            },
+        )
+        self.assertEqual(status, 201)
+        new_user_id = created["user"]["id"]
+        self.assertEqual(created["user"]["role"], "technician")
+
+        # New accounts receive access to the active farm only.
+        new_user = self.app.login("new.tech", "StrongPassphrase2026!")
+        self.assertEqual(new_user["user"]["farm_ids"], ["farm-mysuru-01"])
+        self.assertEqual(new_user["user"]["role"], "technician")
+
+        status, data = self.request_json(
+            "/api/memberships",
+            method="POST",
+            token=admin["token"],
+            payload={"user_id": new_user_id, "role": "manager"},
+        )
+        self.assertEqual(status, 200)
+        status, identity = self.request_json("/api/auth/me", token=new_user["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual(identity["user"]["role"], "manager")
+        self.assertIn("command_aerator", identity["user"]["permissions"])
+
+        # The only farm administrator cannot remove or demote their own membership.
+        status, data = self.request_json(
+            "/api/memberships",
+            method="POST",
+            token=admin["token"],
+            payload={"user_id": "usr-admin", "role": "operator"},
+        )
+        self.assertEqual(status, 409)
+        status, data = self.request_json(
+            "/api/memberships/usr-admin",
+            method="POST",
+            token=admin["token"],
+            payload={},
+        )
+        self.assertEqual(status, 409)
+
+        # Removing a user removes only this farm membership, not the account.
+        status, data = self.request_json(
+            f"/api/memberships/{new_user_id}",
+            method="POST",
+            token=admin["token"],
+            payload={},
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(self.app.login("new.tech", "StrongPassphrase2026!"))
+
+    def test_farm_role_isolated_between_tenants(self):
+        admin = self.app.login("admin", "pondiq123")
+        self.app.conn.execute(
+            """
+            INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+            VALUES ('farm-second', 'Second Hatchery', 'Other location', 'Other district', 'Freshwater', '2026-12-05T00:00:00Z')
+            """
+        )
+        self.app.conn.execute(
+            "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES ('usr-admin', 'farm-second', 'operator', '2026-12-05T00:00:00Z')"
+        )
+        self.app.conn.commit()
+
+        status, identity = self.request_json(
+            "/api/auth/me",
+            token=admin["token"],
+            farm_id="farm-second",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(identity["user"]["role"], "operator")
+        self.assertNotIn("manage_users", identity["user"]["permissions"])
+
+        status, _ = self.request_json(
+            "/api/users",
+            token=admin["token"],
+            farm_id="farm-second",
+        )
+        self.assertEqual(status, 403)
+
     def test_demo_reset_requires_admin_permission(self):
         status, _ = self.request_json("/api/reset-demo", method="POST", payload={})
         self.assertEqual(status, 401)
