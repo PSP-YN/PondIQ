@@ -2,7 +2,7 @@
 
 **Status:** documentation of the current prototype implementation, not a production API stability guarantee.  
 **Base URL (local):** `http://127.0.0.1:8080`  
-**Transport:** HTTP JSON in the local demo. Production use requires TLS and a production server.
+**Transport:** HTTP JSON in the local development server. The self-hosted deployment serves the FastAPI ASGI application through Uvicorn behind Caddy TLS termination; do not expose the application port directly.
 
 ## 1. Conventions
 
@@ -12,7 +12,7 @@
 - Device ingestion authenticates with `X-Device-Key: <device-key>`.
 - Do not put credentials in query strings or logs.
 - API errors generally return `{"error":"..."}`; some responses include additional machine-readable fields.
-- The API currently uses HTTP 200/201/400/401/403/404/409/413/429 depending on route and condition.
+- The API currently uses HTTP 200/201/204/400/401/403/404/409/413/429/503 depending on route and condition.
 - The prototype is same-origin by default and does not emit CORS allow headers. If a separately hosted client is introduced, configure a specific origin allowlist; wildcard CORS is not supported.
 
 ## 2. Authentication and identity
@@ -31,8 +31,9 @@ Success (200): `{"token":"...","user":{...}}`
 Failure:
 - 401: invalid username/password.
 - 429: login throttled; includes `retry_after_seconds` and `Retry-After`.
+- 503: shared Redis login protection is unavailable; production fails closed rather than accepting an unprotected login.
 
-Current prototype limit: 8 failures per IP/normalized username and 30 failures per IP within 15 minutes, stored in process memory. This resets on restart and is not shared across instances.
+Login limit: 8 failures per IP/normalized username and 30 failures per IP within 15 minutes. The local development server uses an in-memory sliding window; production uses shared Redis sorted-set windows. The production Redis service is isolated on the private backend network and uses a no-eviction memory policy. Redis is intentionally ephemeral: a Redis restart clears recent counters. If Redis is unavailable or cannot record a failed attempt, login returns 503 rather than silently bypassing the control.
 
 ### GET `/api/auth/me`
 
@@ -51,7 +52,11 @@ Public liveness-style response:
 {"status":"ok","service":"PondIQ","time":"<UTC timestamp>"}
 ```
 
-This is not a readiness check for the database, device ingestion, or notification dependencies.
+This indicates that the API process is responding; it does not prove that operational dependencies are ready.
+
+### GET `/api/health/ready`
+
+Public readiness probe. Checks the SQLite connection and the configured Redis login-protection dependency. Returns 200 with `{"status":"ready",...}` when both are reachable, or 503 with `{"status":"not_ready",...}` when a dependency check fails. The Docker health check uses this endpoint.
 
 ### GET `/api/overview`
 
