@@ -200,5 +200,28 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             self.assertIn(expected, event_types)
 
 
+    def test_command_state_is_not_reported_as_physical_feedback(self):
+        manager_tok = self._login("manager")
+        status, result = self._request(
+            "POST",
+            "/api/ponds/pond-01/command",
+            {"mode": "MANUAL", "target_state": True},
+            {"Authorization": f"Bearer {manager_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["pond"]["aerator_commanded"], 1)
+        self.assertEqual(result["pond"]["aerator_feedback"], "UNVERIFIED")
+
+        status, overview = self._request(
+            "GET",
+            "/api/overview",
+            headers={"Authorization": f"Bearer {manager_tok}"},
+        )
+        self.assertEqual(status, 200)
+        command = overview["commands"][0]
+        self.assertEqual(command["feedback_state"], "UNVERIFIED")
+        self.assertIsNone(command["confirmed_at"])
+
+
 if __name__ == "__main__":
     unittest.main()
