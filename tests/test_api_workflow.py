@@ -254,6 +254,49 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             self.assertIn(expected, event_types)
 
 
+    def test_user_telemetry_accepts_pond_code_and_checks_resolved_device_ownership(self):
+        integrator_tok = self._login("integrator")
+        row = self.app.conn.execute(
+            """
+            SELECT p.id AS pond_id, p.code AS pond_code, d.id AS device_id
+            FROM ponds p JOIN devices d ON d.pond_id = p.id
+            ORDER BY p.code LIMIT 1
+            """
+        ).fetchone()
+        self.assertIsNotNone(row)
+
+        status, result = self._request(
+            "POST",
+            "/api/telemetry",
+            {
+                "pond_id": row["pond_code"],
+                "device_id": row["device_id"],
+                "do_mg_l": 5.4,
+                "temp_c": 28.0,
+                "ph": 7.2,
+                "tds_ppm": 350,
+            },
+            {"Authorization": f"Bearer {integrator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["pond"]["id"], row["pond_id"])
+
+        other = self.app.conn.execute(
+            "SELECT id FROM ponds WHERE id != ? ORDER BY id LIMIT 1",
+            (row["pond_id"],),
+        ).fetchone()
+        status, _ = self._request(
+            "POST",
+            "/api/telemetry",
+            {
+                "pond_id": other["id"],
+                "device_id": row["device_id"],
+                "do_mg_l": 5.4,
+            },
+            {"Authorization": f"Bearer {integrator_tok}"},
+        )
+        self.assertEqual(status, 404)
+
     def test_command_state_is_not_reported_as_physical_feedback(self):
         manager_tok = self._login("manager")
         status, result = self._request(
