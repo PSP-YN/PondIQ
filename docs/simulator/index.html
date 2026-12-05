@@ -228,7 +228,7 @@
             </div>
             <div class="flex items-center gap-1">
               <span id="sel-risk-badge" class="badge badge-critical">Critical</span>
-              <span id="sel-aerator-badge" class="badge badge-accent">Aerator ON</span>
+              <span id="sel-aerator-badge" class="badge badge-accent">Simulated command ON</span>
             </div>
           </div>
 
@@ -640,8 +640,8 @@
       const aerBadge = document.getElementById("sel-aerator-badge");
       aerBadge.className = `badge ${pond.aeratorOn ? "badge-accent" : "badge-neutral"}`;
       aerBadge.textContent = pond.fault
-        ? `Interlock Hold ${pond.aeratorOn ? "ON" : "OFF"}`
-        : `Aerator ${pond.aeratorOn ? "ON" : "OFF"} (${pond.mode})`;
+        ? `Simulated interlock hold ${pond.aeratorOn ? "ON" : "OFF"}`
+        : `Simulated command ${pond.aeratorOn ? "ON" : "OFF"} (${pond.mode})`;
 
       const markerPct = pond.fault ? 0 : Math.min(100, Math.max(0, (pond.do / 9.0) * 100));
       document.getElementById("hyst-marker").style.left = `${markerPct}%`;
@@ -697,6 +697,7 @@
         fault_injected: pond.fault,
         mode: pond.mode,
         aerator_command: pond.aeratorOn,
+        physical_feedback: "UNVERIFIED — simulation only",
         risk_status: pond.risk,
       };
       document.getElementById("json-preview").textContent = JSON.stringify(packet, null, 2);
@@ -858,7 +859,7 @@
       p.fault = !p.fault;
       evaluateAndRecord(
         p,
-        p.fault ? "GPIO 27 Fault injected — safety interlock holding relay" : "GPIO 27 Fault cleared — normal sensing restored"
+        p.fault ? "GPIO 27 Fault injected — safety interlock holding simulated command" : "GPIO 27 Fault cleared — normal sensing restored"
       );
       renderAll();
     });
@@ -874,7 +875,7 @@
       const p = getSelectedPond();
       if (p.mode !== "MANUAL") return;
       p.aeratorOn = !p.aeratorOn;
-      evaluateAndRecord(p, `MANUAL relay switched ${p.aeratorOn ? "ON" : "OFF"}`);
+      evaluateAndRecord(p, `MANUAL simulated command switched ${p.aeratorOn ? "ON" : "OFF"}`);
       renderAll();
     });
 
