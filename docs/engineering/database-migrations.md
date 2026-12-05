@@ -4,7 +4,8 @@
 
 The SQLite database records its schema level in `PRAGMA user_version` and each applied migration in `schema_migrations`. `backend.database.MIGRATIONS` is an ordered registry of `(version, description, apply_function)` entries.
 
-- Version **1** is the tracked baseline for the existing schema and legacy-data upgrades.
+- Version **1** is the tracked baseline for the existing schema and pre-versioned legacy-data upgrades.
+- Version **2** removes legacy `CONFIRMED_ON` / `CONFIRMED_OFF` actuator-feedback claims and clears their confirmation timestamps because software commands are not independent physical feedback.
 - Startup applies every pending registry entry in ascending order under one `BEGIN IMMEDIATE` transaction.
 - A migration record and `PRAGMA user_version` update commit atomically with the migration's schema/data changes.
 - A missing history record for a version already claimed by `user_version` is treated as an inconsistent database and startup is refused.
@@ -12,7 +13,7 @@ The SQLite database records its schema level in `PRAGMA user_version` and each a
 - Existing pre-versioned databases at version 0 are brought through the v1 baseline and recorded.
 - The existing SQLite online backup command is the required pre-upgrade safety measure.
 
-This is now an ordered migration registry, but it currently contains only the v1 baseline. It is not a downgrade engine or a substitute for testing upgrades from each supported historical release.
+The registry now contains v1 and v2. Version 1 is the baseline for pre-versioned databases; version 2 is the corrective upgrade for databases that had already recorded v1 before the feedback-safety correction. This is not a downgrade engine or a substitute for testing upgrades from each supported historical release.
 
 ## Rules for the next schema change
 
@@ -36,7 +37,7 @@ python -m backend.backup restore \\
   --destination /secure/restore-drill/pondiq-restored.sqlite3
 ```
 
-The command validates SQLite integrity and foreign-key consistency before and after restore, writes to a temporary file, publishes atomically, and refuses to overwrite an existing destination unless `--replace` is explicitly supplied. It does not perform tenant-level semantic validation; the operator must compare expected row counts and representative farm-scoped queries. Never point it at the active database path while the application is running.
+The command validates SQLite integrity and foreign-key consistency before and after restore, writes to a temporary file, publishes atomically, and refuses to overwrite an existing destination unless `--replace` is explicitly supplied. No-overwrite publication uses a same-directory hard link so a destination created concurrently cannot be silently replaced. It does not perform tenant-level semantic validation; the operator must compare expected row counts and representative farm-scoped queries. Never point it at the active database path while the application is running.
 
 ## Compatibility and rollback
 
@@ -45,7 +46,7 @@ Schema changes must be forward-compatible with the deployed application during a
 ## Still required before production
 
 - A migration status/dry-run CLI and a separately coordinated migration command for multi-process deployments.
-- Tested migrations from every supported historical database release (the current registry has only the v1 baseline).
+- Tested migrations from every supported historical database release; v1 and v2 currently have focused fresh-start, idempotency, consistency, and feedback-correction coverage.
 - A migration lock and coordinated deployment behavior if multiple app processes are introduced.
 - Backup encryption, off-host transfer, retention policy, scheduled backup automation, and recurring documented recovery drills.
 - A supported production application server and database architecture review before horizontal scaling.
