@@ -31,6 +31,11 @@ from backend.database import (
 )
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
+MAX_REQUEST_BODY_BYTES = 1024 * 1024
+
+
+class RequestBodyTooLarge(ValueError):
+    pass
 
 
 class LoginRateLimiter:
@@ -1265,11 +1270,24 @@ def make_handler(app: PondIQApp):
             self.wfile.write(body)
 
         def _read_json(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            if length <= 0:
+            raw_length = self.headers.get("Content-Length", "0") or "0"
+            try:
+                length = int(raw_length)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Invalid Content-Length") from exc
+            if length < 0:
+                raise ValueError("Invalid Content-Length")
+            if length > MAX_REQUEST_BODY_BYTES:
+                raise RequestBodyTooLarge("Request body exceeds the 1 MiB limit")
+            if length == 0:
                 return {}
             raw = self.rfile.read(length)
-            return json.loads(raw.decode("utf-8"))
+            if len(raw) != length:
+                raise ValueError("Incomplete request body")
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("JSON request body must be an object")
+            return payload
 
         def _current_user(self) -> Optional[dict[str, Any]]:
             auth = self.headers.get("Authorization", "")
