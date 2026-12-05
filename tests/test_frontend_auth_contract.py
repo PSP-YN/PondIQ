@@ -39,6 +39,8 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn("Fault: 0, Critical: 1, Warning: 2, Normal: 3", html)
         self.assertIn("hardware feedback unverified", html)
         self.assertIn("Source:", html)
+        self.assertIn("const source = escapeHtml(latest?.source", html)
+        self.assertIn("function escapeHtml(value)", html)
         self.assertIn('tabindex="0" role="button"', html)
 
 
