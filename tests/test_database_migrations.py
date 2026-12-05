@@ -1,6 +1,9 @@
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import backend.database as database
 from pathlib import Path
 
 from backend.database import SCHEMA_VERSION, init_db
@@ -35,6 +38,33 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
                 self.assertEqual(second.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             finally:
                 second.close()
+
+    def test_schema_bootstrap_rolls_back_all_ddl_when_a_statement_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rollback.db"
+            broken_script = (
+                "CREATE TABLE transaction_probe (id INTEGER PRIMARY KEY);\\n"
+                "THIS IS NOT VALID SQL;\\n"
+            )
+            with patch.object(database, "SCHEMA_SQL", broken_script):
+                with self.assertRaises(sqlite3.OperationalError):
+                    init_db(path, seed=False)
+
+            check = sqlite3.connect(path)
+            try:
+                self.assertIsNone(
+                    check.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='transaction_probe'"
+                    ).fetchone()
+                )
+                self.assertIsNone(
+                    check.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+                    ).fetchone()
+                )
+                self.assertEqual(check.execute("PRAGMA user_version").fetchone()[0], 0)
+            finally:
+                check.close()
 
     def test_newer_schema_version_is_rejected_before_schema_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
