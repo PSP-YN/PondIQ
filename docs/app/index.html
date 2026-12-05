@@ -304,6 +304,7 @@
           if (res.status === 401 && appState.token && !url.endsWith("/api/auth/login") && !url.endsWith("/api/auth/logout")) {
             appState.token = null;
             appState.user = null;
+            appState.activeFarmId = null;
             appState.role = "operator";
             appState.users = [];
             const status = document.getElementById("auth-status");
@@ -335,13 +336,14 @@
         const activeMembership = res.user.farm_roles?.find((m) => m.farm_id === appState.activeFarmId);
         appState.role = activeMembership?.role || res.user.role || "operator";
         appState.user.role = appState.role;
-        appState.user.permissions = ROLE_META.length ? (res.user.permissions || []) : [];
+        const identity = await apiFetch("/api/auth/me");
+        appState.user = { ...res.user, ...identity.user };
         if (appState.role === "integrator") appState.activeTab = "integrator";
         else if (appState.role === "technician") appState.activeTab = "devices";
         else if (appState.role === "owner") appState.activeTab = "reports";
         document.getElementById("login-password").value = "";
         appState.authMessage = `Signed in as ${res.user.display_name}. Session expires after 12 hours.`;
-        showToast(`Signed in as ${res.user.display_name} (${res.user.role})`);
+        showToast(`Signed in as ${res.user.display_name} (${appState.role})`);
         await loadOverview();
       } catch (err) {
         appState.authMessage = err.message;
