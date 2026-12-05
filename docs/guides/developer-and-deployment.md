@@ -45,11 +45,23 @@ python -m unittest discover -s tests -v
 
 CI additionally checks browser JavaScript syntax and builds the ESP32 firmware. Use the exact commands in `.github/workflows/` as the source of truth.
 
-## 5. Demo credentials
+## 5. Database durability and backup
+
+File-backed SQLite databases use WAL mode, full synchronous durability, foreign-key enforcement, and a 5-second busy timeout. Create a consistent online backup while the application is running:
+
+```bash
+python -m backend.backup --destination-dir /var/backups/pondiq
+```
+
+The command creates a timestamped backup, checks SQLite integrity and foreign-key consistency, and refuses to overwrite an existing file. The backup file is created with owner-only permissions.
+
+This command does not schedule backups or provide off-host protection. Production operators must schedule it, copy backups to a separate encrypted storage location, define retention and alerting, and rehearse restore to a separate database before relying on it. Do not copy only the main SQLite file while the service is running; WAL data may still be active.
+
+## 6. Demo credentials
 
 The seeded demo accounts share a public demonstration password. These credentials are for a local demo only. Never reuse them, expose the seeded backend publicly, or treat the demo identity setup as production authentication. The UI requires explicit sign-in; role shortcuts only prefill a username.
 
-## 6. Data and simulation boundary
+## 7. Data and simulation boundary
 
 - Browser simulator readings are synthetic.
 - Seeded ponds, readings, alerts, and users are demonstration data.
@@ -59,7 +71,7 @@ The seeded demo accounts share a public demonstration password. These credential
 
 Do not use the simulator to make real farm control decisions.
 
-## 7. GitHub Pages
+## 8. GitHub Pages
 
 The public static website is published from `docs/`. Preserve these routes:
 - `/`
@@ -70,7 +82,7 @@ Written handbook pages are stored alongside the site under dedicated subdirector
 
 The Python backend is not hosted by GitHub Pages. A public static site cannot provide the private API/database functionality by itself.
 
-## 8. Safe contribution workflow
+## 9. Safe contribution workflow
 
 1. Create a feature branch.
 2. Keep changes small and scoped.
@@ -81,6 +93,6 @@ The Python backend is not hosted by GitHub Pages. A public static site cannot pr
 7. Open a pull request and wait for required CI/review.
 8. Do not merge or deploy without the repository owner's approval.
 
-## 9. Before any production deployment
+## 10. Before any production deployment
 
 Complete the blockers in [production readiness](../production-readiness.md) and the [technology roadmap](../engineering/technology-roadmap.md), including distributed throttling, verified account recovery/MFA, full tenant-isolation tests, production database migrations, backup/restore, monitoring, real probe validation, and safety review.
