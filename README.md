@@ -52,7 +52,7 @@ The operations app and simulator backend streaming require explicit username/pas
 
 ## No-hardware demo guide
 
-Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. The Wokwi circuit is optional and virtual only.
+Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md` · [Browser E2E test guide](docs/testing/browser-e2e.md)) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. The Wokwi circuit is optional and virtual only.
 
 ## Engineering readiness
 
