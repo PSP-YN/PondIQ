@@ -226,10 +226,10 @@ class PondIQApp:
                     SELECT a.*, p.code AS pond_code, p.name AS pond_name
                     FROM alerts a
                     JOIN ponds p ON p.id = a.pond_id
+                    WHERE p.farm_id = ?
                     ORDER BY
                         CASE a.status WHEN 'OPEN' THEN 0 WHEN 'ACKNOWLEDGED' THEN 1 ELSE 2 END,
                         a.id DESC
-                    AND p.farm_id = ?
                     LIMIT 40
                     """,
                     (farm_id,),
@@ -257,8 +257,8 @@ class PondIQApp:
                     FROM calibrations c
                     JOIN ponds p ON p.id = c.pond_id
                     JOIN devices d ON d.id = c.device_id
-                    ORDER BY c.id DESC
                     WHERE p.farm_id = ?
+                    ORDER BY c.id DESC
                     LIMIT 25
                     """,
                     (farm_id,),
@@ -276,8 +276,8 @@ class PondIQApp:
                     SELECT c.*, p.code AS pond_code, p.name AS pond_name
                     FROM commands c
                     JOIN ponds p ON p.id = c.pond_id
-                    ORDER BY c.id DESC
                     WHERE p.farm_id = ?
+                    ORDER BY c.id DESC
                     LIMIT 25
                     """,
                     (farm_id,),
