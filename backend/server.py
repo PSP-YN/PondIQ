@@ -44,6 +44,49 @@ class PondIQApp:
         with self.lock:
             self.conn.close()
 
+    def farm_ids_for_user(self, user_id: str) -> list[str]:
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT farm_id FROM farm_memberships WHERE user_id = ? ORDER BY farm_id",
+                (user_id,),
+            ).fetchall()
+            return [row["farm_id"] for row in rows]
+
+    def user_can_access_pond(self, user: dict[str, Any], pond_id: str) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                """
+                SELECT 1 FROM ponds p
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE p.id = ? AND fm.user_id = ?
+                """,
+                (pond_id, user["id"]),
+            ).fetchone() is not None
+
+    def user_can_access_alert(self, user: dict[str, Any], alert_id: int) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                """
+                SELECT 1 FROM alerts a
+                JOIN ponds p ON p.id = a.pond_id
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE a.id = ? AND fm.user_id = ?
+                """,
+                (alert_id, user["id"]),
+            ).fetchone() is not None
+
+    def user_can_access_device(self, user: dict[str, Any], device_id: str) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                """
+                SELECT 1 FROM devices d
+                JOIN ponds p ON p.id = d.pond_id
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE d.id = ? AND fm.user_id = ?
+                """,
+                (device_id, user["id"]),
+            ).fetchone() is not None
+
     def _rows_to_dicts(self, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
@@ -64,6 +107,7 @@ class PondIQApp:
                 return None
             user = dict(row)
             user["permissions"] = sorted(ROLE_PERMISSIONS.get(user["role"], set()))
+            user["farm_ids"] = self.farm_ids_for_user(user["id"])
             return user
 
     def authenticate_device(self, api_key: Optional[str]) -> Optional[dict[str, Any]]:
@@ -119,6 +163,7 @@ class PondIQApp:
                 "display_name": row["display_name"],
                 "role": row["role"],
                 "permissions": sorted(ROLE_PERMISSIONS.get(row["role"], set())),
+                "farm_ids": self.farm_ids_for_user(row["id"]),
             }
             return {"token": token, "user": user}
 
@@ -988,9 +1033,21 @@ def make_handler(app: PondIQApp):
 
         def _current_user(self) -> Optional[dict[str, Any]]:
             auth = self.headers.get("Authorization", "")
-            if auth.startswith("Bearer "):
-                return app.authenticate_token(auth[7:].strip())
-            return None
+            if not auth.startswith("Bearer "):
+                return None
+            user = app.authenticate_token(auth[7:].strip())
+            if not user or not user.get("farm_ids"):
+                return None
+            requested_farm = self.headers.get("X-Farm-ID")
+            if requested_farm:
+                if requested_farm not in user["farm_ids"]:
+                    return None
+                user["farm_id"] = requested_farm
+            elif len(user["farm_ids"]) == 1:
+                user["farm_id"] = user["farm_ids"][0]
+            else:
+                return None
+            return user
 
         def _require_permission(self, permission: str) -> Optional[dict[str, Any]]:
             user = self._current_user()
