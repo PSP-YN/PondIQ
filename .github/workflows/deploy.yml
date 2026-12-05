@@ -64,13 +64,25 @@ jobs:
       - name: Smoke-test production container
         run: |
           docker volume create pondiq-smoke-data
+          docker network create pondiq-smoke-net
           cleanup() {
             docker rm -f pondiq-smoke >/dev/null 2>&1 || true
+            docker rm -f pondiq-smoke-redis >/dev/null 2>&1 || true
+            docker network rm pondiq-smoke-net >/dev/null 2>&1 || true
             docker volume rm pondiq-smoke-data >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          docker run --detach --name pondiq-smoke --read-only --tmpfs /tmp \
-            --cap-drop ALL --security-opt no-new-privileges \
+          docker run --detach --name pondiq-smoke-redis --network pondiq-smoke-net redis:7-alpine
+          for attempt in $(seq 1 20); do
+            if docker exec pondiq-smoke-redis redis-cli ping | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec pondiq-smoke-redis redis-cli ping | grep -q PONG
+          docker run --detach --name pondiq-smoke --network pondiq-smoke-net \
+            --env PONDIQ_REDIS_URL=redis://pondiq-smoke-redis:6379/0 \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
             --publish 127.0.0.1:18080:8080 \
             --mount type=volume,source=pondiq-smoke-data,target=/data pondiq-ci
           for attempt in $(seq 1 30); do
