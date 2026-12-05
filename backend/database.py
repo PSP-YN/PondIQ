@@ -747,7 +747,6 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             "Edge Hysteresis Controller",
             "DO 2.68 mg/L < 4.0 mg/L ON threshold -> Request Aerator ON",
             utc_now_iso(-8),
-            utc_now_iso(-8),
         ),
     )
 
