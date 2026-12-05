@@ -15,7 +15,6 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import parse_qs
 
 from fastapi import Body, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -140,8 +139,6 @@ def _static_response(request_path: str) -> Response:
 
 def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     """Create the ASGI application; pass an app instance for integration tests."""
-    supplied_app = pond_app is not None
-
     @asynccontextmanager
     async def lifespan(api: FastAPI):
         if api.state.pond_app is None:
@@ -207,6 +204,10 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
 
         request._body = b"".join(chunks)
 
+        async def replay_body():
+            return {"type": "http.request", "body": request._body, "more_body": False}
+
+        request._receive = replay_body
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
