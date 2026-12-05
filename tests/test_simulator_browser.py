@@ -141,6 +141,19 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertTrue(self.page.locator("#login-password").is_visible())
         self.assertTrue(self.page.locator("#btn-logout").is_visible())
         self.assertNotIn("pondiq123", self.page.locator("body").inner_text().lower())
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        app_columns = self.page.locator(".app-shell").evaluate(
+            "(element) => getComputedStyle(element).gridTemplateColumns"
+        )
+        self.assertEqual(len(app_columns.split()), 1, f"Expected one operations column on mobile, got {app_columns}")
+        app_dimensions = self.page.evaluate(
+            "() => ({viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth})"
+        )
+        self.assertLessEqual(
+            app_dimensions["content"],
+            app_dimensions["viewport"] + 2,
+            f"Unexpected operations-app horizontal overflow: {app_dimensions}",
+        )
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
     def test_mobile_layout_uses_single_column_without_page_overflow(self):
