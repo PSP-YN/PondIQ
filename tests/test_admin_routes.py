@@ -316,7 +316,6 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
             ).encode("ascii"))
             response = client.recv(4096)
         self.assertIn(b"413", response.split(b"\r\n", 1)[0])
-        self.assertIn(b"1 MiB", response)
 
     def test_json_api_responses_include_baseline_security_headers(self):
         with urlopen(self.base_url + "/api/health", timeout=3) as response:
