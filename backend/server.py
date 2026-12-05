@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
+import hashlib
+import ipaddress
 import io
 import json
+import logging
 import mimetypes
+import os
+import re
 import secrets
 import sqlite3
 import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,25 +29,276 @@ from backend.database import (
     ROLE_PERMISSIONS,
     append_audit,
     hash_password,
+    hash_device_api_key,
+    verify_password,
     init_db,
     seed_demo_data,
     utc_now_iso,
 )
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
+MAX_REQUEST_BODY_BYTES = 1024 * 1024
+
+
+class RequestBodyTooLarge(ValueError):
+    pass
+
+
+def build_content_security_policy(html_content: str) -> str:
+    """Allow only same-origin scripts and hashes of this document's inline scripts."""
+    script_hashes = []
+    for attributes, body in re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html_content, re.IGNORECASE):
+        if re.search(r"\bsrc\s*=", attributes, re.IGNORECASE) or not body.strip():
+            continue
+        digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
+        script_hashes.append("'sha256-" + digest + "'")
+    script_sources = " ".join(["'self'", *script_hashes])
+    return (
+        "default-src 'self'; "
+        + "script-src " + script_sources + "; "
+        + "style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data:; "
+        + "font-src 'self' data:; "
+        + "connect-src 'self'; "
+        + "media-src 'self'; "
+        + "object-src 'none'; "
+        + "base-uri 'self'; "
+        + "frame-ancestors 'none'; "
+        + "form-action 'self'"
+    )
+
+class RateLimitUnavailable(RuntimeError):
+    """Raised when the configured shared login limiter cannot be reached."""
+
+
+class LoginRateLimiter:
+    """Atomic sliding-window login-attempt reservations backed by optional Redis."""
+
+    _CHECK_SCRIPT = """
+    local now = redis.call('TIME')
+    local now_ms = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
+    local window_ms = tonumber(ARGV[1])
+    local retry_after = 0
+    for i = 1, 2 do
+        redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now_ms - window_ms)
+        if redis.call('ZCARD', KEYS[i]) >= tonumber(ARGV[i + 1]) then
+            local oldest = redis.call('ZRANGE', KEYS[i], 0, 0, 'WITHSCORES')
+            if oldest[2] then
+                local remaining = math.ceil((tonumber(oldest[2]) + window_ms - now_ms) / 1000)
+                if remaining > retry_after then retry_after = remaining end
+            end
+        end
+    end
+    if retry_after > 0 then return {0, retry_after, ''} end
+    local reservation = ARGV[4]
+    for i = 1, 2 do
+        redis.call('ZADD', KEYS[i], now_ms, reservation)
+        redis.call('PEXPIRE', KEYS[i], window_ms * 2)
+    end
+    return {1, 0, reservation}
+    """
+
+    _CLEAR_SCRIPT = """
+    redis.call('ZREM', KEYS[1], ARGV[1])
+    redis.call('DEL', KEYS[2])
+    return 1
+    """
+
+    def __init__(
+        self,
+        window_seconds: int = 900,
+        ip_limit: int = 30,
+        identity_limit: int = 8,
+        redis_client: Any = None,
+    ) -> None:
+        self.window_seconds = window_seconds
+        self.ip_limit = ip_limit
+        self.identity_limit = identity_limit
+        self.redis = redis_client
+        self.lock = threading.Lock()
+        self.attempts: dict[str, list[tuple[float, str]]] = {}
+
+    @staticmethod
+    def _redis_keys(ip_address: str, username: str) -> tuple[str, str]:
+        ip_hash = hashlib.sha256(ip_address.encode("utf-8")).hexdigest()
+        identity = f"{ip_address}\\0{username.strip().lower()[:80]}"
+        identity_hash = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        return f"pondiq:login:ip:{ip_hash}", f"pondiq:login:identity:{identity_hash}"
+
+    def close(self) -> None:
+        if self.redis is not None:
+            self.redis.close()
+
+    def ready(self) -> bool:
+        if self.redis is None:
+            return True
+        return bool(self._redis_call(self.redis.ping))
+
+    def _redis_call(self, operation):
+        try:
+            return operation()
+        except Exception as exc:
+            raise RateLimitUnavailable("Shared login rate-limit backend is unavailable") from exc
+
+    def check(self, ip_address: str, username: str) -> tuple[bool, int, Optional[str]]:
+        """Atomically reserve one attempt before password verification.
+
+        Failed attempts remain in both windows. A successful login releases its
+        reservation from the IP window and clears that username's identity window.
+        """
+        reservation = secrets.token_hex(16)
+        if self.redis is not None:
+            keys = self._redis_keys(ip_address, username)
+            result = self._redis_call(lambda: self.redis.eval(
+                self._CHECK_SCRIPT, 2, *keys, self.window_seconds * 1000,
+                self.ip_limit, self.identity_limit, reservation,
+            ))
+            allowed = int(result[0]) == 1
+            return allowed, int(result[1]), reservation if allowed else None
+
+        now = time.monotonic()
+        keys = (f"ip:{ip_address}", f"identity:{ip_address}:{username.strip().lower()[:80]}")
+        with self.lock:
+            for key in list(self.attempts):
+                recent = [entry for entry in self.attempts[key] if now - entry[0] < self.window_seconds]
+                if recent:
+                    self.attempts[key] = recent
+                else:
+                    del self.attempts[key]
+            retry_after = 0
+            for key, limit in zip(keys, (self.ip_limit, self.identity_limit)):
+                recent = self.attempts.get(key, [])
+                if len(recent) >= limit:
+                    retry_after = max(retry_after, int(self.window_seconds - (now - recent[0][0])) + 1)
+            if retry_after:
+                return False, retry_after, None
+            for key in keys:
+                self.attempts.setdefault(key, []).append((now, reservation))
+            return True, 0, reservation
+
+    def clear_identity(self, ip_address: str, username: str, reservation: Optional[str] = None) -> None:
+        keys = self._redis_keys(ip_address, username)
+        if self.redis is not None:
+            if reservation:
+                self._redis_call(lambda: self.redis.eval(self._CLEAR_SCRIPT, 2, *keys, reservation))
+            else:
+                self._redis_call(lambda: self.redis.delete(keys[1]))
+            return
+
+        identity_key = f"identity:{ip_address}:{username.strip().lower()[:80]}"
+        ip_key = f"ip:{ip_address}"
+        with self.lock:
+            if reservation:
+                remaining = [entry for entry in self.attempts.get(ip_key, []) if entry[1] != reservation]
+                if remaining:
+                    self.attempts[ip_key] = remaining
+                else:
+                    self.attempts.pop(ip_key, None)
+            self.attempts.pop(identity_key, None)
 
 
 class PondIQApp:
     """Application state & SQLite operations for PondIQ."""
 
-    def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
+    def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         self.db_path = Path(db_path)
+        self.demo_reset_enabled = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
         self.lock = threading.RLock()
-        self.conn = init_db(self.db_path, seed=True)
+        redis_url = os.environ.get("PONDIQ_REDIS_URL", "").strip()
+        if redis_url:
+            from redis import Redis
+
+            redis_client = Redis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_connect_timeout=2,
+                socket_timeout=2,
+                health_check_interval=30,
+            )
+            try:
+                redis_client.ping()
+            except Exception as exc:
+                raise RuntimeError("Configured Redis login limiter is unavailable") from exc
+            self.login_limiter = LoginRateLimiter(redis_client=redis_client)
+        elif os.environ.get("PONDIQ_ENV", "development").strip().lower() == "production":
+            raise RuntimeError("PONDIQ_REDIS_URL is required in production")
+        else:
+            self.login_limiter = LoginRateLimiter()
+        configured_proxies = os.environ.get("PONDIQ_TRUSTED_PROXY_CIDRS", "")
+        self.trusted_proxy_networks = tuple(
+            ipaddress.ip_network(value.strip(), strict=False)
+            for value in configured_proxies.split(",")
+            if value.strip()
+        )
+        self.conn = init_db(self.db_path, seed=seed)
 
     def close(self) -> None:
         with self.lock:
+            self.login_limiter.close()
             self.conn.close()
+
+    def farm_ids_for_user(self, user_id: str) -> list[str]:
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT farm_id FROM farm_memberships WHERE user_id = ? ORDER BY farm_id",
+                (user_id,),
+            ).fetchall()
+            return [row["farm_id"] for row in rows]
+
+    def user_can_access_pond(self, user: dict[str, Any], pond_id: str) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                """
+                SELECT 1 FROM ponds p
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE (p.id = ? OR p.code = ?) AND fm.user_id = ? AND fm.farm_id = ?
+                """,
+                (pond_id, pond_id, user["id"], user["farm_id"]),
+            ).fetchone() is not None
+
+    def user_can_access_alert(self, user: dict[str, Any], alert_id: int) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                """
+                SELECT 1 FROM alerts a
+                JOIN ponds p ON p.id = a.pond_id
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE a.id = ? AND fm.user_id = ? AND fm.farm_id = ?
+                """,
+                (alert_id, user["id"], user["farm_id"]),
+            ).fetchone() is not None
+
+    def resolve_pond_for_user(self, user: dict[str, Any], pond_ref: str) -> Optional[str]:
+        with self.lock:
+            row = self.conn.execute(
+                """
+                SELECT p.id FROM ponds p
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE (p.id = ? OR p.code = ?)
+                  AND fm.user_id = ? AND fm.farm_id = ?
+                """,
+                (pond_ref, pond_ref, user["id"], user["farm_id"]),
+            ).fetchone()
+            return row["id"] if row else None
+
+    def device_belongs_to_pond(self, device_id: str, pond_id: str) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                "SELECT 1 FROM devices WHERE id = ? AND pond_id = ?",
+                (device_id, pond_id),
+            ).fetchone() is not None
+
+    def user_can_access_device(self, user: dict[str, Any], device_id: str) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                """
+                SELECT 1 FROM devices d
+                JOIN ponds p ON p.id = d.pond_id
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE d.id = ? AND fm.user_id = ? AND fm.farm_id = ?
+                """,
+                (device_id, user["id"], user["farm_id"]),
+            ).fetchone() is not None
 
     def _rows_to_dicts(self, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
@@ -54,24 +312,54 @@ class PondIQApp:
                 SELECT u.id, u.username, u.display_name, u.role, u.active
                 FROM sessions s
                 JOIN users u ON u.id = s.user_id
-                WHERE s.token = ? AND u.active = 1
+                WHERE s.token = ? AND s.expires_at > ? AND u.active = 1
                 """,
-                (token,),
+                (hashlib.sha256(token.encode("utf-8")).hexdigest(), utc_now_iso()),
             ).fetchone()
             if not row:
                 return None
             user = dict(row)
             user["permissions"] = sorted(ROLE_PERMISSIONS.get(user["role"], set()))
+            memberships = self.conn.execute(
+                """
+                SELECT fm.farm_id, fm.role, f.name AS farm_name, f.district
+                FROM farm_memberships fm JOIN farms f ON f.id = fm.farm_id
+                WHERE fm.user_id = ? ORDER BY f.name
+                """,
+                (user["id"],),
+            ).fetchall()
+            user["farm_roles"] = [
+                {"farm_id": m["farm_id"], "farm_name": m["farm_name"], "district": m["district"], "role": m["role"]}
+                for m in memberships
+            ]
+            user["farm_ids"] = [m["farm_id"] for m in memberships]
             return user
 
     def authenticate_device(self, api_key: Optional[str]) -> Optional[dict[str, Any]]:
         if not api_key:
             return None
         with self.lock:
+            key_hash = hash_device_api_key(api_key)
             row = self.conn.execute(
+                "SELECT * FROM devices WHERE api_key_hash = ?", (key_hash,)
+            ).fetchone()
+            if row:
+                return dict(row)
+            # Compatibility migration for a device credential stored by an older version.
+            legacy = self.conn.execute(
                 "SELECT * FROM devices WHERE api_key = ?", (api_key,)
             ).fetchone()
-            return dict(row) if row else None
+            if not legacy:
+                return None
+            self.conn.execute(
+                "UPDATE devices SET api_key_hash = ?, api_key = '' WHERE id = ?",
+                (key_hash, legacy["id"]),
+            )
+            self.conn.commit()
+            migrated = self.conn.execute(
+                "SELECT * FROM devices WHERE id = ?", (legacy["id"],)
+            ).fetchone()
+            return dict(migrated) if migrated else None
 
     def login(self, username: str, password: str) -> Optional[dict[str, Any]]:
         with self.lock:
@@ -81,38 +369,200 @@ class PondIQApp:
             ).fetchone()
             if not row:
                 return None
-            if row["password_hash"] != hash_password(password):
+            if not verify_password(password, row["password_hash"]):
                 return None
+            # An account without any active farm membership must not obtain a session.
+            if not self.farm_ids_for_user(row["id"]):
+                return None
+            if not row["password_hash"].startswith("pbkdf2_sha256$"):
+                self.conn.execute(
+                    "UPDATE users SET password_hash = ? WHERE id = ?",
+                    (hash_password(password), row["id"]),
+                )
             token = secrets.token_urlsafe(24)
             self.conn.execute(
-                "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
-                (token, row["id"], utc_now_iso()),
+                "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                (hashlib.sha256(token.encode("utf-8")).hexdigest(), row["id"], utc_now_iso(), utc_now_iso(720)),
             )
             self.conn.commit()
+            memberships = self.conn.execute(
+                """
+                SELECT fm.farm_id, fm.role, f.name AS farm_name, f.district
+                FROM farm_memberships fm JOIN farms f ON f.id = fm.farm_id
+                WHERE fm.user_id = ? ORDER BY f.name
+                """,
+                (row["id"],),
+            ).fetchall()
+            farm_roles = [
+                {"farm_id": m["farm_id"], "farm_name": m["farm_name"], "district": m["district"], "role": m["role"]}
+                for m in memberships
+            ]
+            selected_role = farm_roles[0]["role"] if len(farm_roles) == 1 else None
             user = {
                 "id": row["id"],
                 "username": row["username"],
                 "display_name": row["display_name"],
-                "role": row["role"],
-                "permissions": sorted(ROLE_PERMISSIONS.get(row["role"], set())),
+                "role": selected_role,
+                "permissions": sorted(ROLE_PERMISSIONS.get(selected_role, set())),
+                "farm_ids": [m["farm_id"] for m in farm_roles],
+                "farm_roles": farm_roles,
             }
             return {"token": token, "user": user}
 
-    def list_users(self) -> list[dict[str, Any]]:
+    def logout(self, token: Optional[str]) -> bool:
+        if not token:
+            return False
+        with self.lock:
+            cursor = self.conn.execute("DELETE FROM sessions WHERE token = ?", (hashlib.sha256(token.encode("utf-8")).hexdigest(),))
+            self.conn.commit()
+            return cursor.rowcount > 0
+
+    def list_users(self, farm_id: str) -> list[dict[str, Any]]:
         with self.lock:
             rows = self.conn.execute(
-                "SELECT id, username, display_name, role, active, created_at FROM users ORDER BY created_at ASC"
+                """
+                SELECT u.id, u.username, u.display_name, fm.role, u.active,
+                       u.created_at, fm.created_at AS joined_at
+                FROM users u
+                JOIN farm_memberships fm ON fm.user_id = u.id
+                WHERE fm.farm_id = ?
+                ORDER BY u.created_at ASC
+                """,
+                (farm_id,),
             ).fetchall()
             users = self._rows_to_dicts(rows)
             for u in users:
                 u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
             return users
 
-    def get_overview(self) -> dict[str, Any]:
+    def create_farm_user(
+        self, farm_id: str, username: str, display_name: str, password: str, role: str, actor: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        username = username.strip().lower()
+        display_name = display_name.strip()
+        if len(username) < 3 or len(username) > 80 or not username.replace("_", "").replace("-", "").isalnum():
+            return 400, {"error": "Username must be 3–80 characters using letters, numbers, hyphens, or underscores"}
+        if len(display_name) < 2 or len(display_name) > 120:
+            return 400, {"error": "Display name must be 2–120 characters"}
+        if len(password) < 12 or len(password) > 200:
+            return 400, {"error": "Password must be at least 12 characters"}
+        if role not in ROLE_PERMISSIONS:
+            return 400, {"error": "Unsupported farm role"}
+        with self.lock, self.conn:
+            if not self.conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone():
+                return 404, {"error": "Farm not found"}
+            if self.conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                return 409, {"error": "Username already exists"}
+            user_id = "usr-" + secrets.token_hex(12)
+            now = utc_now_iso()
+            self.conn.execute(
+                """
+                INSERT INTO users (id, username, display_name, role, password_hash, active, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?)
+                """,
+                (user_id, username, display_name, role, hash_password(password), now),
+            )
+            self.conn.execute(
+                "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, farm_id, role, now),
+            )
+            append_audit(
+                self.conn,
+                "MEMBERSHIP_CREATED",
+                actor_name=actor["display_name"],
+                actor_role=actor["role"],
+                summary=f"Created {role} account {username} for farm {farm_id}",
+                details={"user_id": user_id, "farm_id": farm_id, "role": role},
+                farm_id=farm_id,
+            )
+            self.conn.commit()
+            return 201, {"user": {"id": user_id, "username": username, "display_name": display_name, "role": role, "active": 1}}
+
+    def update_farm_membership(
+        self, farm_id: str, user_id: str, role: str, actor: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        if role not in ROLE_PERMISSIONS:
+            return 400, {"error": "Unsupported farm role"}
+        with self.lock, self.conn:
+            row = self.conn.execute(
+                "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+                (farm_id, user_id),
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Farm membership not found"}
+            if row["role"] == "admin" and role != "admin":
+                admins = self.conn.execute(
+                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = 'admin'",
+                    (farm_id,),
+                ).fetchone()[0]
+                if admins <= 1:
+                    return 409, {"error": "The last farm administrator cannot be demoted"}
+            self.conn.execute(
+                "UPDATE farm_memberships SET role = ? WHERE farm_id = ? AND user_id = ?",
+                (role, farm_id, user_id),
+            )
+            append_audit(
+                self.conn,
+                "MEMBERSHIP_ROLE_CHANGED",
+                actor_name=actor["display_name"],
+                actor_role=actor["role"],
+                summary=f"Changed farm membership role to {role}",
+                details={"user_id": user_id, "farm_id": farm_id, "role": role},
+                farm_id=farm_id,
+            )
+            self.conn.commit()
+            return 200, {"ok": True, "user_id": user_id, "role": role}
+
+    def remove_farm_membership(
+        self, farm_id: str, user_id: str, actor: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        with self.lock, self.conn:
+            row = self.conn.execute(
+                "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+                (farm_id, user_id),
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Farm membership not found"}
+            if row["role"] == "admin":
+                admins = self.conn.execute(
+                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = 'admin'",
+                    (farm_id,),
+                ).fetchone()[0]
+                if admins <= 1:
+                    return 409, {"error": "The last farm administrator cannot be removed"}
+            self.conn.execute(
+                "DELETE FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+                (farm_id, user_id),
+            )
+            append_audit(
+                self.conn,
+                "MEMBERSHIP_REMOVED",
+                actor_name=actor["display_name"],
+                actor_role=actor["role"],
+                summary=f"Removed user {user_id} from farm {farm_id}",
+                details={"user_id": user_id, "farm_id": farm_id},
+                farm_id=farm_id,
+            )
+            self.conn.commit()
+            return 200, {"ok": True}
+
+    def get_overview(self, farm_id: Optional[str] = None) -> dict[str, Any]:
         with self.lock:
-            farm = dict(self.conn.execute("SELECT * FROM farms LIMIT 1").fetchone())
+            if farm_id is None:
+                default_farm = self.conn.execute(
+                    "SELECT id FROM farms ORDER BY created_at ASC LIMIT 1"
+                ).fetchone()
+                if not default_farm:
+                    raise ValueError("No farm is available")
+                farm_id = default_farm["id"]
+            farm_row = self.conn.execute("SELECT * FROM farms WHERE id = ?", (farm_id,)).fetchone()
+            if not farm_row:
+                raise ValueError("Farm not found")
+            farm = dict(farm_row)
             ponds = self._rows_to_dicts(
-                self.conn.execute("SELECT * FROM ponds ORDER BY code ASC").fetchall()
+                self.conn.execute(
+                    "SELECT * FROM ponds WHERE farm_id = ? ORDER BY code ASC", (farm_id,)
+                ).fetchall()
             )
             for p in ponds:
                 recent = self._rows_to_dicts(
@@ -137,21 +587,28 @@ class PondIQApp:
                     SELECT a.*, p.code AS pond_code, p.name AS pond_name
                     FROM alerts a
                     JOIN ponds p ON p.id = a.pond_id
+                    WHERE p.farm_id = ?
                     ORDER BY
                         CASE a.status WHEN 'OPEN' THEN 0 WHEN 'ACKNOWLEDGED' THEN 1 ELSE 2 END,
                         a.id DESC
                     LIMIT 40
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             devices = self._rows_to_dicts(
                 self.conn.execute(
                     """
-                    SELECT d.*, p.code AS pond_code, p.name AS pond_name
+                    SELECT d.id, d.pond_id, d.hardware_id, d.device_type, d.protocol,
+                           d.firmware_version, d.status, d.last_heartbeat, d.created_at,
+                           CASE WHEN COALESCE(d.api_key_hash, '') != '' THEN 'ACTIVE' ELSE 'REVOKED' END AS credential_status,
+                           p.code AS pond_code, p.name AS pond_name
                     FROM devices d
                     JOIN ponds p ON p.id = d.pond_id
+                    WHERE p.farm_id = ?
                     ORDER BY d.hardware_id ASC
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             calibrations = self._rows_to_dicts(
@@ -161,14 +618,17 @@ class PondIQApp:
                     FROM calibrations c
                     JOIN ponds p ON p.id = c.pond_id
                     JOIN devices d ON d.id = c.device_id
+                    WHERE p.farm_id = ?
                     ORDER BY c.id DESC
                     LIMIT 25
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             handovers = self._rows_to_dicts(
                 self.conn.execute(
-                    "SELECT * FROM shift_handovers ORDER BY id DESC LIMIT 15"
+                    "SELECT * FROM shift_handovers WHERE farm_id = ? ORDER BY id DESC LIMIT 15",
+                    (farm_id,),
                 ).fetchall()
             )
             commands = self._rows_to_dicts(
@@ -177,14 +637,22 @@ class PondIQApp:
                     SELECT c.*, p.code AS pond_code, p.name AS pond_name
                     FROM commands c
                     JOIN ponds p ON p.id = c.pond_id
+                    WHERE p.farm_id = ?
                     ORDER BY c.id DESC
                     LIMIT 25
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             audit_logs = self._rows_to_dicts(
                 self.conn.execute(
-                    "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 60"
+                    """
+                    SELECT * FROM audit_logs
+                    WHERE farm_id = ?
+                       OR pond_id IN (SELECT id FROM ponds WHERE farm_id = ?)
+                    ORDER BY id DESC LIMIT 60
+                    """,
+                    (farm_id, farm_id),
                 ).fetchall()
             )
 
@@ -266,7 +734,7 @@ class PondIQApp:
             now = utc_now_iso()
             prev_cmd = bool(pond["aerator_commanded"])
             new_cmd = decision.aerator_command
-            feedback = "CONFIRMED_ON" if new_cmd else "CONFIRMED_OFF"
+            feedback = "UNVERIFIED"  # Software command only; no independent actuator feedback is connected.
             ec_us_cm = round(float(tds_ppm) * 1.54, 1) if tds_ppm is not None else None
 
             # Accumulate small runtime increment when aerator is running
@@ -363,7 +831,7 @@ class PondIQApp:
                         feedback,
                         decision.decision_reason,
                         now,
-                        now,
+                        None,
                     ),
                 )
                 append_audit(
@@ -472,10 +940,8 @@ class PondIQApp:
             )
 
             now = utc_now_iso()
-            feedback = str(
-                payload.get("simulate_feedback")
-                or ("CONFIRMED_ON" if decision.aerator_command else "CONFIRMED_OFF")
-            )
+            # Never infer physical state from a software command.
+            feedback = "UNVERIFIED"
             self.conn.execute(
                 """
                 UPDATE ponds
@@ -497,7 +963,7 @@ class PondIQApp:
                     feedback,
                     decision.decision_reason,
                     now,
-                    now,
+                    None,
                 ),
             )
             append_audit(
@@ -740,14 +1206,14 @@ class PondIQApp:
             if existing:
                 return 400, {"error": f"hardware_id '{hardware_id}' already registered"}
             dev_id = f"dev-{secrets.token_hex(4)}"
-            api_key = f"pk_live_{secrets.token_hex(8)}"
+            api_key = f"pk_live_{secrets.token_hex(16)}"
             now = utc_now_iso()
             self.conn.execute(
                 """
-                INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol, firmware_version, status, last_heartbeat, api_key, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'ONLINE', ?, ?, ?)
+                INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol, firmware_version, status, last_heartbeat, api_key, api_key_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'ONLINE', ?, '', ?, ?)
                 """,
-                (dev_id, pond_id, hardware_id, device_type, protocol, firmware, now, api_key, now),
+                (dev_id, pond_id, hardware_id, device_type, protocol, firmware, now, hash_device_api_key(api_key), now),
             )
             append_audit(
                 self.conn,
@@ -761,7 +1227,66 @@ class PondIQApp:
             )
             self.conn.commit()
             created = dict(self.conn.execute("SELECT * FROM devices WHERE id = ?", (dev_id,)).fetchone())
-            return 201, {"device": created}
+            created.pop("api_key", None)
+            created.pop("api_key_hash", None)
+            return 201, {"device": created, "api_key_once": api_key}
+
+    def rotate_device_key(
+        self, device_id: str, user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        """Replace a device credential and return the new high-entropy key once."""
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Device not found"}
+            api_key = f"pk_live_{secrets.token_hex(16)}"
+            now = utc_now_iso()
+            self.conn.execute(
+                "UPDATE devices SET api_key = '', api_key_hash = ? WHERE id = ?",
+                (hash_device_api_key(api_key), device_id),
+            )
+            append_audit(
+                self.conn,
+                "DEVICE_KEY_ROTATED",
+                user["display_name"],
+                user["role"],
+                f"Rotated device credential for {row['hardware_id']}",
+                pond_id=row["pond_id"],
+                details={"device_id": device_id, "hardware_id": row["hardware_id"]},
+                created_at=now,
+            )
+            self.conn.commit()
+            return 200, {"device_id": device_id, "api_key_once": api_key}
+
+    def revoke_device_key(
+        self, device_id: str, user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        """Revoke the active device credential without deleting device history."""
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Device not found"}
+            now = utc_now_iso()
+            self.conn.execute(
+                "UPDATE devices SET api_key = '', api_key_hash = NULL WHERE id = ?",
+                (device_id,),
+            )
+            append_audit(
+                self.conn,
+                "DEVICE_KEY_REVOKED",
+                user["display_name"],
+                user["role"],
+                f"Revoked device credential for {row['hardware_id']}",
+                pond_id=row["pond_id"],
+                details={"device_id": device_id, "hardware_id": row["hardware_id"]},
+                created_at=now,
+            )
+            self.conn.commit()
+            return 200, {"device_id": device_id, "credential_status": "REVOKED"}
 
     def create_handover(
         self, payload: dict[str, Any], user: dict[str, Any]
@@ -778,9 +1303,9 @@ class PondIQApp:
             cur = self.conn.execute(
                 """
                 INSERT INTO shift_handovers (farm_id, shift_name, outgoing_user, incoming_user, priority_ponds, summary, created_at)
-                VALUES ('farm-mysuru-01', ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (shift_name, user["display_name"], incoming_user, priority_ponds, summary, now),
+                (user["farm_id"], shift_name, user["display_name"], incoming_user, priority_ponds, summary, now),
             )
             append_audit(
                 self.conn,
@@ -790,6 +1315,7 @@ class PondIQApp:
                 f"Shift handover ({shift_name}) to {incoming_user}: {priority_ponds}",
                 details={"handover_id": cur.lastrowid},
                 created_at=now,
+                farm_id=user["farm_id"],
             )
             self.conn.commit()
             row = dict(
@@ -797,8 +1323,17 @@ class PondIQApp:
             )
             return 201, {"handover": row}
 
-    def export_report_csv(self) -> str:
-        overview = self.get_overview()
+    @staticmethod
+    def _csv_safe_text(value: Any) -> Any:
+        """Neutralize spreadsheet formulas in untrusted textual CSV cells."""
+        if not isinstance(value, str):
+            return value
+        candidate = value.lstrip(" \t\r\n")
+        if candidate.startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")):
+            return "'" + value
+        return value
+    def export_report_csv(self, farm_id: Optional[str] = None) -> str:
+        overview = self.get_overview(farm_id)
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow([
@@ -819,24 +1354,26 @@ class PondIQApp:
         ])
         for p in overview["ponds"]:
             writer.writerow([
-                p["code"],
-                p["name"],
-                p["species"],
-                p["seed_batch_code"],
+                self._csv_safe_text(p["code"]),
+                self._csv_safe_text(p["name"]),
+                self._csv_safe_text(p["species"]),
+                self._csv_safe_text(p["seed_batch_code"]),
                 p["biomass_kg"],
                 p["current_do"] if p["current_do"] is not None else "FAULT",
                 p["current_temp"],
                 p["current_ph"],
                 p["current_tds"],
-                p["current_risk"],
-                p["mode"],
-                p["aerator_feedback"],
+                self._csv_safe_text(p["current_risk"]),
+                self._csv_safe_text(p["mode"]),
+                self._csv_safe_text(p["aerator_feedback"]),
                 p["runtime_hours"],
                 p["energy_kwh"],
             ])
         return buf.getvalue()
 
     def reset_demo(self) -> dict[str, Any]:
+        if not self.demo_reset_enabled:
+            raise PermissionError("Demo reset is disabled in production")
         with self.lock:
             for table in [
                 "audit_logs",
@@ -861,18 +1398,44 @@ def make_handler(app: PondIQApp):
     class PondIQHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def handle_one_request(self) -> None:
+            self.request_id = secrets.token_hex(16)
+            self.response_csp = None
+            super().handle_one_request()
+
         def log_message(self, format: str, *args: Any) -> None:
-            # Keep server output clean during tests and runs
+            # Avoid default request-line logging, which can include query parameters.
             return
+
+        def log_request(self, code: Any = "-", size: Any = "-") -> None:
+            logging.getLogger("pondiq.access").info(
+                json.dumps({
+                    "event": "http_request",
+                    "request_id": getattr(self, "request_id", None),
+                    "method": getattr(self, "command", None),
+                    "path": urlparse(getattr(self, "path", "/")).path,
+                    "status": str(code),
+                    "response_bytes": str(size),
+                    "client_ip": self._client_ip(),
+                }, separators=(",", ":"))
+            )
+
+        def end_headers(self) -> None:
+            self.send_header("X-Request-ID", getattr(self, "request_id", "unknown"))
+            if getattr(self, "response_csp", None):
+                self.send_header("Content-Security-Policy", self.response_csp)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+            self.send_header("Permissions-Policy", "camera=(), geolocation=(), microphone=()")
+            super().end_headers()
 
         def _send_json(self, status: int, data: Any) -> None:
             body = json.dumps(data).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
 
@@ -881,22 +1444,77 @@ def make_handler(app: PondIQApp):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
         def _read_json(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            if length <= 0:
+            raw_length = self.headers.get("Content-Length", "0") or "0"
+            try:
+                length = int(raw_length)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Invalid Content-Length") from exc
+            if length < 0:
+                raise ValueError("Invalid Content-Length")
+            if length > MAX_REQUEST_BODY_BYTES:
+                raise RequestBodyTooLarge("Request body exceeds the 1 MiB limit")
+            if length == 0:
                 return {}
             raw = self.rfile.read(length)
-            return json.loads(raw.decode("utf-8"))
+            if len(raw) != length:
+                raise ValueError("Incomplete request body")
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("JSON request body must be an object")
+            return payload
+
+        def _client_ip(self) -> str:
+            remote = self.client_address[0] if self.client_address else "unknown"
+            try:
+                remote_ip = ipaddress.ip_address(remote)
+            except ValueError:
+                return "unknown"
+            if not any(remote_ip in network for network in app.trusted_proxy_networks):
+                return str(remote_ip)
+
+            forwarded = self.headers.get("X-Forwarded-For", "")
+            if not forwarded:
+                return str(remote_ip)
+            try:
+                chain = [ipaddress.ip_address(item.strip()) for item in forwarded.split(",")]
+            except ValueError:
+                return str(remote_ip)
+            for candidate in reversed(chain + [remote_ip]):
+                if any(candidate in network for network in app.trusted_proxy_networks):
+                    continue
+                return str(candidate)
+            return str(remote_ip)
 
         def _current_user(self) -> Optional[dict[str, Any]]:
             auth = self.headers.get("Authorization", "")
-            if auth.startswith("Bearer "):
-                return app.authenticate_token(auth[7:].strip())
-            return None
+            if not auth.startswith("Bearer "):
+                return None
+            user = app.authenticate_token(auth[7:].strip())
+            if not user or not user.get("farm_ids"):
+                return None
+            requested_farm = self.headers.get("X-Farm-ID")
+            if requested_farm:
+                if requested_farm not in user["farm_ids"]:
+                    return None
+                user["farm_id"] = requested_farm
+            elif len(user["farm_ids"]) == 1:
+                user["farm_id"] = user["farm_ids"][0]
+            else:
+                return None
+            with app.lock:
+                membership = app.conn.execute(
+                    "SELECT role FROM farm_memberships WHERE user_id = ? AND farm_id = ?",
+                    (user["id"], user["farm_id"]),
+                ).fetchone()
+            if not membership:
+                return None
+            user["role"] = membership["role"]
+            user["permissions"] = sorted(ROLE_PERMISSIONS.get(user["role"], set()))
+            return user
 
         def _require_permission(self, permission: str) -> Optional[dict[str, Any]]:
             user = self._current_user()
@@ -915,10 +1533,8 @@ def make_handler(app: PondIQApp):
             return user
 
         def do_OPTIONS(self) -> None:
+            # Same-origin UI/API only; configure explicit origins if deployment changes.
             self.send_response(HTTPStatus.NO_CONTENT)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.end_headers()
 
         def do_GET(self) -> None:
@@ -928,11 +1544,26 @@ def make_handler(app: PondIQApp):
             if path == "/api/health":
                 self._send_json(200, {"status": "ok", "service": "PondIQ", "time": utc_now_iso()})
                 return
+            if path == "/api/health/ready":
+                try:
+                    with app.lock:
+                        app.conn.execute("SELECT 1").fetchone()
+                    app.login_limiter.ready()
+                    self._send_json(200, {"status": "ready", "service": "PondIQ", "time": utc_now_iso()})
+                except (sqlite3.Error, RateLimitUnavailable):
+                    self._send_json(503, {"status": "not_ready", "service": "PondIQ", "time": utc_now_iso()})
+                return
             if path == "/api/overview":
-                self._send_json(200, app.get_overview())
+                user = self._require_permission("view_ponds")
+                if not user:
+                    return
+                self._send_json(200, app.get_overview(user["farm_id"]))
                 return
             if path == "/api/users":
-                self._send_json(200, {"users": app.list_users()})
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                self._send_json(200, {"users": app.list_users(user["farm_id"]), "roles": sorted(ROLE_PERMISSIONS)})
                 return
             if path == "/api/auth/me":
                 user = self._current_user()
@@ -948,9 +1579,9 @@ def make_handler(app: PondIQApp):
                 qs = parse_qs(parsed.query)
                 fmt = qs.get("format", ["csv"])[0]
                 if fmt == "json":
-                    self._send_json(200, app.get_overview())
+                    self._send_json(200, app.get_overview(user["farm_id"]))
                 else:
-                    csv_data = app.export_report_csv()
+                    csv_data = app.export_report_csv(user["farm_id"])
                     body = csv_data.encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/csv; charset=utf-8")
@@ -971,18 +1602,80 @@ def make_handler(app: PondIQApp):
             path = parsed.path
             try:
                 payload = self._read_json()
-            except Exception as exc:
-                self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+            except RequestBodyTooLarge:
+                # The oversized body has not been consumed; close the connection
+                # so unread bytes cannot be interpreted as a subsequent request.
+                self.close_connection = True
+                self._send_json(413, {"error": "Request body exceeds the 1 MiB limit"})
+                return
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                self._send_json(400, {"error": f"Invalid JSON request: {exc}"})
                 return
 
             if path == "/api/auth/login":
                 username = str(payload.get("username") or "")
                 password = str(payload.get("password") or "")
+                client_ip = self._client_ip()
+                try:
+                    allowed, retry_after, reservation = app.login_limiter.check(client_ip, username)
+                except RateLimitUnavailable:
+                    self._send_json(503, {"error": "Login protection is temporarily unavailable"})
+                    return
+                if not allowed:
+                    body = json.dumps({"error": "Too many login attempts. Try again later.", "retry_after_seconds": retry_after}).encode("utf-8")
+                    self.send_response(429)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Retry-After", str(retry_after))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 res = app.login(username, password)
                 if not res:
                     self._send_json(401, {"error": "Invalid username or password"})
                     return
+                try:
+                    app.login_limiter.clear_identity(client_ip, username, reservation)
+                except RateLimitUnavailable:
+                    app.logout(res["token"])
+                    self._send_json(503, {"error": "Login protection is temporarily unavailable"})
+                    return
                 self._send_json(200, res)
+                return
+
+            if path == "/api/users":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                status, data = app.create_farm_user(
+                    user["farm_id"],
+                    str(payload.get("username") or ""),
+                    str(payload.get("display_name") or ""),
+                    str(payload.get("password") or ""),
+                    str(payload.get("role") or "operator"),
+                    user,
+                )
+                self._send_json(status, data)
+                return
+
+            if path == "/api/memberships":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                target_user_id = str(payload.get("user_id") or "")
+                role = str(payload.get("role") or "")
+                status, data = app.update_farm_membership(user["farm_id"], target_user_id, role, user)
+                self._send_json(status, data)
+                return
+
+            if path == "/api/auth/logout":
+                auth = self.headers.get("Authorization", "")
+                token = auth[7:].strip() if auth.startswith("Bearer ") else None
+                if not app.logout(token):
+                    self._send_json(401, {"error": "Session is already invalid or expired"})
+                    return
+                self._send_json(200, {"ok": True})
                 return
 
             if path == "/api/telemetry":
@@ -990,10 +1683,22 @@ def make_handler(app: PondIQApp):
                 device = app.authenticate_device(device_key)
                 user = self._current_user()
                 if device:
+                    # A device credential is bound to exactly one registered pond.
+                    # Never trust caller-supplied pond/device identifiers.
+                    if payload.get("pond_id") not in (None, device["pond_id"]):
+                        self._send_json(403, {"error": "Device credential cannot submit telemetry for another pond"})
+                        return
+                    if payload.get("device_id") not in (None, device["id"]):
+                        self._send_json(403, {"error": "Device credential cannot impersonate another device"})
+                        return
                     actor_name = device["hardware_id"]
                     actor_role = "integrator"
-                    payload.setdefault("pond_id", device["pond_id"])
-                    payload.setdefault("device_id", device["id"])
+                    payload["pond_id"] = device["pond_id"]
+                    payload["device_id"] = device["id"]
+                    # Device credentials are measurement-only; control policy
+                    # and injected fault state remain server-owned.
+                    for field in ("mode", "manual_aerator_on", "fault_injected"):
+                        payload.pop(field, None)
                 elif user and (
                     "ingest_telemetry" in user["permissions"]
                     or "command_aerator" in user["permissions"]
@@ -1001,14 +1706,42 @@ def make_handler(app: PondIQApp):
                 ):
                     actor_name = user["display_name"]
                     actor_role = user["role"]
+                    # Telemetry ingestion must not imply control authority.
+                    if "command_aerator" not in user["permissions"]:
+                        payload.pop("mode", None)
+                        payload.pop("manual_aerator_on", None)
+                    if "manage_faults" not in user["permissions"]:
+                        payload.pop("fault_injected", None)
                 else:
                     self._send_json(401, {"error": "Valid user token with telemetry permission or X-Device-Key required"})
                     return
+                if not device:
+                    requested_pond = str(payload.get("pond_id") or "")
+                    resolved_pond_id = app.resolve_pond_for_user(user, requested_pond)
+                    if not resolved_pond_id:
+                        self._send_json(404, {"error": "Pond not found"})
+                        return
+                    payload["pond_id"] = resolved_pond_id
+                    requested_device = payload.get("device_id")
+                    if requested_device and not app.device_belongs_to_pond(str(requested_device), resolved_pond_id):
+                        self._send_json(404, {"error": "Device not found for this pond"})
+                        return
                 status, data = app.ingest_telemetry(payload, actor_name, actor_role)
                 self._send_json(status, data)
                 return
 
             if path == "/api/reset-demo":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                if not app.demo_reset_enabled:
+                    self._send_json(403, {"error": "Demo reset is disabled in production"})
+                    return
+                with app.lock:
+                    farm_count = app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+                if farm_count > 1:
+                    self._send_json(409, {"error": "Global demo reset is disabled when multiple farms exist"})
+                    return
                 res = app.reset_demo()
                 self._send_json(200, res)
                 return
@@ -1017,6 +1750,9 @@ def make_handler(app: PondIQApp):
                 user = self._require_permission("calibrate_sensor")
                 if not user:
                     return
+                if not app.user_can_access_device(user, str(payload.get("device_id") or "")):
+                    self._send_json(404, {"error": "Device not found"})
+                    return
                 status, data = app.record_calibration(payload, user)
                 self._send_json(status, data)
                 return
@@ -1024,6 +1760,9 @@ def make_handler(app: PondIQApp):
             if path == "/api/devices":
                 user = self._require_permission("manage_devices")
                 if not user:
+                    return
+                if not app.user_can_access_pond(user, str(payload.get("pond_id") or "")):
+                    self._send_json(404, {"error": "Pond not found"})
                     return
                 status, data = app.register_device(payload, user)
                 self._send_json(status, data)
@@ -1038,12 +1777,46 @@ def make_handler(app: PondIQApp):
                 return
 
             parts = [p for p in path.split("/") if p]
+            # /api/memberships/<user-id> — remove access to active farm only
+            if len(parts) == 3 and parts[0] == "api" and parts[1] == "memberships":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                target_user_id = parts[2]
+                if target_user_id == user["id"]:
+                    self._send_json(409, {"error": "You cannot remove your own active membership"})
+                    return
+                status, data = app.remove_farm_membership(user["farm_id"], target_user_id, user)
+                self._send_json(status, data)
+                return
+
+            # /api/devices/<id>/rotate-key | revoke-key
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "devices":
+                user = self._require_permission("manage_devices")
+                if not user:
+                    return
+                device_id, action = parts[2], parts[3]
+                if not app.user_can_access_device(user, device_id):
+                    self._send_json(404, {"error": "Device not found"})
+                    return
+                if action == "rotate-key":
+                    status, data = app.rotate_device_key(device_id, user)
+                    self._send_json(status, data)
+                    return
+                if action == "revoke-key":
+                    status, data = app.revoke_device_key(device_id, user)
+                    self._send_json(status, data)
+                    return
+
             # /api/ponds/<id>/command | config | fault
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "ponds":
                 pond_id, action = parts[2], parts[3]
                 if action == "command":
                     user = self._require_permission("command_aerator")
                     if not user:
+                        return
+                    if not app.user_can_access_pond(user, pond_id):
+                        self._send_json(404, {"error": "Pond not found"})
                         return
                     status, data = app.command_pond(pond_id, payload, user)
                     self._send_json(status, data)
@@ -1052,12 +1825,18 @@ def make_handler(app: PondIQApp):
                     user = self._require_permission("configure_pond")
                     if not user:
                         return
+                    if not app.user_can_access_pond(user, pond_id):
+                        self._send_json(404, {"error": "Pond not found"})
+                        return
                     status, data = app.configure_pond(pond_id, payload, user)
                     self._send_json(status, data)
                     return
                 if action == "fault":
                     user = self._require_permission("manage_faults")
                     if not user:
+                        return
+                    if not app.user_can_access_pond(user, pond_id):
+                        self._send_json(404, {"error": "Pond not found"})
                         return
                     status, data = app.set_pond_fault(pond_id, payload, user)
                     self._send_json(status, data)
@@ -1075,12 +1854,18 @@ def make_handler(app: PondIQApp):
                     user = self._require_permission("ack_alert")
                     if not user:
                         return
+                    if not app.user_can_access_alert(user, alert_id):
+                        self._send_json(404, {"error": "Alert not found"})
+                        return
                     status, data = app.acknowledge_alert(alert_id, payload, user)
                     self._send_json(status, data)
                     return
                 if action == "verify":
                     user = self._require_permission("verify_recovery")
                     if not user:
+                        return
+                    if not app.user_can_access_alert(user, alert_id):
+                        self._send_json(404, {"error": "Alert not found"})
                         return
                     status, data = app.verify_recovery(alert_id, payload, user)
                     self._send_json(status, data)
@@ -1094,7 +1879,7 @@ def make_handler(app: PondIQApp):
                 target = DOCS_DIR / "index.html"
             else:
                 candidate = (DOCS_DIR / clean).resolve()
-                if not str(candidate).startswith(str(DOCS_DIR.resolve())):
+                if not candidate.is_relative_to(DOCS_DIR.resolve()):
                     self._send_text(403, "Forbidden")
                     return
                 if candidate.is_dir():
@@ -1108,6 +1893,8 @@ def make_handler(app: PondIQApp):
 
             mime, _ = mimetypes.guess_type(str(target))
             content = target.read_bytes()
+            if (mime or "").startswith("text/html"):
+                self.response_csp = build_content_security_policy(content.decode("utf-8", errors="replace"))
             self.send_response(200)
             self.send_header("Content-Type", mime or "application/octet-stream")
             self.send_header("Content-Length", str(len(content)))
@@ -1117,9 +1904,17 @@ def make_handler(app: PondIQApp):
     return PondIQHandler
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8080, db_path: Path | str = DEFAULT_DB_PATH) -> None:
-    app = PondIQApp(db_path=db_path)
+def run_server(
+    host: str = "127.0.0.1",
+    port: int = 8080,
+    db_path: Path | str = DEFAULT_DB_PATH,
+    seed: Optional[bool] = None,
+) -> None:
+    if seed is None:
+        seed = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
+    app = PondIQApp(db_path=db_path, seed=seed)
     server = ThreadingHTTPServer((host, port), make_handler(app))
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     print(f"PondIQ server listening on http://{host}:{port}")
     print(f"  Landing page : http://{host}:{port}/")
     print(f"  Simulator    : http://{host}:{port}/simulator/")
@@ -1137,6 +1932,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run PondIQ full-stack server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--db", default=str(DEFAULT_DB_PATH))
+    parser.add_argument("--db", default=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)))
+    parser.add_argument("--seed-demo-data", dest="seed", action="store_true", default=None, help="Explicitly seed demonstration accounts and data")
+    parser.add_argument("--no-seed", dest="seed", action="store_false", help="Do not create demonstration accounts or records")
     args = parser.parse_args()
-    run_server(host=args.host, port=args.port, db_path=args.db)
+    run_server(host=args.host, port=args.port, db_path=args.db, seed=args.seed)

@@ -1,0 +1,56 @@
+import unittest
+from pathlib import Path
+
+
+class TestOperationsFrontendAuthContract(unittest.TestCase):
+    def test_frontend_does_not_embed_demo_password(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("pondiq123", html)
+        self.assertIn('id="login-form"', html)
+        self.assertIn('id="login-password"', html)
+        self.assertIn('id="btn-logout"', html)
+        self.assertIn('id="device-key-result"', html)
+        self.assertIn('result.api_key_once', html)
+
+    def test_simulator_does_not_embed_credentials_or_auto_login(self):
+        simulator = (Path(__file__).resolve().parents[1] / "docs" / "simulator" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("pondiq123", simulator)
+        self.assertIn('id="sim-auth-form"', simulator)
+        self.assertIn("async function signInSimulator", simulator)
+        self.assertIn("async function ensureOperatorToken() {\n      return state.apiToken;", simulator)
+
+    def test_simulator_exposes_repeatable_simulation_only_scenarios(self):
+        simulator = (Path(__file__).resolve().parents[1] / "docs" / "simulator" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("SIMULATION ONLY — NO HARDWARE CONNECTED", simulator)
+        for scenario in ("scenario-low-do", "scenario-threshold", "scenario-sensor-fault", "scenario-sensor-recovery", "scenario-high-do"):
+            self.assertIn(f'id="{scenario}"', simulator)
+        self.assertIn("physical_feedback: \"UNVERIFIED — simulation only\"", simulator)
+        self.assertIn("no physical output", simulator)
+
+    def test_role_shortcuts_do_not_authenticate_automatically(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("only fills the username", html)
+        self.assertNotIn("async function switchRole", html)
+
+    def test_device_credential_management_exposes_rotation_and_revocation_actions(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('data-device-rotate=', html)
+        self.assertIn('data-device-revoke=', html)
+        self.assertIn('/rotate-key', html)
+        self.assertIn('/revoke-key', html)
+        self.assertIn('d.credential_status', html)
+
+    def test_operations_dashboard_exposes_data_boundary_and_triage_order(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Prototype data boundary", html)
+        self.assertIn("Pond priority queue", html)
+        self.assertIn("Fault: 0, Critical: 1, Warning: 2, Normal: 3", html)
+        self.assertIn("hardware feedback unverified", html)
+        self.assertIn("Source:", html)
+        self.assertIn("const source = escapeHtml(latest?.source", html)
+        self.assertIn("function escapeHtml(value)", html)
+        self.assertIn('tabindex="0" role="button"', html)
+
+
+if __name__ == "__main__":
+    unittest.main()

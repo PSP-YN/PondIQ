@@ -1,6 +1,6 @@
 # PondIQ architecture
 
-See `submission/PondIQ_System_Architecture.png` and slide 7 of the pitch deck.
+See the [technology roadmap](engineering/technology-roadmap.md) and [product/evidence brief](investors/product-and-evidence-brief.md) for the current architecture boundary and delivery stages.
 
 PondIQ is proposed as a vendor-neutral software and operations layer. Its production data path should use only documented, vendor-authorised interfaces from installed probes and controller equipment. Where a device cannot expose data safely or economically, a reference local gateway can be evaluated; the current ESP32 sketch is a simulation/bench reference, not a certified controller.
 

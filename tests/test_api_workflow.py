@@ -1,13 +1,17 @@
+import csv
+import ipaddress
 import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from backend.server import PondIQApp, make_handler
+from backend.server import PondIQApp, RateLimitUnavailable, make_handler
+from backend.database import append_audit, init_db
 
 
 class TestPondIQApiAndWorkflow(unittest.TestCase):
@@ -47,6 +51,56 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         status, res = self._request("POST", "/api/auth/login", {"username": username, "password": "pondiq123"})
         self.assertEqual(status, 200)
         return res["token"]
+
+    def test_forwarded_client_ip_is_ignored_without_trusted_proxy(self):
+        self.app.trusted_proxy_networks = ()
+        self._request(
+            "POST", "/api/auth/login",
+            {"username": "bad-user", "password": "wrong-password"},
+            {"X-Forwarded-For": "203.0.113.77"},
+        )
+        self.assertIn("ip:127.0.0.1", self.app.login_limiter.attempts)
+        self.assertNotIn("ip:203.0.113.77", self.app.login_limiter.attempts)
+
+    def test_forwarded_client_ip_walks_back_through_trusted_proxy_chain(self):
+        self.app.trusted_proxy_networks = (
+            ipaddress.ip_network("127.0.0.1/32"),
+            ipaddress.ip_network("203.0.113.0/24"),
+        )
+        self._request(
+            "POST", "/api/auth/login",
+            {"username": "bad-user", "password": "wrong-password"},
+            {"X-Forwarded-For": "198.51.100.55, 203.0.113.8"},
+        )
+        self.assertIn("ip:198.51.100.55", self.app.login_limiter.attempts)
+        self.assertNotIn("ip:203.0.113.8", self.app.login_limiter.attempts)
+
+    def test_health_readiness_and_request_id_headers(self):
+        req = urllib.request.Request(f"{self.base_url}/api/health/ready")
+        with urllib.request.urlopen(req) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+            request_id = response.headers.get("X-Request-ID", "")
+        self.assertEqual(payload["status"], "ready")
+        self.assertRegex(request_id, r"^[0-9a-f]{32}$")
+
+        with patch.object(
+            self.app.login_limiter,
+            "ready",
+            side_effect=RateLimitUnavailable("redis down"),
+        ):
+            status, not_ready = self._request("GET", "/api/health/ready")
+        self.assertEqual(status, 503)
+        self.assertEqual(not_ready["status"], "not_ready")
+
+    def test_static_html_uses_hash_based_script_csp(self):
+        req = urllib.request.Request(f"{self.base_url}/app/")
+        with urllib.request.urlopen(req) as response:
+            csp = response.headers.get("Content-Security-Policy", "")
+        self.assertIn("default-src 'self'", csp)
+        self.assertRegex(csp, r"script-src 'self' 'sha256-[A-Za-z0-9+/]+=*'")
+        script_policy = csp.split("script-src ", 1)[1].split(";", 1)[0]
+        self.assertNotIn("unsafe-inline", script_policy)
+        self.assertIn("frame-ancestors 'none'", csp)
 
     def test_static_pages_served(self):
         for route in ["/", "/simulator/", "/app/", "/assets/styles.css", "/assets/shared.js"]:
@@ -88,7 +142,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             {"Authorization": f"Bearer {admin_tok}"},
         )
         self.assertEqual(status, 201)
-        device_key = dev_res["device"]["api_key"]
+        device_key = dev_res["api_key_once"]
 
         # 2. Device pushes critical DO telemetry via X-Device-Key -> triggers Aerator ON & Critical Alert
         status, tel_res = self._request(
@@ -100,6 +154,8 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(tel_res["decision"]["risk_status"], "Critical")
         self.assertTrue(tel_res["decision"]["aerator_command"])
+        self.assertEqual(tel_res["pond"]["aerator_feedback"], "UNVERIFIED")
+        self.assertEqual(tel_res["pond"]["aerator_commanded"], 1)
         alert_id = tel_res["alert_created_id"]
         self.assertIsNotNone(alert_id)
 
@@ -132,6 +188,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(rec_res["decision"]["aerator_command"])
         self.assertEqual(rec_res["decision"]["risk_status"], "Normal")
+        self.assertEqual(rec_res["pond"]["aerator_feedback"], "UNVERIFIED")
 
         # 6. Operator verifies recovery -> Alert RESOLVED
         status, ver_res = self._request(
@@ -181,8 +238,8 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertEqual(status, 201)
 
-        # 9. Verify full audit trail exists in overview
-        status, ov = self._request("GET", "/api/overview")
+        # 9. Verify full audit trail exists in overview (authenticated operator session)
+        status, ov = self._request("GET", "/api/overview", headers={"Authorization": f"Bearer {mgr_tok}"})
         self.assertEqual(status, 200)
         event_types = {log["event_type"] for log in ov["audit_logs"]}
         for expected in [
@@ -196,6 +253,208 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         ]:
             self.assertIn(expected, event_types)
 
+
+    def test_user_telemetry_accepts_pond_code_and_checks_resolved_device_ownership(self):
+        integrator_tok = self._login("integrator")
+        row = self.app.conn.execute(
+            """
+            SELECT p.id AS pond_id, p.code AS pond_code, d.id AS device_id
+            FROM ponds p JOIN devices d ON d.pond_id = p.id
+            ORDER BY p.code LIMIT 1
+            """
+        ).fetchone()
+        self.assertIsNotNone(row)
+
+        status, result = self._request(
+            "POST",
+            "/api/telemetry",
+            {
+                "pond_id": row["pond_code"],
+                "device_id": row["device_id"],
+                "do_mg_l": 5.4,
+                "temp_c": 28.0,
+                "ph": 7.2,
+                "tds_ppm": 350,
+            },
+            {"Authorization": f"Bearer {integrator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["pond"]["id"], row["pond_id"])
+
+        other = self.app.conn.execute(
+            "SELECT id FROM ponds WHERE id != ? ORDER BY id LIMIT 1",
+            (row["pond_id"],),
+        ).fetchone()
+        status, _ = self._request(
+            "POST",
+            "/api/telemetry",
+            {
+                "pond_id": other["id"],
+                "device_id": row["device_id"],
+                "do_mg_l": 5.4,
+            },
+            {"Authorization": f"Bearer {integrator_tok}"},
+        )
+        self.assertEqual(status, 404)
+
+    def test_telemetry_only_integrator_cannot_override_legacy_api_control_policy(self):
+        token = self._login("integrator")
+        status, _ = self._request(
+            "POST",
+            "/api/telemetry",
+            {
+                "pond_id": "P-01",
+                "device_id": "dev-esp32-01",
+                "do_mg_l": 7.0,
+                "mode": "MANUAL",
+                "manual_aerator_on": True,
+                "fault_injected": True,
+            },
+            {"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+        pond = self.app.conn.execute(
+            "SELECT mode, aerator_commanded, fault_active FROM ponds WHERE id = 'pond-01'"
+        ).fetchone()
+        self.assertEqual(pond["mode"], "AUTO")
+        self.assertEqual(pond["aerator_commanded"], 0)
+        self.assertEqual(pond["fault_active"], 0)
+
+    def test_command_state_is_not_reported_as_physical_feedback(self):
+        manager_tok = self._login("manager")
+        status, result = self._request(
+            "POST",
+            "/api/ponds/pond-01/command",
+            {"mode": "MANUAL", "target_state": True},
+            {"Authorization": f"Bearer {manager_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["pond"]["aerator_commanded"], 1)
+        self.assertEqual(result["pond"]["aerator_feedback"], "UNVERIFIED")
+
+        status, overview = self._request(
+            "GET",
+            "/api/overview",
+            headers={"Authorization": f"Bearer {manager_tok}"},
+        )
+        self.assertEqual(status, 200)
+        command = overview["commands"][0]
+        self.assertEqual(command["feedback_state"], "UNVERIFIED")
+        self.assertIsNone(command["confirmed_at"])
+
+
+    def test_legacy_command_feedback_labels_are_downgraded_on_migration(self):
+        legacy_path = Path(self.tmpdir.name) / "legacy_feedback.db"
+        conn = init_db(legacy_path, seed=True)
+        # Simulate a database created by the released v1 application before v2 existed.
+        conn.execute("DELETE FROM schema_migrations WHERE version = 2")
+        conn.execute("PRAGMA user_version = 1")
+        conn.execute("UPDATE ponds SET aerator_feedback = 'CONFIRMED_ON' WHERE id = 'pond-03'")
+        conn.execute("UPDATE readings SET aerator_feedback = 'CONFIRMED_ON'")
+        conn.execute("UPDATE commands SET feedback_state = 'CONFIRMED_ON', confirmed_at = created_at")
+        conn.commit()
+        conn.close()
+
+        migrated = init_db(legacy_path, seed=False)
+        try:
+            pond = migrated.execute(
+                "SELECT aerator_feedback FROM ponds WHERE id = 'pond-03'"
+            ).fetchone()
+            reading = migrated.execute(
+                "SELECT aerator_feedback FROM readings LIMIT 1"
+            ).fetchone()
+            command = migrated.execute(
+                "SELECT feedback_state, confirmed_at FROM commands LIMIT 1"
+            ).fetchone()
+            self.assertEqual(pond["aerator_feedback"], "UNVERIFIED")
+            self.assertEqual(reading["aerator_feedback"], "UNVERIFIED")
+            self.assertEqual(command["feedback_state"], "UNVERIFIED")
+            self.assertIsNone(command["confirmed_at"])
+        finally:
+            migrated.close()
+
+
+
+    def test_csv_export_neutralizes_spreadsheet_formula_cells(self):
+        self.app.conn.execute(
+            "UPDATE ponds SET name = ?, species = ?, seed_batch_code = ? WHERE id = ?",
+            ("=HYPERLINK(\"https://attacker.invalid\")", "+cmd|' /C calc'!A0", "\t@SUM(1,1)", "pond-01"),
+        )
+        self.app.conn.commit()
+
+        report = self.app.export_report_csv("farm-mysuru-01")
+        rows = list(csv.reader(report.splitlines()))
+        pond_row = next(row for row in rows[1:] if row[0] == "P-01")
+        self.assertEqual(pond_row[1], "'=HYPERLINK(\"https://attacker.invalid\")")
+        self.assertEqual(pond_row[2], "'+cmd|' /C calc'!A0")
+        self.assertEqual(pond_row[3], "'\t@SUM(1,1)")
+
+    def test_membership_creation_rolls_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.create_farm_user(
+                    "farm-mysuru-01", "rollback_user", "Rollback User",
+                    "long-enough-password", "operator", admin,
+                )
+        self.assertIsNone(
+            self.app.conn.execute("SELECT id FROM users WHERE username = ?", ("rollback_user",)).fetchone()
+        )
+
+    def test_membership_role_change_rolls_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.update_farm_membership("farm-mysuru-01", "usr-operator", "manager", admin)
+        role = self.app.conn.execute(
+            "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+            ("farm-mysuru-01", "usr-operator"),
+        ).fetchone()["role"]
+        self.assertEqual(role, "operator")
+
+    def test_membership_removal_rolls_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.remove_farm_membership("farm-mysuru-01", "usr-operator", admin)
+        membership = self.app.conn.execute(
+            "SELECT 1 FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+            ("farm-mysuru-01", "usr-operator"),
+        ).fetchone()
+        self.assertIsNotNone(membership)
+
+    def test_audit_events_require_valid_farm_ownership(self):
+        pond = self.app.conn.execute("SELECT id, farm_id FROM ponds LIMIT 1").fetchone()
+        self.assertIsNotNone(pond)
+
+        with self.assertRaisesRegex(ValueError, "associated with a farm"):
+            append_audit(self.app.conn, "TEST", "tester", "operator", "missing tenant")
+
+        with self.assertRaisesRegex(ValueError, "unknown pond"):
+            append_audit(
+                self.app.conn, "TEST", "tester", "operator", "unknown pond",
+                pond_id="pond-does-not-exist",
+            )
+
+        self.app.conn.execute(
+            "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("farm-other-test", "Other farm", "Mysuru", "Mysuru", "Freshwater", "2026-01-01T00:00:00Z"),
+        )
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            append_audit(
+                self.app.conn, "TEST", "tester", "operator", "cross-tenant pond audit",
+                pond_id=pond["id"], farm_id="farm-other-test",
+            )
+
+        append_audit(
+            self.app.conn, "TEST", "tester", "operator", "valid farm event",
+            farm_id=pond["farm_id"],
+        )
+        self.app.conn.commit()
+        saved = self.app.conn.execute(
+            "SELECT farm_id FROM audit_logs WHERE summary = ?", ("valid farm event",)
+        ).fetchone()
+        self.assertEqual(saved["farm_id"], pond["farm_id"])
 
 if __name__ == "__main__":
     unittest.main()

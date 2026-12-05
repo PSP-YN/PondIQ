@@ -1,28 +1,32 @@
-# PondIQ — Freshwater Hatchery Oxygen-Safety & Operations Platform
+# PondIQ — Freshwater Hatchery Operations Prototype
 
 > **Know the pond. Understand the risk. Trace the response.**
 
-PondIQ is a full-stack freshwater hatchery operations and oxygen-safety platform built across 5 connected layers:
+PondIQ is an engineering prototype exploring a freshwater hatchery operations and oxygen-safety workflow across five connected layers:
 
-1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with realistic diurnal physics in the interactive simulator.
+1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
 2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
 3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
-4. **Layer 4 — Backend & SQLite Store**: Thread-safe Python HTTP+JSON server (`backend/server.py`) with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an immutable audit log with role-based access control.
+4. **Layer 4 — Backend & SQLite Store**: Python HTTP+JSON development server (`backend/server.py`) plus FastAPI/Uvicorn production ASGI entry point (`backend/asgi.py`), with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
 5. **Layer 5 — Operator Application & Simulator**:
    - **Landing Page** (`docs/index.html` / `/`)
    - **Interactive Multi-Pond Simulator** (`docs/simulator/index.html` / `/simulator/`)
    - **Role-Based Operations App** (`docs/app/index.html` / `/app/`) supporting all 6 hatchery roles: Farm Owner, Hatchery Manager, Pond Operator, Technician, System Administrator, and Equipment Integrator.
 
+## MVP scope — software simulation only
+
+The MVP and hackathon demo require **no physical hardware**. The browser simulator uses synthetic pond readings and simulated controller outputs. The optional Wokwi circuit is a virtual circuit only; it does not connect to a real sensor, relay, motor, or aerator. Do not purchase, wire, or connect physical hardware for this MVP. Any future hardware work is a separate post-MVP project and is not required to demonstrate PondIQ.
+
 ## Quick Start
 
-### 1. Run the Full-Stack Server (Recommended)
+### 1. Run the local development demo
 ```bash
 python -m backend.server --port 8080
 ```
 Then open:
 - Landing Page: `http://127.0.0.1:8080/`
 - Interactive Simulator: `http://127.0.0.1:8080/simulator/`
-- Live Operations Platform: `http://127.0.0.1:8080/app/`
+- Operations App: `http://127.0.0.1:8080/app/`
 
 ### 2. Run Automated Tests
 ```bash
@@ -30,7 +34,7 @@ python -m unittest discover -s tests -v
 ```
 
 ### 3. Demo Role Credentials
-All demo accounts use password `pondiq123` (and the Operations App includes a one-click role switcher):
+All demo accounts use password `pondiq123` (role shortcuts only prefill the username; sign-in remains explicit):
 - `operator` (Pond Operator)
 - `manager` (Hatchery Manager)
 - `owner` (Farm Owner)
@@ -38,4 +42,25 @@ All demo accounts use password `pondiq123` (and the Operations App includes a on
 - `admin` (System Administrator)
 - `integrator` (Equipment Integrator)
 
-> **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment.
+> **Demo-only security warning:** Seeded accounts share a demonstration password that is visible in the public source. The operations UI now requires explicit sign-in and no longer embeds that password. Use these credentials only with a local demo instance; do not expose this backend to the internet. Session tokens expire after 12 hours, and user-directory access plus demo reset are restricted to administrators. Device API keys are now stored as one-way hashes, and newly issued keys are shown once at registration. This does not by itself make the backend production hardened.
+
+> **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment. The browser simulator uses synthetic readings; the ESP32 proof-of-concept uses a potentiometer and LED, not a real DO probe or aerator.
+
+## Authentication and demo roles
+
+The operations app and simulator backend streaming require explicit username/password sign-in. Role shortcuts only prefill the username field; they do not sign in automatically. The simulator remains usable without signing in, but it cannot stream telemetry until an authorised session is established. Seeded demo usernames are `owner`, `manager`, `operator`, `technician`, `admin`, and `integrator`. The shared demo password is intentionally treated as public sample data and must never be reused outside a local demonstration. Sign out revokes the current session; sessions expire after 12 hours. Only administrators can access the user directory or reset seeded demo data.
+
+## No-hardware demo guide
+
+Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only.
+
+## Engineering readiness
+
+See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) uses FastAPI/Uvicorn behind Caddy and is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
+
+
+## Documentation and startup plan
+
+The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md). It includes the [startup and commercialisation plan](docs/business/startup-and-commercialisation-plan.md), [judge and investor evidence brief](docs/investors/product-and-evidence-brief.md), [technology roadmap](docs/engineering/technology-roadmap.md), [product requirements](docs/product/product-requirements.md), [developer/deployment guide](docs/guides/developer-and-deployment.md), [API reference](docs/engineering/api-reference.md), [data dictionary](docs/engineering/data-dictionary.md), and [supervised pilot protocol](docs/business/pilot-protocol.md).
+
+**Current stage:** engineering prototype / hackathon demonstration. The simulator uses synthetic readings and the ESP32 proof-of-concept uses a potentiometer and LED. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the production-readiness document before presenting or deploying the project.

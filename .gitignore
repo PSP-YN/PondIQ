@@ -19,3 +19,6 @@ build/
 /tools/build_deck.py
 /tools/build_startup_documents.py
 /tools/build_investor_onepager.py
+
+# Local and production database backups must never be committed.
+backups/

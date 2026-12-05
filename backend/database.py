@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -83,14 +84,65 @@ def utc_now_iso(offset_minutes: int = 0) -> str:
     return dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def hash_password(password: str, salt: str = "pondiq-hatchery-salt") -> str:
-    return hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
+def hash_password(password: str) -> str:
+    """Hash a password with PBKDF2-HMAC-SHA256 and a unique random salt."""
+    iterations = 310_000
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return "pbkdf2_sha256$" + str(iterations) + "$" + salt.hex() + "$" + digest.hex()
+
+
+def hash_device_api_key(api_key: str) -> str:
+    """Hash high-entropy device credentials before storing them."""
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def migrate_device_api_keys(conn: sqlite3.Connection) -> None:
+    """Move legacy plaintext device keys into one-way hash storage."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(devices)").fetchall()}
+    if "api_key_hash" not in columns:
+        conn.execute("ALTER TABLE devices ADD COLUMN api_key_hash TEXT")
+    legacy_rows = conn.execute(
+        "SELECT id, api_key FROM devices WHERE api_key IS NOT NULL AND api_key != ''"
+    ).fetchall()
+    for row in legacy_rows:
+        conn.execute(
+            "UPDATE devices SET api_key_hash = ?, api_key = '' WHERE id = ?",
+            (hash_device_api_key(row["api_key"]), row["id"]),
+        )
+
+
+def verify_password(password: str, encoded_hash: str) -> bool:
+    """Verify current PBKDF2 hashes and legacy demo hashes during migration."""
+    if encoded_hash.startswith("pbkdf2_sha256$"):
+        try:
+            _, iterations_text, salt_hex, digest_hex = encoded_hash.split("$", 3)
+            iterations = int(iterations_text)
+            if iterations < 100_000 or iterations > 2_000_000:
+                return False
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(digest_hex)
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+            return hmac.compare_digest(actual, expected)
+        except (ValueError, TypeError):
+            return False
+
+    # Legacy format used a fixed demo salt. Accept only to migrate existing local databases.
+    legacy = hashlib.sha256(f"pondiq-hatchery-salt:{password}".encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy, encoded_hash)
 
 
 def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    database_path = str(db_path)
+    if database_path != ":memory:":
+        Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(database_path, timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
+    conn.execute("PRAGMA synchronous = FULL;")
+    if database_path != ":memory:":
+        conn.execute("PRAGMA journal_mode = WAL;")
     return conn
 
 
@@ -117,8 +169,20 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
 );
+
+-- A user may belong to multiple farms. Membership is the tenant boundary;
+-- global user roles are retained temporarily for backwards-compatible demo login.
+CREATE TABLE IF NOT EXISTS farm_memberships (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    farm_id TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'operator',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, farm_id)
+);
+CREATE INDEX IF NOT EXISTS idx_farm_memberships_farm ON farm_memberships(farm_id, user_id);
 
 CREATE TABLE IF NOT EXISTS ponds (
     id TEXT PRIMARY KEY,
@@ -134,7 +198,7 @@ CREATE TABLE IF NOT EXISTS ponds (
     off_threshold REAL NOT NULL DEFAULT 5.2,
     mode TEXT NOT NULL DEFAULT 'AUTO',
     aerator_commanded INTEGER NOT NULL DEFAULT 0,
-    aerator_feedback TEXT NOT NULL DEFAULT 'CONFIRMED_OFF',
+    aerator_feedback TEXT NOT NULL DEFAULT 'UNVERIFIED',
     aerator_kw REAL NOT NULL DEFAULT 1.5,
     runtime_hours REAL NOT NULL DEFAULT 0.0,
     energy_kwh REAL NOT NULL DEFAULT 0.0,
@@ -158,7 +222,8 @@ CREATE TABLE IF NOT EXISTS devices (
     firmware_version TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ONLINE',
     last_heartbeat TEXT,
-    api_key TEXT NOT NULL,
+    api_key TEXT NOT NULL DEFAULT '',
+    api_key_hash TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -240,6 +305,7 @@ CREATE TABLE IF NOT EXISTS shift_handovers (
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    farm_id TEXT REFERENCES farms(id) ON DELETE CASCADE,
     event_type TEXT NOT NULL,
     pond_id TEXT,
     actor_name TEXT NOT NULL,
@@ -253,16 +319,172 @@ CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC);
 """
 
 
+def _execute_sql_script(conn: sqlite3.Connection, script: str) -> None:
+    """Execute a SQL script statement-by-statement without executescript's implicit commit."""
+    pending = ""
+    for line in script.splitlines(keepends=True):
+        pending += line
+        if sqlite3.complete_statement(pending):
+            statement = pending.strip()
+            if statement:
+                conn.execute(statement)
+            pending = ""
+    if pending.strip():
+        raise sqlite3.ProgrammingError("Incomplete SQL statement in schema definition")
+
+
+def _migration_1_baseline(conn: sqlite3.Connection) -> None:
+    """Create the baseline schema and upgrade databases from the pre-versioned layout."""
+    _execute_sql_script(conn, SCHEMA_SQL)
+
+    session_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
+    }
+    if "expires_at" not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN expires_at TEXT")
+        conn.execute(
+            "UPDATE sessions SET expires_at = ? WHERE expires_at IS NULL",
+            (utc_now_iso(-720),),
+        )
+
+    audit_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()
+    }
+    if "farm_id" not in audit_columns:
+        conn.execute("ALTER TABLE audit_logs ADD COLUMN farm_id TEXT REFERENCES farms(id)")
+    conn.execute(
+        """
+        UPDATE audit_logs
+        SET farm_id = (SELECT farm_id FROM ponds WHERE ponds.id = audit_logs.pond_id)
+        WHERE farm_id IS NULL AND pond_id IS NOT NULL
+        """
+    )
+
+    membership_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(farm_memberships)").fetchall()
+    }
+    if "role" not in membership_columns:
+        conn.execute("ALTER TABLE farm_memberships ADD COLUMN role TEXT NOT NULL DEFAULT 'operator'")
+
+    # Backfill only the original demo farm; preserve each user's existing demo role.
+    if conn.execute("SELECT 1 FROM farms WHERE id = 'farm-mysuru-01'").fetchone():
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, role, created_at)
+            SELECT id, 'farm-mysuru-01', role, ? FROM users
+            """,
+            (utc_now_iso(),),
+        )
+        conn.execute(
+            """
+            UPDATE farm_memberships SET role = (
+                SELECT users.role FROM users WHERE users.id = farm_memberships.user_id
+            )
+            WHERE farm_id = 'farm-mysuru-01'
+              AND role = 'operator'
+              AND user_id IN (SELECT id FROM users WHERE role != 'operator')
+            """
+        )
+
+    migrate_device_api_keys(conn)
+
+    # A software command is not independent proof of physical actuation.
+    for table, column in (
+        ("ponds", "aerator_feedback"),
+        ("readings", "aerator_feedback"),
+        ("commands", "feedback_state"),
+    ):
+        conn.execute(
+            f"UPDATE {table} SET {column} = 'UNVERIFIED' "
+            f"WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
+        )
+    conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
+
+
+def _migration_2_unverified_actuator_feedback(conn: sqlite3.Connection) -> None:
+    """Remove legacy claims of physical confirmation without independent feedback."""
+    for table, column in (
+        ("ponds", "aerator_feedback"),
+        ("readings", "aerator_feedback"),
+        ("commands", "feedback_state"),
+    ):
+        conn.execute(
+            f"UPDATE {table} SET {column} = 'UNVERIFIED' "
+            f"WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
+        )
+    conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
+
+
+# Ordered, append-only migration registry. Never edit an already released migration;
+# add the next integer version with its own tested upgrade function instead.
+MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
+    (1, "Baseline schema and legacy data upgrades", _migration_1_baseline),
+    (2, "Downgrade unverified actuator feedback claims", _migration_2_unverified_actuator_feedback),
+)
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+
 def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3.Connection:
-    """Create schema and optionally populate realistic Mysuru freshwater hatchery data."""
+    """Apply every pending ordered migration atomically, then optionally seed an empty DB."""
     conn = get_connection(db_path)
-    conn.executescript(SCHEMA_SQL)
-    conn.commit()
+    try:
+        # Acquire the SQLite write reservation before reading user_version.
+        # Otherwise concurrent processes can both observe the old version
+        # before one migrates, causing the second to replay completed DDL.
+        conn.execute("BEGIN IMMEDIATE")
+        current_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if current_version > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"Database schema version {current_version} is newer than this application "
+                f"supports (maximum {SCHEMA_VERSION}); refusing to start"
+            )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                description TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            )
+            """
+        )
+        recorded = {
+            int(row["version"])
+            for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+        }
+        for version, description, apply in MIGRATIONS:
+            if version <= current_version:
+                if version not in recorded:
+                    raise RuntimeError(
+                        f"Database migration history is inconsistent: version {version} "
+                        "is set in PRAGMA user_version but missing from schema_migrations"
+                    )
+                continue
+            apply(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+                (version, description, utc_now_iso()),
+            )
+            conn.execute(f"PRAGMA user_version = {version}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        conn.close()
+        raise
 
     if seed:
-        existing_farm = conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
-        if existing_farm == 0:
-            seed_demo_data(conn)
+        try:
+            # Serialize the empty-database check and seed insert as one unit so
+            # concurrent development workers cannot both seed the demo records.
+            conn.execute("BEGIN IMMEDIATE")
+            existing_farm = conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+            if existing_farm == 0:
+                seed_demo_data(conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            conn.close()
+            raise
+
     return conn
 
 
@@ -275,13 +497,31 @@ def append_audit(
     pond_id: Optional[str] = None,
     details: Optional[dict[str, Any]] = None,
     created_at: Optional[str] = None,
+    farm_id: Optional[str] = None,
 ) -> None:
+    if pond_id is None and farm_id is None:
+        raise ValueError("Audit events must be associated with a farm or a farm-owned pond")
+
+    if pond_id is not None:
+        pond = conn.execute("SELECT farm_id FROM ponds WHERE id = ?", (pond_id,)).fetchone()
+        if pond is None:
+            raise ValueError(f"Cannot audit event for unknown pond: {pond_id}")
+        pond_farm_id = pond["farm_id"]
+        if farm_id is not None and farm_id != pond_farm_id:
+            raise ValueError("Audit event farm_id does not match the pond's farm")
+        farm_id = pond_farm_id
+
+    farm = conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone()
+    if farm is None:
+        raise ValueError(f"Cannot audit event for unknown farm: {farm_id}")
+
     conn.execute(
         """
-        INSERT INTO audit_logs (event_type, pond_id, actor_name, actor_role, summary, details_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO audit_logs (farm_id, event_type, pond_id, actor_name, actor_role, summary, details_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            farm_id,
             event_type,
             pond_id,
             actor_name,
@@ -326,6 +566,10 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             VALUES (?, ?, ?, ?, ?, 1, ?)
             """,
             (uid, uname, dname, role, hash_password(pwd), utc_now_iso(-1440)),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, 'farm-mysuru-01', ?, ?)",
+            (uid, role, utc_now_iso()),
         )
 
     # 5 representative ponds showing Normal, Warning, Critical, Sensor Fault, and Normal states
@@ -437,7 +681,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             tds_ppm=p["tds"],
             fault_injected=p["fault"],
         )
-        feedback = "CONFIRMED_ON" if decision.aerator_command else "CONFIRMED_OFF"
+        feedback = "UNVERIFIED"  # Seed data has no independent actuator feedback.
         energy = round(p["runtime"] * p["kw"], 2)
         conn.execute(
             """
@@ -591,7 +835,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             utc_now_iso(-24),
             "Karthik Gowda",
             utc_now_iso(-18),
-            "Checked blower air stone pressure; aeration confirmed active.",
+            "Checked blower air stone pressure; aerator command was ON (physical state not verified).",
         ),
     )
     conn.execute(
@@ -611,13 +855,12 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
     conn.execute(
         """
         INSERT INTO commands (pond_id, requested_by, mode, target_state, feedback_state, reason, created_at, confirmed_at)
-        VALUES (?, ?, 'AUTO', 1, 'CONFIRMED_ON', ?, ?, ?)
+        VALUES (?, ?, 'AUTO', 1, 'UNVERIFIED', ?, ?, NULL)
         """,
         (
             "pond-03",
             "Edge Hysteresis Controller",
             "DO 2.68 mg/L < 4.0 mg/L ON threshold -> Request Aerator ON",
-            utc_now_iso(-8),
             utc_now_iso(-8),
         ),
     )
@@ -633,7 +876,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             "Karthik Gowda",
             "Meenakshi Devi",
             "Pond 03 (Critical DO), Pond 04 (Sensor Fault)",
-            "Pond 03 paddlewheel engaged at 04:50; DO rising slowly from 2.68 mg/L. Pond 04 DO probe flagged for technician inspection — safety interlock holding blower ON.",
+            "Pond 03 aerator ON command recorded at 04:50; DO trend is synthetic. Pond 04 DO probe flagged for technician inspection — safety interlock holding the prior command.",
             utc_now_iso(-15),
         ),
     )
@@ -646,15 +889,16 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
         "Initialized Kabini Freshwater Seed & Hatchery Unit with 5 ponds and edge controllers",
         details={"ponds": 5, "farm_id": "farm-mysuru-01"},
         created_at=utc_now_iso(-30),
+        farm_id="farm-mysuru-01",
     )
     append_audit(
         conn,
         "ALERT_TRIGGERED",
         "Edge Hysteresis Controller",
         "integrator",
-        "Critical DO alert raised for Rearing Pond 03 (2.68 mg/L); aerator ON confirmed",
+        "Critical DO alert raised for Rearing Pond 03 (synthetic 2.68 mg/L); aerator ON command recorded, physical state unverified",
         pond_id="pond-03",
-        details={"do_mg_l": 2.68, "aerator": "CONFIRMED_ON"},
+        details={"do_mg_l": 2.68, "aerator_command": "ON", "physical_feedback": "UNVERIFIED"},
         created_at=utc_now_iso(-8),
     )
     append_audit(

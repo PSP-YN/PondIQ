@@ -1,0 +1,147 @@
+# PondIQ — Production Readiness and Delivery Plan
+
+**Status:** engineering prototype / hackathon demonstration. This document distinguishes implemented software from simulated hardware and work that still requires field validation.
+
+## Verified implementation boundaries
+
+| Area | Current state | What this does not prove |
+|---|---|---|
+| Landing page | Static HTML/CSS on GitHub Pages | No live farm integration |
+| Operations application | Browser client using the Python HTTP API | Not a hardened multi-tenant commercial service |
+| Backend | FastAPI ASGI application served by Uvicorn (single worker), SQLite persistence (WAL, full synchronous durability, bounded busy timeout) | Single-node only; no multi-worker/shared-state architecture or production field validation |
+| Seed data | Five illustrative ponds, devices, readings, users and alerts | Not measurements from a real hatchery |
+| Simulator | Synthetic pond dynamics, injected faults and simulated commands | No physical DO probe, relay, aerator, or cloud telemetry |
+| ESP32 firmware | Bench proof-of-concept using a potentiometer as a simulated DO input and LED as a relay indicator | No calibrated DO sensor or electrically isolated motor control |
+| Control logic | Deterministic hysteresis, validation and fault-hold behavior | Thresholds are not universal aquaculture recommendations |
+| Reports | Export of stored demonstration records | No independently verified energy savings or fish-health outcomes |
+
+## MVP scope — simulation only
+
+The current MVP acceptance target is a software-only demonstration. Use the browser digital twin and optional Wokwi virtual circuit; no physical ESP32 board, dissolved-oxygen probe, relay, motor, or aerator is required or included. Demonstrate synthetic telemetry, threshold decisions, fault injection/recovery, simulated command state, alert workflow, operator acknowledgement, and audit history. The physical hardware validation phase below is explicitly outside this MVP and must not be represented as implemented.
+
+## Safety constraints
+
+1. Treat all current thresholds as demonstration defaults. A qualified aquaculture and electrical-controls review must establish site-specific limits, response delays, equipment interlocks, and emergency procedures.
+2. Do not connect the current LED output directly to a motor, mains circuit, contactor, or aerator. A real installation needs appropriately rated isolation, protection, enclosure, wiring, feedback sensing, and an independent emergency stop designed by qualified personnel.
+3. A sensor fault currently holds the previous command. This is deterministic demo behavior, not a universally safe physical fallback. A real site must decide the safe state based on pond conditions, redundancy, equipment, and operator procedures.
+4. Manual control must be authenticated, permission-checked, confirmed, time-stamped, and auditable. Physical equipment feedback must be measured independently of a software command.
+5. The browser simulator and seeded readings are synthetic. Never present them as real telemetry or pilot evidence.
+
+## Tenant isolation — foundation implemented; commercial multi-tenant readiness incomplete
+
+The backend now has an explicit `farm_memberships` relation. Existing demo users are backfilled only into the original `farm-mysuru-01` tenant; the migration does not grant them access to any other farm. Authenticated sessions resolve their farm memberships, and the optional `X-Farm-ID` request header selects an active tenant only when it is present in that user's membership set. Cross-tenant selection is rejected.
+
+The following server paths are now farm-scoped or membership-checked:
+- Overview, pond lists, alert/device/calibration/command collections, handovers, audit entries associated with a pond, user directory, and CSV/JSON reports.
+- Pond command/configuration/fault operations, alert acknowledgement/recovery, device registration/calibration/key rotation/revocation, handover creation, and user-authenticated telemetry ingestion.
+- Device-key telemetry is pinned to the device's registered pond; caller-supplied pond or device identifiers cannot redirect a device credential to another resource. User telemetry device IDs must belong to the requested pond.
+- Telemetry ingestion does not imply aerator-control authority: users without `command_aerator` cannot override operating mode or manual targets, and users without `manage_faults` cannot inject fault state. Device credentials are measurement-only and cannot override control mode, manual targets, or injected faults. Both the production ASGI API and legacy development server enforce this boundary, with regression tests.
+- Global demo reset is disabled entirely in production (HTTP 403 and a defensive guard in the reset method); in non-production environments it is refused once more than one farm exists.
+
+The current increment also implements farm-scoped account and membership administration:
+- Farm membership creation, role changes, and removal now run inside SQLite transactions together with their audit writes; failures roll back the complete operation.
+- Farm administrators can create a login for the active farm; new passwords must be at least 12 characters.
+- Authorization roles are stored on each farm membership, allowing the same account to hold different roles at different farms.
+- Administrators can change a member's active-farm role or remove only that farm membership; the account and other memberships remain intact.
+- The last farm administrator cannot be demoted or removed.
+- Membership creation, role changes, and removals write farm-owned audit events.
+- The operations UI loads permissions for the selected farm and displays a farm switcher for multi-farm users.
+
+This is still an initial tenant-enforcement layer, **not a completed enterprise multi-tenant product**. Invitation/verified-email flows, password reset and MFA, farm creation/onboarding, scheduled off-host encrypted backups and recurring restore drills, broader two-tenant integration testing, and full security review remain open. The database now has an ordered `MIGRATIONS` registry, records applied versions in `schema_migrations` and `PRAGMA user_version`, applies pending migrations atomically under `BEGIN IMMEDIATE`, rejects inconsistent history, and refuses to start against a database version newer than the application supports. The registry currently contains v1 (baseline schema and legacy upgrades) and v2 (removal of legacy actuator-confirmation claims without independent feedback). Focused upgrade coverage exists for the pre-v2 feedback correction; fixtures for every supported historical release remain outstanding. A read-only `python -m backend.migrations status` and `python -m backend.migrations dry-run` CLI now reports applied history, pending versions, and consistency without modifying the database. SQLite now uses WAL mode, `synchronous=FULL`, and a bounded busy timeout. A verified online backup command is available with `python -m backend.backup create --source /data/pondiq.db --destination-dir /secure/backup/path`. A restore command now creates an integrity-checked copy at a separate destination using atomic publication and refuses overwrite by default. The no-overwrite path uses an atomic same-directory hard link to prevent a concurrent destination from being silently replaced. These commands do not schedule backups, encrypt or transfer them off-host, define retention, or verify tenant-level semantic consistency; those remain operator and engineering requirements. New audit writes now require a valid pond-owned farm or an explicit existing farm context; legacy orphan audit rows remain unassigned and are not attributed to a tenant without provenance. Keep the service private and do not onboard independent hatcheries until those items are complete. The unauthenticated `GET /api/overview` exposure is closed and regression-tested.
+
+## Security blockers before any internet-facing deployment
+
+- Local demo seed accounts share a published demonstration password. Production startup now disables demo seeding when `PONDIQ_ENV=production`; the one-time `python -m backend.bootstrap` command creates the first farm administrator on a new empty database. Never promote a seeded demo database into production, and never enable `--seed-demo-data` in production.
+- New password hashes now use PBKDF2-HMAC-SHA256 with per-password random salts and a 310,000-iteration work factor; successful legacy logins are upgraded. Legacy fixed-salt SHA-256 verification remains temporarily enabled for migration and must be removed after all existing databases are migrated.
+- Sessions expire after 12 hours and can be revoked through sign-out. Bearer tokens are now stored as SHA-256 verifiers rather than plaintext; clients still hold the raw token. A deployment that upgrades from the earlier plaintext-session build will require users to sign in again. Production still needs a reviewed browser token-storage strategy, secure transport, explicit session revocation policy, and CSRF protection if cookie authentication is adopted.
+- Device API keys are stored as SHA-256 verifiers (appropriate here because generated keys have high entropy), legacy plaintext keys are migrated on startup or first authentication, and newly issued keys are returned once. Admin/integrator device managers can rotate or revoke a key; both actions are audited and rotation invalidates the prior key immediately. A protected provisioning ceremony and device ownership controls remain production requirements.
+- Baseline request and transport hardening is implemented: JSON bodies are capped at 1 MiB with malformed/truncated payload rejection; responses include `nosniff`, frame denial, referrer and permissions policies; JSON responses are non-cacheable; wildcard CORS is removed for the same-origin UI/API; static-file path containment uses resolved-path checks. Backend-served HTML pages now receive a hash-based script Content Security Policy (no inline-script wildcard); style attributes remain allowed for the current UI. CSV text cells are neutralized against spreadsheet-formula injection. The GitHub Pages static host does not receive these backend response headers and needs a separately reviewed host-level CSP strategy. These controls do not replace a production reverse proxy, TLS, WAF, or an independent security assessment.
+- Login throttling uses Redis sorted-set sliding windows (8 failed attempts per IP/username and 30 per IP per 15 minutes) and is shared across application instances. Redis is isolated on a backend-only Compose network, is required in production, and login fails closed with HTTP 503 if the limiter is unavailable. The 64 MiB Redis instance uses `noeviction`, so memory exhaustion fails closed rather than silently dropping limit keys. Redis is intentionally ephemeral; a Redis restart clears the 15-minute counters. Forwarded client IPs are trusted only when the direct peer belongs to `PONDIQ_TRUSTED_PROXY_CIDRS`; the Compose profile now restricts this to the configured Caddy address as a single `/32`, rather than trusting every container on the front-network subnet. The `/api/health/ready` probe checks both SQLite and Redis. HTTP access logs emit structured JSON with request IDs and omit query strings; expand this into security-event logging, monitoring/alerting, dependency scanning, and CSRF protections if cookie authentication is adopted. The user directory requires administrator permission. The demo reset endpoint is available only in non-production environments, and the reset method independently refuses production execution. The operations app and simulator no longer auto-login; simulator telemetry streaming requires an explicit account with an appropriate permission.
+- Continue adversarially testing farm-level tenant isolation for every query, mutation, export, device-ingestion path, and error path; role checks alone are not tenant isolation.
+- The production container uses FastAPI/Uvicorn behind Caddy and Redis for shared login throttling. Keep the ASGI service private behind the proxy and Redis private to the backend network; the standard-library server is retained for local development only.
+
+## Delivery phases
+
+### Phase 1 — Prototype correctness
+- Validate controller configuration before applying automatic control.
+- Test threshold boundaries, invalid sensor values, stale readings, and fault behavior.
+- Run backend tests, browser JavaScript syntax checks, and an ESP32 firmware build in CI.
+- Label synthetic values and simulated commands consistently in the interface.
+- Remove claims that a command is physically confirmed unless independent feedback exists.
+
+### Phase 2 — Operational workflow
+- Complete alert acknowledgement, assignment, escalation, recovery verification, and closure.
+- [x] Add risk-prioritised pond sorting and reading-age/source indicators to the operations worklist.
+- [ ] Add device health diagnostics and calibration-due indicators.
+- Add mobile-first operator workflows and Kannada/English localisation.
+- Add audit-safe exports and shift handover review.
+
+### Phase 3 — Security and deployment
+- [x] Add farm-membership tenant selection and tenant-scoped authorization for the current API resources and operations; commercial multi-tenant readiness remains incomplete.
+- [x] Add session expiry/revocation, PBKDF2 password hashing, hashed device credentials, permission-checked membership administration, and Redis-backed shared login throttling.
+- [x] Add the single-node TLS reverse-proxy deployment scaffold, ordered SQLite migrations, integrity-checked local backup/restore commands, and migration CLI.
+- [ ] Add verified invitation/account recovery, MFA, managed secret rotation, encrypted off-host scheduled backups, recurring restore drills, and operational monitoring/alerting.
+- [x] Add Playwright Chromium end-to-end coverage for the five guided simulator presets, hysteresis boundary, fault/recovery, simulated command controls, unauthenticated operations sign-in UI, and mobile simulator layout.
+- [x] Add Python/ASGI API integration coverage, Docker/Caddy smoke tests, and ESP32 firmware compilation to CI.
+- [ ] Add dependency/security scanning, firmware build artefact retention, broader historical-migration fixtures, and an independent security assessment.
+- [x] Keep the backend deployment profile separate from the static GitHub Pages demo; no deployment is performed by the current PR workflow.
+
+### Phase 4 — Physical hardware (post-MVP, not required for this demo)
+- Select a supported DO probe and interface based on the actual water conditions and maintenance capability.
+- Implement calibration records, temperature compensation where required by the instrument, freshness checks, plausibility checks, and sensor diagnostics.
+- Validate the sensor against a suitable reference instrument across the intended operating range.
+- Add isolated relay/contactor hardware, independent state feedback, electrical protection, watchdog behavior, and manual emergency control.
+- Start in read-only observation mode. Do not automate live aeration until a site-specific hazard review and supervised commissioning are complete.
+
+### Phase 5 — Field pilot and evidence
+- Run a supervised pilot across representative ponds and operating conditions.
+- Measure data completeness, sensor agreement, alert precision, acknowledgement time, recovery time, device uptime, aerator runtime, energy use, and operator workload.
+- Compare against the farm's existing operating process.
+- Publish only measured results, with sample size, dates, instruments, and limitations.
+
+## Exit criteria for a real-world pilot
+
+- [ ] Sensor model, calibration method, and reference comparison documented.
+- [ ] Device identity and credential rotation tested.
+- [ ] Network-loss behavior and local buffering tested.
+- [ ] Independent aerator feedback verified.
+- [ ] Electrical and operational safety review signed off.
+- [ ] Alert acknowledgement and escalation tested with operators.
+- [ ] Backup and restore drill completed.
+- [ ] Observation-only pilot completed and results reviewed.
+- [ ] Thresholds approved by qualified site personnel.
+
+## Latest verified engineering status — 6 December 2026
+
+GitHub Actions run #498 for commit `d37d6feb96f062871a20fd932a4764ccd681863e` completed successfully: Python unit/integration and Chromium tests, JavaScript syntax checks, Compose validation, production image build, Caddy validation, Compose/Redis and production-container smoke tests, and ESP32 firmware compilation all passed. The deployment job was skipped by design. This result applies to that exact commit; later commits require their own CI run.
+
+The latest continuation also serializes the schema-version read under SQLite's `BEGIN IMMEDIATE` reservation, serializes empty-database demo seeding, makes the migration CLI follow `PONDIQ_DB_PATH` by default, and restricts the Compose app's trusted proxy to the configured Caddy address as a single `/32`. Regression tests cover concurrent startup/seeding, migration CLI path selection, and the multi-farm reset guard. New ASGI regression coverage is being added for cross-farm alert, calibration, device administration, and report access; it is not yet CI-validated.
+
+## Current engineering change in this branch
+
+The operations worklist now sorts ponds by fault/critical/warning/normal risk, then oldest observation, and displays reading age and reported source. The UI explicitly labels the prototype data boundary and avoids describing software aerator commands as verified physical relay states. The control engine now rejects non-finite, reversed, overlapping, or out-of-range hysteresis thresholds in AUTO mode and enters its existing fault-hold path. New unit tests cover invalid and valid custom threshold configurations. Password hashing now uses PBKDF2 with random salts for new hashes and upgrades legacy hashes after successful login. The UI no longer embeds the shared demo password and requires explicit sign-in; sessions expire after 12 hours and can be revoked. User-directory and demo-reset endpoints require administrator permission. Device API keys are stored as one-way hashes, shown once at issuance, and can now be rotated or revoked through permission-checked, audited endpoints. Tests verify that rotation invalidates the previous key and revocation blocks future device authentication. CI is extended to run on pull requests and to check Python unit/integration tests, Playwright Chromium browser flows, browser JavaScript syntax, container/Caddy smoke tests, and the PlatformIO ESP32 build before a main-branch deployment. The Playwright tests run against the static documentation host without credentials, backend, Redis, or physical hardware.
+
+
+## Login abuse protection (engineering branch)
+
+- Password-login failures are limited with a 15-minute sliding window: up to 8 failed attempts for the same normalized username from one client IP, and up to 30 failed attempts per client IP across usernames.
+- Blocked attempts receive HTTP 429 and a `Retry-After` header. A successful login clears that IP/username failure bucket; the broader IP bucket expires naturally.
+- The production Compose profile uses Redis sorted-set sliding windows as shared atomic state across application processes. Redis is private to the backend network and required at startup; login fails closed if it is unavailable. Redis is ephemeral, so counters reset on Redis restart. Trusted proxy handling is restricted to configured CIDRs. This is a shared rate limiter, not a substitute for MFA, WAF/edge controls, credential-stuffing detection, or security monitoring.
+- This does not replace MFA, verified account recovery, credential-stuffing detection, edge/WAF controls, or security monitoring.
+
+
+## Request-boundary hardening (engineering branch)
+
+The backend now enforces a 1 MiB maximum JSON request body, rejects malformed lengths, truncated bodies, and non-object JSON payloads, and returns HTTP 413 for oversized requests. The latest self-hosted deployment profile keeps the application port private behind Caddy TLS termination; it remains a controlled single-node evaluation scaffold. JSON responses are marked `Cache-Control: no-store`. Responses include baseline browser security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a restrictive `Permissions-Policy`).
+
+The prototype serves its UI and API from the same origin and no longer advertises wildcard CORS access. Same-origin browser requests continue to work. A future separately hosted client must receive a deployment-specific explicit origin allowlist; do not restore `Access-Control-Allow-Origin: *`. These controls do not replace TLS, a production reverse proxy, a reviewed Content Security Policy, WAF/rate limiting, or a security assessment.
+
+
+Static file serving also uses path-aware containment checks to prevent traversal into sibling directories whose names share the documentation directory prefix. This is covered by a regression test. The standard-library HTTP server remains a development/legacy entry point. The self-hosted profile uses FastAPI/Uvicorn behind Caddy, with Redis-backed shared login throttling. The deployment scaffold still requires operational hardening and independent security review before public production use.
+
+
+## Tenant-owned audit event invariant (engineering branch)
+
+New audit writes now require an existing farm context. Pond-linked events derive their tenant from the pond record; if a caller supplies a farm ID as well, it must match the pond's owning farm. Events for unknown ponds, unknown farms, or without either farm or pond context are rejected before insertion. Regression tests cover missing context, invalid pond references, cross-tenant mismatches, and valid farm-level events.
+
+Historical audit rows that cannot be associated with a farm remain unassigned and are not surfaced in a tenant's audit view. They must be reviewed during a controlled migration; they are never guessed into a tenant. This improves new-write integrity but does not yet establish a tamper-evident or externally immutable audit ledger.

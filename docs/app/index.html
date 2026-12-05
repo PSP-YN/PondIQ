@@ -107,6 +107,72 @@
     .alert-card.Warning { border-left-color: var(--warning); }
     .alert-card.Fault { border-left-color: var(--fault); }
     .alert-card.RESOLVED { opacity: 0.72; border-left-color: var(--normal); }
+    .prototype-boundary {
+      border: 1px solid var(--warning);
+      background: var(--warning-soft);
+      border-radius: var(--radius-md);
+      padding: 0.85rem 1rem;
+    }
+    .pond-priority-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin: 0.15rem 0 0.65rem;
+    }
+    .pond-row-card .pond-reading-meta {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.9rem;
+      border-top: 1px solid var(--border);
+      padding-top: 0.45rem;
+    }
+    .pond-row-card:focus-visible {
+      outline: 3px solid var(--accent-bright);
+      outline-offset: 2px;
+    }
+
+    /* Responsive operations workspace and keyboard-accessible controls */
+    .app-shell { grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); }
+    .app-shell > section, .sidebar, .sidebar .card { min-width: 0; }
+    .role-btn { min-height: 44px; }
+    .tab-bar {
+      overflow-x: auto;
+      flex-wrap: nowrap;
+      scrollbar-width: thin;
+      overscroll-behavior-x: contain;
+    }
+    .tab-btn { min-height: 40px; white-space: nowrap; flex: 0 0 auto; }
+    #login-form input { min-height: 44px; }
+    #login-form button { min-height: 42px; }
+    button:focus-visible, a:focus-visible, input:focus-visible {
+      outline: 3px solid var(--accent-bright);
+      outline-offset: 2px;
+    }
+    @media (max-width: 980px) {
+      .app-shell { grid-template-columns: minmax(0, 1fr); }
+      .sidebar {
+        position: static;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+        align-items: start;
+      }
+    }
+    @media (max-width: 640px) {
+      .app-shell { gap: 0.8rem; }
+      .tab-bar { margin-inline: -0.25rem; padding-inline: 0.25rem; }
+      .pond-row-card { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -126,7 +192,7 @@
       </nav>
       <div class="nav-actions">
         <span id="conn-badge" class="badge badge-neutral">Connecting…</span>
-        <button id="btn-reset-demo" class="btn btn-sm" type="button">Reset Demo</button>
+        <button id="btn-reset-demo" class="btn btn-sm" type="button" hidden>Reset Demo</button>
         <button id="theme-toggle" class="btn btn-sm" type="button">Daylight Mode</button>
       </div>
     </div>
@@ -145,9 +211,27 @@
       <!-- Left Role Switcher & Active Actor Card -->
       <aside class="sidebar">
         <div class="card">
-          <span class="eyebrow">RBAC Role Switcher</span>
-          <h3 class="mt-1 mb-1">Active Perspective</h3>
-          <p class="xs muted mb-2">Each role authenticates with a real session token and server-enforced permissions.</p>
+          <span class="eyebrow">Secure Access</span>
+          <h3 class="mt-1 mb-1">Sign in to PondIQ</h3>
+          <p class="xs muted mb-2">Use your assigned account. Selecting a role below only fills the username; it does not authenticate you.</p>
+          <form id="login-form" class="grid" style="gap:0.65rem;">
+            <div>
+              <label for="login-username">Username</label>
+              <input id="login-username" name="username" autocomplete="username" required maxlength="80" />
+            </div>
+            <div>
+              <label for="login-password">Password</label>
+              <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="200" />
+            </div>
+            <button class="btn w-full" type="submit" id="btn-login">Sign in</button>
+            <button class="btn btn-sm w-full" type="button" id="btn-logout">Sign out</button>
+            <p id="auth-status" class="xs muted" role="status" aria-live="polite">Not signed in</p>
+            <div id="farm-switcher" class="grid" style="gap:0.35rem;" hidden>
+              <label for="active-farm-select">Active hatchery</label>
+              <select id="active-farm-select" aria-label="Active hatchery"></select>
+            </div>
+          </form>
+          <div class="xs muted mt-2 mb-1">Select a demo role to prefill its username</div>
           <div class="grid" style="gap: 0.45rem;" id="role-list"></div>
           <div id="actor-permissions" class="mt-2 xs muted" style="border-top:1px solid var(--border);padding-top:0.65rem;"></div>
         </div>
@@ -190,6 +274,7 @@
       { id: "devices", label: "Devices & Calibration" },
       { id: "reports", label: "Reports & Audit" },
       { id: "integrator", label: "Edge API Sandbox" },
+      { id: "access", label: "Farm Access" },
     ];
 
     let appState = {
@@ -197,68 +282,145 @@
       role: "operator",
       token: null,
       user: null,
+      activeFarmId: null,
       activeTab: "ponds",
       selectedPondId: "pond-03",
       overview: null,
       users: [],
+      authMessage: "Not signed in",
+      deviceKeyOnce: null,
     };
 
     async function apiFetch(url, options = {}) {
       const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
       if (appState.token && !headers["X-Device-Key"]) {
         headers["Authorization"] = `Bearer ${appState.token}`;
+        if (appState.activeFarmId) headers["X-Farm-ID"] = appState.activeFarmId;
       }
       const res = await fetch(url, { ...options, headers });
       const contentType = res.headers.get("Content-Type") || "";
       if (contentType.includes("application/json")) {
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (!res.ok) {
+          if (res.status === 401 && appState.token && !url.endsWith("/api/auth/login") && !url.endsWith("/api/auth/logout")) {
+            appState.token = null;
+            appState.user = null;
+            appState.activeFarmId = null;
+            appState.role = "operator";
+            appState.users = [];
+            const status = document.getElementById("auth-status");
+            appState.authMessage = "Your session expired. Sign in again to continue.";
+            if (status) status.textContent = appState.authMessage;
+            if (typeof renderSidebar === "function") renderSidebar();
+          }
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
         return data;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.text();
     }
 
-    async function switchRole(roleKey) {
-      appState.role = roleKey;
+    async function loginUser(username, password) {
+      const loginButton = document.getElementById("btn-login");
+      loginButton.disabled = true;
+      loginButton.textContent = "Signing in…";
       try {
         const res = await apiFetch("/api/auth/login", {
           method: "POST",
-          body: JSON.stringify({ username: roleKey, password: "pondiq123" }),
+          body: JSON.stringify({ username, password }),
         });
         appState.token = res.token;
         appState.user = res.user;
-        // Guide user naturally to the most relevant tab for specialized roles
-        if (roleKey === "integrator") appState.activeTab = "integrator";
-        else if (roleKey === "technician") appState.activeTab = "devices";
-        else if (roleKey === "owner") appState.activeTab = "reports";
-        showToast(`Signed in as ${res.user.display_name} (${res.user.role})`);
+        appState.deviceKeyOnce = null;
+        appState.activeFarmId = res.user.farm_roles?.[0]?.farm_id || res.user.farm_ids?.[0] || null;
+        const activeMembership = res.user.farm_roles?.find((m) => m.farm_id === appState.activeFarmId);
+        appState.role = activeMembership?.role || res.user.role || "operator";
+        appState.user.role = appState.role;
+        const identity = await apiFetch("/api/auth/me");
+        appState.user = { ...res.user, ...identity.user };
+        if (appState.role === "integrator") appState.activeTab = "integrator";
+        else if (appState.role === "technician") appState.activeTab = "devices";
+        else if (appState.role === "owner") appState.activeTab = "reports";
+        document.getElementById("login-password").value = "";
+        appState.authMessage = `Signed in as ${res.user.display_name}. Session expires after 12 hours.`;
+        showToast(`Signed in as ${res.user.display_name} (${appState.role})`);
+        await loadOverview();
       } catch (err) {
+        appState.authMessage = err.message;
         showToast(err.message, "error");
+      } finally {
+        loginButton.disabled = false;
+        loginButton.textContent = "Sign in";
       }
       renderSidebar();
       renderTabs();
       renderContent();
     }
 
-    async function loadOverview() {
+    async function logoutUser() {
       try {
-        const [ov, usersRes] = await Promise.all([apiFetch("/api/overview"), apiFetch("/api/users")]);
-        appState.online = true;
+        if (appState.token) {
+          await apiFetch("/api/auth/logout", { method: "POST", body: "{}" });
+        }
+      } catch (err) {
+        // Local sign-out still clears the browser token if the server session expired.
+      }
+      appState.token = null;
+      appState.user = null;
+      appState.activeFarmId = null;
+      appState.role = "operator";
+      appState.users = [];
+      appState.deviceKeyOnce = null;
+      appState.authMessage = "Signed out. Sign in to access protected actions.";
+      renderSidebar();
+      renderTabs();
+      renderContent();
+      showToast("Signed out");
+      await loadOverview();
+    }
+
+    async function loadOverview() {
+      const badge = document.getElementById("conn-badge");
+      try {
+        await apiFetch("/api/health/ready");
+      } catch (e) {
+        appState.online = false;
+        document.getElementById("offline-banner").style.display = "block";
+        badge.textContent = "Backend Offline";
+        badge.className = "badge badge-warning";
+        return;
+      }
+
+      appState.online = true;
+      document.getElementById("offline-banner").style.display = "none";
+      if (!appState.token) {
+        badge.textContent = "API Ready · Sign in";
+        badge.className = "badge badge-neutral";
+        return;
+      }
+
+      try {
+        const [ov, usersRes] = await Promise.all([
+          apiFetch("/api/overview"),
+          appState.user?.permissions?.includes("manage_users")
+            ? apiFetch("/api/users")
+            : Promise.resolve({ users: [] }),
+        ]);
         appState.overview = ov;
         appState.users = usersRes.users || [];
-        document.getElementById("offline-banner").style.display = "none";
-        const badge = document.getElementById("conn-badge");
-        badge.textContent = "SQLite Live";
+        badge.textContent = "API Connected";
         badge.className = "badge badge-normal";
         document.getElementById("farm-subtitle").textContent = `${ov.farm.name} · ${ov.farm.district}`;
         renderKPIs();
         renderContent();
       } catch (e) {
-        appState.online = false;
-        document.getElementById("offline-banner").style.display = "block";
-        const badge = document.getElementById("conn-badge");
-        badge.textContent = "Backend Offline";
+        if (!appState.token) {
+          badge.textContent = "API Ready · Sign in";
+          badge.className = "badge badge-neutral";
+          return;
+        }
+        badge.textContent = "API Request Error";
         badge.className = "badge badge-warning";
       }
     }
@@ -283,9 +445,9 @@
           <div class="xs muted">Immediate attention queue</div>
         </div>
         <div class="card">
-          <div class="xs muted">Active Aerators</div>
+          <div class="xs muted">Aerator commands ON</div>
           <div class="kpi-value tabular" style="color:var(--accent-bright)">${s.active_aerators} / ${s.total_ponds}</div>
-          <div class="xs muted">Confirmed relay states</div>
+          <div class="xs muted">Software command state; hardware feedback unverified</div>
         </div>
         <div class="card">
           <div class="xs muted">Open / Acked Alerts</div>
@@ -309,12 +471,42 @@
         </button>`
       ).join("");
       list.querySelectorAll("[data-role]").forEach((btn) => {
-        btn.addEventListener("click", () => switchRole(btn.dataset.role));
+        btn.addEventListener("click", () => {
+          document.getElementById("login-username").value = btn.dataset.role;
+          document.getElementById("login-password").focus();
+        });
       });
+      document.getElementById("auth-status").textContent = appState.user
+        ? `Signed in as ${appState.user.display_name}`
+        : appState.authMessage;
+      const farmSwitcher = document.getElementById("farm-switcher");
+      const farmSelect = document.getElementById("active-farm-select");
+      if (farmSwitcher && farmSelect) {
+        const memberships = appState.user?.farm_roles || [];
+        farmSwitcher.hidden = memberships.length < 2;
+        farmSelect.innerHTML = memberships.map((m) =>
+          `<option value="${escapeHtml(m.farm_id)}" ${m.farm_id === appState.activeFarmId ? "selected" : ""}>${escapeHtml(m.farm_name)} · ${escapeHtml(m.role)}</option>`
+        ).join("");
+        farmSelect.onchange = async () => {
+          const selected = memberships.find((m) => m.farm_id === farmSelect.value);
+          if (!selected) return;
+          appState.activeFarmId = selected.farm_id;
+          appState.role = selected.role;
+          appState.user.role = selected.role;
+          appState.user.permissions = ROLE_META.length ? (await apiFetch("/api/auth/me")).user.permissions : [];
+          appState.overview = null;
+          await loadOverview();
+          renderSidebar();
+          renderTabs();
+          renderContent();
+        };
+      }
 
       const meta = ROLE_META.find((r) => r.key === appState.role);
       document.getElementById("role-badge").textContent = appState.role;
       document.getElementById("role-guidance").textContent = meta ? meta.desc : "";
+      const permissions = appState.user?.permissions || [];
+      document.getElementById("btn-reset-demo").hidden = !permissions.includes("manage_users");
       const perms = appState.user ? appState.user.permissions.join(", ") : "—";
       document.getElementById("actor-permissions").innerHTML = `<strong>Signed in:</strong> ${
         appState.user ? appState.user.display_name : "—"
@@ -323,7 +515,9 @@
 
     function renderTabs() {
       const bar = document.getElementById("tab-bar");
-      bar.innerHTML = TABS.map(
+      const visibleTabs = TABS.filter((t) => t.id !== "access" || hasPerm("manage_users"));
+      if (!visibleTabs.some((t) => t.id === appState.activeTab)) appState.activeTab = "ponds";
+      bar.innerHTML = visibleTabs.map(
         (t) => `<button type="button" class="tab-btn ${appState.activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`
       ).join("");
       bar.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -333,6 +527,16 @@
           renderContent();
         });
       });
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[char]);
     }
 
     function getWorkflowStage(pond, alerts) {
@@ -354,6 +558,7 @@
       else if (appState.activeTab === "devices") renderDevicesTab(box);
       else if (appState.activeTab === "reports") renderReportsTab(box);
       else if (appState.activeTab === "integrator") renderIntegratorTab(box);
+      else if (appState.activeTab === "access") renderAccessTab(box);
     }
 
     function renderPondsTab(box) {
@@ -363,11 +568,32 @@
       appState.selectedPondId = sel.id;
       const stage = getWorkflowStage(sel, alerts);
 
-      const pondRows = ponds
+      const riskRank = { Fault: 0, Critical: 1, Warning: 2, Normal: 3 };
+      const sortedPonds = [...ponds].sort((a, b) => {
+        const aRank = riskRank[a.current_risk] ?? 4;
+        const bRank = riskRank[b.current_risk] ?? 4;
+        if (aRank !== bRank) return aRank - bRank;
+        const aTime = Date.parse(a.last_reading_at || "") || 0;
+        const bTime = Date.parse(b.last_reading_at || "") || 0;
+        return aTime - bTime;
+      });
+
+      const pondRows = sortedPonds
         .map((p) => {
           const isSel = p.id === sel.id ? "selected" : "";
           const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
-          return `<div class="pond-row-card ${isSel}" data-select-pond="${p.id}">
+          const latest = Array.isArray(p.recent_readings) ? p.recent_readings[p.recent_readings.length - 1] : null;
+          const source = escapeHtml(latest?.source || "source not recorded");
+          const readingTime = p.last_reading_at || latest?.recorded_at;
+          const parsedTime = Date.parse(readingTime || "");
+          const ageMinutes = Number.isFinite(parsedTime) ? Math.max(0, Math.floor((Date.now() - parsedTime) / 60000)) : null;
+          const ageLabel = ageMinutes === null
+            ? "Reading age unknown"
+            : ageMinutes < 1 ? "Updated less than 1 min ago"
+            : ageMinutes < 60 ? `Updated ${ageMinutes} min ago`
+            : ageMinutes < 1440 ? `Updated ${Math.floor(ageMinutes / 60)} hr ago`
+            : `Updated ${Math.floor(ageMinutes / 1440)} day(s) ago`;
+          return `<div class="pond-row-card ${isSel}" data-select-pond="${p.id}" tabindex="0" role="button" aria-pressed="${p.id === sel.id}">
             <div>
               <strong>${p.code} · ${p.name}</strong>
               <div class="xs muted">${p.species} · ${p.seed_batch_code}</div>
@@ -375,10 +601,14 @@
             <div class="mono tabular"><strong>${doTxt}</strong><div class="xs muted">${p.current_temp ?? "—"} °C</div></div>
             <div><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></div>
             <div>
-              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}">${p.aerator_feedback}</span>
-              <div class="xs muted">${p.mode} mode</div>
+              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}" title="Software command only; physical aerator state is not independently verified">${p.aerator_commanded ? "COMMAND ON · UNVERIFIED" : "COMMAND OFF · UNVERIFIED"}</span>
+              <div class="xs muted">${p.mode} mode · reported state</div>
             </div>
-            <div class="xs muted">${formatTimeShort(p.last_reading_at)}</div>
+            <div class="xs muted">${formatTimeShort(readingTime)}</div>
+            <div class="pond-reading-meta xs muted">
+              <span>${ageLabel}</span>
+              <span>Source: ${source}</span>
+            </div>
           </div>`;
         })
         .join("");
@@ -388,6 +618,14 @@
       const canCfg = hasPerm("configure_pond");
 
       box.innerHTML = `
+        <div class="prototype-boundary mb-2" role="note">
+          <strong>Prototype data boundary</strong>
+          <div class="xs mt-1">Seeded and simulator/API-ingested readings are not independently verified sensor measurements. No physical aerator feedback is connected in this prototype. Do not use this screen to operate real hatchery equipment.</div>
+        </div>
+        <div class="pond-priority-heading">
+          <div><h3 class="mb-0">Pond priority queue</h3><p class="xs muted mb-0">Fault → Critical → Warning → Normal; oldest reading first within each risk level.</p></div>
+          <span class="xs muted">${ponds.length} ponds · sorted for triage</span>
+        </div>
         <div class="grid mb-2" style="gap: 0.55rem;" id="pond-list">${pondRows}</div>
         <div class="split-2">
           <div class="card">
@@ -433,7 +671,7 @@
 
           <div class="grid" style="gap: 1rem;">
             <div class="card">
-              <h3>Aerator Control &amp; Safety Interlock</h3>
+              <h3>Aerator Command &amp; Safety Interlock</h3>
               <p class="xs muted mb-2">
                 Hysteresis: ON &lt; ${sel.on_threshold} mg/L · OFF &gt; ${sel.off_threshold} mg/L.
                 ${sel.fault_active ? '<strong style="color:var(--fault)">Sensor fault active: Auto-OFF inhibited!</strong>' : ""}
@@ -493,9 +731,16 @@
       renderDOChart(document.getElementById("pond-detail-chart"), sel.recent_readings, sel.on_threshold, sel.off_threshold);
 
       box.querySelectorAll("[data-select-pond]").forEach((el) => {
-        el.addEventListener("click", () => {
+        const selectPond = () => {
           appState.selectedPondId = el.dataset.selectPond;
           renderPondsTab(box);
+        };
+        el.addEventListener("click", selectPond);
+        el.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectPond();
+          }
         });
       });
 
@@ -775,13 +1020,19 @@
               </div>
               <button class="btn btn-primary btn-sm" type="submit" ${canReg ? "" : "disabled"}>Register Device &amp; Issue API Key</button>
             </form>
+            <div id="device-key-result" class="card mt-2" style="display:none;border-color:var(--warning);background:var(--warning-soft);" role="status" aria-live="polite">
+              <strong class="small">New device credential — copy it now</strong>
+              <p class="xs muted mb-1">This secret is shown once. Store it in the device's protected configuration; it cannot be retrieved from the database later.</p>
+              <code id="device-key-value" class="mono"></code>
+              <button id="btn-dismiss-device-key" class="btn btn-sm mt-1" type="button">Dismiss secret</button>
+            </div>
           </div>
         </div>
 
         <div class="table-wrap mb-2">
           <table>
             <thead>
-              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Status</th><th>Device API Key</th><th>Heartbeat</th></tr>
+              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Key actions</th></tr>
             </thead>
             <tbody>
               ${devices
@@ -791,8 +1042,14 @@
                     <td>${d.pond_code} · ${d.pond_name}</td>
                     <td class="xs muted">${d.protocol}</td>
                     <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
-                    <td class="mono xs">${d.api_key}</td>
+                    <td><span class="badge ${d.credential_status === "ACTIVE" ? "badge-normal" : "badge-warning"}">${d.credential_status || "UNKNOWN"}</span></td>
                     <td class="xs muted">${formatTimeShort(d.last_heartbeat)}</td>
+                    <td>
+                      <div class="flex flex-wrap gap-1">
+                        <button class="btn btn-sm" type="button" data-device-rotate="${d.id}" ${canReg ? "" : "disabled"}>Rotate key</button>
+                        <button class="btn btn-danger btn-sm" type="button" data-device-revoke="${d.id}" ${canReg && d.credential_status === "ACTIVE" ? "" : "disabled"}>Revoke</button>
+                      </div>
+                    </td>
                   </tr>`
                 )
                 .join("")}
@@ -823,6 +1080,16 @@
         </div>
       `;
 
+      if (appState.deviceKeyOnce) {
+        const keyResult = document.getElementById("device-key-result");
+        keyResult.style.display = "block";
+        document.getElementById("device-key-value").textContent = appState.deviceKeyOnce;
+        document.getElementById("btn-dismiss-device-key").addEventListener("click", () => {
+          appState.deviceKeyOnce = null;
+          keyResult.style.display = "none";
+        });
+      }
+
       document.getElementById("cal-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -848,15 +1115,50 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          await apiFetch("/api/devices", {
+          const result = await apiFetch("/api/devices", {
             method: "POST",
             body: JSON.stringify(Object.fromEntries(fd.entries())),
           });
-          showToast("Registered new edge device.");
+          appState.deviceKeyOnce = result.api_key_once || null;
+          showToast("Registered device. Copy its credential now; it will not be shown again.");
           await loadOverview();
         } catch (err) {
           showToast(err.message, "error");
         }
+      });
+
+      box.querySelectorAll("[data-device-rotate]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!confirm("Rotate this device key? The current key will stop working immediately.")) return;
+          try {
+            const result = await apiFetch(`/api/devices/${button.dataset.deviceRotate}/rotate-key`, {
+              method: "POST",
+              body: JSON.stringify({}),
+            });
+            appState.deviceKeyOnce = result.api_key_once || null;
+            showToast("Device key rotated. Copy the new key now; the previous key is invalid.");
+            await loadOverview();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      });
+
+      box.querySelectorAll("[data-device-revoke]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!confirm("Revoke this device key? This device will no longer authenticate until a new key is issued.")) return;
+          try {
+            await apiFetch(`/api/devices/${button.dataset.deviceRevoke}/revoke-key`, {
+              method: "POST",
+              body: JSON.stringify({}),
+            });
+            appState.deviceKeyOnce = null;
+            showToast("Device credential revoked.");
+            await loadOverview();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
       });
     }
 
@@ -959,6 +1261,87 @@
       });
     }
 
+    function renderAccessTab(box) {
+      const users = appState.users || [];
+      const roles = ["owner", "manager", "operator", "technician", "admin", "integrator"];
+      box.innerHTML = `
+        <div class="split-2">
+          <div class="card">
+            <h3>Provision Farm User</h3>
+            <p class="xs muted mb-2">Creates a new login and grants access only to the active hatchery. Passwords must be at least 12 characters.</p>
+            <form id="farm-user-form" class="grid" style="gap:0.65rem;">
+              <div><label>Username</label><input name="username" minlength="3" maxlength="80" required autocomplete="off" /></div>
+              <div><label>Display name</label><input name="display_name" minlength="2" maxlength="120" required /></div>
+              <div><label>Temporary password</label><input name="password" type="password" minlength="12" maxlength="200" required autocomplete="new-password" /></div>
+              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${r}">${r}</option>`).join("")}</select></div>
+              <button class="btn btn-primary btn-sm" type="submit">Create user &amp; grant access</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>Membership controls</h3>
+            <p class="xs muted">Roles and permissions are assigned per farm. Removing a membership does not delete the user's account or access to other farms. The last farm administrator cannot be demoted or removed.</p>
+            <div class="xs muted">Active farm: <strong>${escapeHtml(appState.activeFarmId || "—")}</strong></div>
+            <div class="xs muted mt-1">Members: <strong>${users.length}</strong></div>
+          </div>
+        </div>
+        <div class="table-wrap mt-2">
+          <table>
+            <thead><tr><th>User</th><th>Username</th><th>Farm role</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${users.map((u) => `<tr>
+                <td><strong>${escapeHtml(u.display_name)}</strong></td>
+                <td class="mono">${escapeHtml(u.username)}</td>
+                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+                <td><span class="badge ${u.active ? "badge-normal" : "badge-warning"}">${u.active ? "Active" : "Disabled"}</span></td>
+                <td><button class="btn btn-danger btn-sm" type="button" data-member-remove="${escapeHtml(u.id)}" ${u.id === appState.user.id ? "disabled" : ""}>Remove access</button></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+      document.getElementById("farm-user-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.target).entries());
+        try {
+          await apiFetch("/api/users", { method: "POST", body: JSON.stringify(data) });
+          event.target.reset();
+          showToast("Farm user created.");
+          await loadOverview();
+          renderAccessTab(box);
+        } catch (error) { showToast(error.message, "error"); }
+      });
+      box.querySelectorAll("[data-member-role]").forEach((select) => {
+        select.addEventListener("change", async () => {
+          try {
+            await apiFetch("/api/memberships", {
+              method: "POST",
+              body: JSON.stringify({ user_id: select.dataset.memberRole, role: select.value }),
+            });
+            showToast("Farm role updated.");
+            const identity = await apiFetch("/api/auth/me");
+            appState.user = { ...appState.user, ...identity.user };
+            appState.role = identity.user.role;
+            await loadOverview();
+            renderSidebar();
+            renderTabs();
+            renderContent();
+          } catch (error) { showToast(error.message, "error"); await loadOverview(); }
+        });
+      });
+      box.querySelectorAll("[data-member-remove]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!confirm("Remove this user's access to the active farm? Their account and other farm memberships remain unchanged.")) return;
+          try {
+            await apiFetch(`/api/memberships/${encodeURIComponent(button.dataset.memberRemove)}`, {
+              method: "POST", body: "{}",
+            });
+            showToast("Farm access removed.");
+            await loadOverview();
+            renderAccessTab(box);
+          } catch (error) { showToast(error.message, "error"); }
+        });
+      });
+    }
+
     function renderIntegratorTab(box) {
       const ponds = appState.overview.ponds;
       const devices = appState.overview.devices;
@@ -1033,6 +1416,14 @@
     }
 
     document.getElementById("btn-refresh").addEventListener("click", loadOverview);
+    document.getElementById("login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const username = document.getElementById("login-username").value.trim();
+      const password = document.getElementById("login-password").value;
+      if (!username || !password) return;
+      await loginUser(username, password);
+    });
+    document.getElementById("btn-logout").addEventListener("click", logoutUser);
     document.getElementById("btn-reset-demo").addEventListener("click", async () => {
       try {
         await apiFetch("/api/reset-demo", { method: "POST", body: "{}" });
@@ -1045,7 +1436,9 @@
 
     (async () => {
       await loadOverview();
-      await switchRole("operator");
+      renderSidebar();
+      renderTabs();
+      renderContent();
       setInterval(() => {
         if (appState.online) loadOverview();
       }, 6000);

@@ -1,0 +1,546 @@
+import asyncio
+import contextlib
+import io
+import json
+import os
+import ipaddress
+import tempfile
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+from backend.asgi import create_asgi_app
+from backend.database import SCHEMA_VERSION, get_connection, init_db
+from backend.server import PondIQApp, RateLimitUnavailable
+from backend.migrations import main as migration_cli_main
+
+
+class TestPondIQAsgiApplication(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        db_path = Path(self.tmpdir.name) / "pondiq-asgi.db"
+        self.pond_app = PondIQApp(db_path=db_path)
+        self.asgi_app = create_asgi_app(self.pond_app)
+
+    def tearDown(self):
+        self.pond_app.close()
+        self.tmpdir.cleanup()
+
+    def _request(self, method, path, json=None, headers=None, content=None):
+        async def send():
+            transport = httpx.ASGITransport(app=self.asgi_app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                return await client.request(
+                    method, path, json=json, headers=headers, content=content
+                )
+        return asyncio.run(send())
+
+    def _login(self, username):
+        response = self._request(
+            "POST", "/api/auth/login",
+            json={"username": username, "password": "pondiq123"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["token"]
+
+    def test_login_overview_and_request_security_headers(self):
+        token = self._login("manager")
+        response = self._request(
+            "GET", "/api/overview",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("ponds", response.json())
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        self.assertRegex(response.headers.get("X-Request-ID", ""), r"^[0-9a-f]{32}$")
+        self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+
+    def test_role_permissions_are_enforced(self):
+        token = self._login("owner")
+        response = self._request(
+            "POST", "/api/ponds/pond-01/command",
+            json={"mode": "MANUAL", "target_state": True},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("required_permission", response.json())
+
+    def test_readiness_returns_503_when_redis_is_unavailable(self):
+        from unittest.mock import patch
+
+        with patch.object(
+            self.pond_app.login_limiter,
+            "ready",
+            side_effect=RateLimitUnavailable("redis down"),
+        ):
+            response = self._request("GET", "/api/health/ready")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "not_ready")
+
+    def test_static_html_receives_hash_based_csp(self):
+        response = self._request("GET", "/app/")
+        self.assertEqual(response.status_code, 200)
+        csp = response.headers.get("Content-Security-Policy", "")
+        self.assertIn("default-src 'self'", csp)
+        self.assertRegex(csp, r"script-src 'self' 'sha256-[A-Za-z0-9+/]+=*'")
+        self.assertIn("frame-ancestors 'none'", csp)
+
+    def test_oversized_body_is_rejected_before_json_parsing(self):
+        response = self._request(
+            "POST", "/api/auth/login",
+            content=b" " * (1024 * 1024 + 1),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("1 MiB", response.json()["error"])
+
+    def test_untrusted_forwarded_ip_cannot_spoof_rate_limit_identity(self):
+        self.pond_app.trusted_proxy_networks = ()
+        self._request(
+            "POST", "/api/auth/login",
+            json={"username": "bad-user", "password": "wrong"},
+            headers={"X-Forwarded-For": "203.0.113.77"},
+        )
+        self.assertIn("ip:127.0.0.1", self.pond_app.login_limiter.attempts)
+        self.assertNotIn("ip:203.0.113.77", self.pond_app.login_limiter.attempts)
+
+    def test_trusted_proxy_chain_resolves_original_client_ip(self):
+        self.pond_app.trusted_proxy_networks = (
+            ipaddress.ip_network("127.0.0.1/32"),
+            ipaddress.ip_network("203.0.113.0/24"),
+        )
+        self._request(
+            "POST", "/api/auth/login",
+            json={"username": "bad-user", "password": "wrong"},
+            headers={"X-Forwarded-For": "198.51.100.55, 203.0.113.8"},
+        )
+        self.assertIn("ip:198.51.100.55", self.pond_app.login_limiter.attempts)
+        self.assertNotIn("ip:203.0.113.8", self.pond_app.login_limiter.attempts)
+
+    def test_login_fails_closed_when_shared_rate_limiter_is_unavailable(self):
+        from unittest.mock import patch
+
+        with patch.object(
+            self.pond_app.login_limiter,
+            "check",
+            side_effect=RateLimitUnavailable("redis down"),
+        ):
+            response = self._request(
+                "POST", "/api/auth/login",
+                json={"username": "operator", "password": "pondiq123"},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("temporarily unavailable", response.json()["error"])
+
+    def test_unknown_api_endpoint_returns_json_404(self):
+        response = self._request("GET", "/api/not-a-route")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"], "Unknown endpoint /api/not-a-route")
+
+    def test_demo_reset_is_disabled_in_production(self):
+        token = self._login("admin")
+        self.pond_app.demo_reset_enabled = False
+        before = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        response = self._request(
+            "POST", "/api/reset-demo",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(response.json()["error"], "Demo reset is disabled in production")
+        after = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        self.assertEqual(after, before)
+        with self.assertRaises(PermissionError):
+            self.pond_app.reset_demo()
+
+
+    def test_device_telemetry_alert_recovery_and_handover_route_parity(self):
+        admin_token = self._login("admin")
+        operator_token = self._login("operator")
+        manager_token = self._login("manager")
+        technician_token = self._login("technician")
+
+        status = self._request(
+            "POST", "/api/devices",
+            json={"pond_id": "pond-01", "hardware_id": "ASGI-ESP32-TEST01"},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(status.status_code, 201, status.text)
+        device_id = status.json()["device"]["id"]
+        device_key = status.json()["api_key_once"]
+
+        critical = self._request(
+            "POST", "/api/telemetry",
+            json={"do_mg_l": 2.4, "temp_c": 28.5, "ph": 7.2, "tds_ppm": 350},
+            headers={"X-Device-Key": device_key},
+        )
+        self.assertEqual(critical.status_code, 200, critical.text)
+        self.assertEqual(critical.json()["pond"]["aerator_feedback"], "UNVERIFIED")
+        alert_id = critical.json()["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+
+        acknowledged = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            json={"note": "Operator inspected pond"},
+            headers={"Authorization": f"Bearer {operator_token}"},
+        )
+        self.assertEqual(acknowledged.status_code, 200, acknowledged.text)
+
+        recovered = self._request(
+            "POST", "/api/telemetry",
+            json={"do_mg_l": 5.6, "temp_c": 28.0, "ph": 7.3, "tds_ppm": 348},
+            headers={"X-Device-Key": device_key},
+        )
+        self.assertEqual(recovered.status_code, 200, recovered.text)
+
+        verified = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify",
+            json={"note": "Recovery verified against current reading"},
+            headers={"Authorization": f"Bearer {operator_token}"},
+        )
+        self.assertEqual(verified.status_code, 200, verified.text)
+        self.assertEqual(verified.json()["alert"]["status"], "RESOLVED")
+
+        calibration = self._request(
+            "POST", "/api/calibrations",
+            json={
+                "device_id": device_id,
+                "parameter": "DO (mg/L)",
+                "reference_value": 8.2,
+                "measured_value": 8.05,
+                "notes": "ASGI route contract test",
+            },
+            headers={"Authorization": f"Bearer {technician_token}"},
+        )
+        self.assertEqual(calibration.status_code, 201, calibration.text)
+
+        handover = self._request(
+            "POST", "/api/handovers",
+            json={
+                "shift_name": "Day to Night",
+                "incoming_user": "Night operator",
+                "priority_ponds": "P-01",
+                "summary": "ASGI route contract test",
+            },
+            headers={"Authorization": f"Bearer {manager_token}"},
+        )
+        self.assertEqual(handover.status_code, 201, handover.text)
+
+        overview = self._request(
+            "GET", "/api/overview",
+            headers={"Authorization": f"Bearer {manager_token}"},
+        )
+        self.assertEqual(overview.status_code, 200, overview.text)
+        events = {event["event_type"] for event in overview.json()["audit_logs"]}
+        self.assertIn("ALERT_TRIGGERED", events)
+        self.assertIn("RECOVERY_VERIFIED", events)
+        self.assertIn("CALIBRATION", events)
+        self.assertIn("SHIFT_HANDOVER", events)
+
+    def test_membership_and_device_key_lifecycle_routes(self):
+        admin_token = self._login("admin")
+        created = self._request(
+            "POST", "/api/users",
+            json={
+                "username": "asgi_member",
+                "display_name": "ASGI Member",
+                "password": "a-strong-test-password",
+                "role": "operator",
+            },
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        user_id = created.json()["user"]["id"]
+
+        changed = self._request(
+            "POST", "/api/memberships",
+            json={"user_id": user_id, "role": "manager"},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(changed.status_code, 200, changed.text)
+
+        removed = self._request(
+            "POST", f"/api/memberships/{user_id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(removed.status_code, 200, removed.text)
+
+        registered = self._request(
+            "POST", "/api/devices",
+            json={"pond_id": "pond-01", "hardware_id": "ASGI-KEY-TEST01"},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(registered.status_code, 201, registered.text)
+        device_id = registered.json()["device"]["id"]
+        first_key = registered.json()["api_key_once"]
+
+        rotated = self._request(
+            "POST", f"/api/devices/{device_id}/rotate-key",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(rotated.status_code, 200, rotated.text)
+        second_key = rotated.json()["api_key_once"]
+        self.assertNotEqual(first_key, second_key)
+        self.assertIsNone(self.pond_app.authenticate_device(first_key))
+        self.assertIsNotNone(self.pond_app.authenticate_device(second_key))
+
+        revoked = self._request(
+            "POST", f"/api/devices/{device_id}/revoke-key",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertIsNone(self.pond_app.authenticate_device(second_key))
+
+
+    def test_ingestion_only_user_cannot_override_control_policy_or_fault_state(self):
+        token = self._login("integrator")
+        response = self._request(
+            "POST", "/api/telemetry",
+            json={
+                "pond_id": "P-01",
+                "device_id": "dev-esp32-01",
+                "do_mg_l": 7.0,
+                "mode": "MANUAL",
+                "manual_aerator_on": True,
+                "fault_injected": True,
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        pond = self.pond_app.conn.execute(
+            "SELECT mode, aerator_commanded, fault_active FROM ponds WHERE id = 'pond-01'"
+        ).fetchone()
+        self.assertEqual(pond["mode"], "AUTO")
+        self.assertEqual(pond["aerator_commanded"], 0)
+        self.assertEqual(pond["fault_active"], 0)
+
+    def test_device_credential_cannot_override_control_policy_or_fault_state(self):
+        from backend.database import hash_device_api_key
+
+        api_key = "pond-device-test-key-with-sufficient-entropy"
+        self.pond_app.conn.execute(
+            "UPDATE devices SET api_key = '', api_key_hash = ? WHERE id = 'dev-esp32-01'",
+            (hash_device_api_key(api_key),),
+        )
+        self.pond_app.conn.commit()
+        response = self._request(
+            "POST", "/api/telemetry",
+            json={
+                "pond_id": "pond-01",
+                "device_id": "dev-esp32-01",
+                "do_mg_l": 7.0,
+                "mode": "MANUAL",
+                "manual_aerator_on": True,
+                "fault_injected": True,
+            },
+            headers={"X-Device-Key": api_key},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        pond = self.pond_app.conn.execute(
+            "SELECT mode, aerator_commanded, fault_active FROM ponds WHERE id = 'pond-01'"
+        ).fetchone()
+        self.assertEqual(pond["mode"], "AUTO")
+        self.assertEqual(pond["aerator_commanded"], 0)
+        self.assertEqual(pond["fault_active"], 0)
+
+    def test_asgi_tenant_switch_cannot_read_or_ingest_into_another_farm(self):
+        manager_token = self._login("manager")
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("farm-isolated-test", "Isolated Test Farm", "Test", "Test District",
+                 "Freshwater", "2026-12-06T00:00:00Z"),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO farm_memberships (user_id, farm_id, role, created_at)
+                   VALUES (?, ?, ?, ?)""",
+                ("usr-manager", "farm-isolated-test", "manager", "2026-12-06T00:00:00Z"),
+            )
+
+        isolated_headers = {
+            "Authorization": f"Bearer {manager_token}",
+            "X-Farm-ID": "farm-isolated-test",
+        }
+        overview = self._request("GET", "/api/overview", headers=isolated_headers)
+        self.assertEqual(overview.status_code, 200, overview.text)
+        self.assertEqual(overview.json()["ponds"], [])
+
+        cross_tenant_ingest = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "do_mg_l": 4.8, "temp_c": 27.0, "ph": 7.2},
+            headers=isolated_headers,
+        )
+        self.assertEqual(cross_tenant_ingest.status_code, 404, cross_tenant_ingest.text)
+
+
+    def test_asgi_tenant_isolation_covers_alerts_devices_calibration_and_exports(self):
+        technician_token = self._login("technician")
+        admin_token = self._login("admin")
+        now = "2026-12-06T00:00:00Z"
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("farm-asgi-isolated", "ASGI Isolated Farm", "Test", "Test District",
+                 "Freshwater", now),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO ponds (
+                    id, farm_id, code, name, species, seed_batch_code,
+                    stocking_count, biomass_kg, volume_m3, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ("pond-asgi-isolated", "farm-asgi-isolated", "ISO-01",
+                 "Isolated Pond", "Carp", "ISO-BATCH", 1000, 100.0, 80.0, now),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO devices (
+                    id, pond_id, hardware_id, device_type, protocol,
+                    firmware_version, status, api_key, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ("dev-asgi-isolated", "pond-asgi-isolated", "ASGI-ISO-ESP32",
+                 "ESP32", "HTTP-JSON", "test", "ONLINE", "", now),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO alerts (
+                    pond_id, severity, title, message, status, do_at_trigger, triggered_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                ("pond-asgi-isolated", "Warning", "Isolated alert",
+                 "Tenant boundary regression", "OPEN", 4.0, now),
+            )
+        alert_id = self.pond_app.conn.execute(
+            "SELECT id FROM alerts WHERE pond_id = 'pond-asgi-isolated'"
+        ).fetchone()["id"]
+
+        auth_tech = {"Authorization": f"Bearer {technician_token}"}
+        auth_admin = {"Authorization": f"Bearer {admin_token}"}
+        response = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            json={"note": "must not cross farm"}, headers=auth_tech,
+        )
+        self.assertEqual(response.status_code, 404, response.text)
+
+        response = self._request(
+            "POST", "/api/calibrations",
+            json={"device_id": "dev-asgi-isolated", "reference_value": 8.0,
+                  "measured_value": 7.8, "parameter": "DO (mg/L)"},
+            headers=auth_tech,
+        )
+        self.assertEqual(response.status_code, 404, response.text)
+
+        for action in ("rotate-key", "revoke-key"):
+            response = self._request(
+                "POST", f"/api/devices/dev-asgi-isolated/{action}",
+                json={}, headers=auth_admin,
+            )
+            self.assertEqual(response.status_code, 404, response.text)
+
+        response = self._request(
+            "POST", "/api/devices",
+            json={"pond_id": "pond-asgi-isolated", "hardware_id": "ASGI-UNAUTHORIZED"},
+            headers=auth_admin,
+        )
+        self.assertEqual(response.status_code, 404, response.text)
+
+        response = self._request(
+            "GET", "/api/reports/export?format=json", headers=auth_admin,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(
+            "pond-asgi-isolated",
+            [pond["id"] for pond in response.json()["ponds"]],
+        )
+        response = self._request("GET", "/api/reports/export", headers=auth_admin)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("Isolated Pond", response.text)
+
+    def test_demo_reset_refuses_multiple_farms_without_deleting_data(self):
+        admin_token = self._login("admin")
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("farm-preserve-test", "Preserve Test Farm", "Test", "Test District",
+                 "Freshwater", "2026-12-06T00:00:00Z"),
+            )
+
+        before = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        response = self._request(
+            "POST", "/api/reset-demo",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        after = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(before, 2)
+        self.assertEqual(after, before)
+        self.assertIsNotNone(
+            self.pond_app.conn.execute(
+                "SELECT 1 FROM farms WHERE id = 'farm-preserve-test'"
+            ).fetchone()
+        )
+
+    def test_concurrent_initializers_apply_schema_migrations_once(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database_path = Path(temp_dir) / "concurrent-init.db"
+            initial = get_connection(database_path)
+            initial.close()
+            start = threading.Barrier(2)
+
+            def initialize():
+                start.wait(timeout=5)
+                connection = init_db(database_path, seed=True)
+                try:
+                    return int(connection.execute("PRAGMA user_version").fetchone()[0])
+                finally:
+                    connection.close()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                versions = list(executor.map(lambda _index: initialize(), range(2)))
+
+            self.assertEqual(versions, [SCHEMA_VERSION, SCHEMA_VERSION])
+            verify = get_connection(database_path)
+            try:
+                applied = verify.execute(
+                    "SELECT version FROM schema_migrations ORDER BY version"
+                ).fetchall()
+                self.assertEqual([row["version"] for row in applied], list(range(1, SCHEMA_VERSION + 1)))
+                self.assertEqual(verify.execute("SELECT COUNT(*) FROM farms").fetchone()[0], 1)
+                self.assertEqual(verify.execute("SELECT COUNT(*) FROM users").fetchone()[0], 6)
+            finally:
+                verify.close()
+
+
+    def test_migration_cli_defaults_to_configured_database_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            configured_path = Path(temp_dir) / "production.db"
+            output = io.StringIO()
+            with patch.dict(os.environ, {"PONDIQ_DB_PATH": str(configured_path)}):
+                with contextlib.redirect_stdout(output):
+                    result = migration_cli_main(["status"])
+
+            self.assertEqual(result, 0)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["database"], str(configured_path.resolve()))
+            self.assertEqual(report["status"], "new_database")
+            self.assertFalse(configured_path.exists())
+
+    def test_migration_cli_explicit_database_overrides_environment(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            configured_path = Path(temp_dir) / "environment.db"
+            explicit_path = Path(temp_dir) / "explicit.db"
+            output = io.StringIO()
+            with patch.dict(os.environ, {"PONDIQ_DB_PATH": str(configured_path)}):
+                with contextlib.redirect_stdout(output):
+                    result = migration_cli_main(["dry-run", "--database", str(explicit_path)])
+
+            self.assertEqual(result, 0)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["database"], str(explicit_path.resolve()))
+            self.assertEqual(report["mode"], "read-only-dry-run")
+
+
+if __name__ == "__main__":
+    unittest.main()

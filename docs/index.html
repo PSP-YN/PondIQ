@@ -79,6 +79,7 @@
         <a href="#workflow" class="nav-link">Workflow</a>
         <a href="#architecture" class="nav-link">Architecture</a>
         <a href="#mysuru" class="nav-link">Mysuru Context</a>
+        <a href="./handbook/" class="nav-link">Documentation</a>
         <a href="./simulator/" class="nav-link">Simulator</a>
         <a href="./app/" class="nav-link">Operations App</a>
       </nav>
@@ -100,7 +101,7 @@
           aerator verification, and shift handovers into one auditable freshwater hatchery workflow.
         </p>
         <div class="flex flex-wrap gap-2 mt-3">
-          <a href="./app/" class="btn btn-primary">Open Live Operations Platform</a>
+          <a href="./app/" class="btn btn-primary">Open Operations Platform</a>
           <a href="./simulator/" class="btn">Open Interactive Multi-Pond Simulator</a>
           <a href="#architecture" class="btn">Inspect 5-Layer Architecture</a>
         </div>
@@ -114,7 +115,7 @@
       <div class="hero-preview">
         <div class="flex items-center justify-between mb-2">
           <div>
-            <div class="xs muted">Live Hatchery Snapshot (Demo Fleet)</div>
+            <div class="xs muted">Synthetic Demo Snapshot · Not Live Farm Data</div>
             <strong>Kabini Freshwater Seed Unit — 5 Ponds</strong>
           </div>
           <span id="backend-pill" class="badge badge-neutral">Checking server…</span>
@@ -152,7 +153,7 @@
           </div>
         </div>
         <div class="flex items-center justify-between mt-2 pt-2 xs muted" style="border-top:1px solid var(--border);padding-top:0.7rem;">
-          <span>Every reading, ack, command &amp; recovery verified</span>
+          <span>Demo workflow traces readings, acknowledgements, command requests &amp; recovery states</span>
           <a href="./app/" style="color:var(--accent-bright);font-weight:600;">Inspect live queue &rarr;</a>
         </div>
       </div>
@@ -349,23 +350,23 @@
               <tbody>
                 <tr>
                   <td>Hardware lock-in</td>
-                  <td class="muted">Proprietary probes &amp; boxes</td>
+                  <td class="muted">May be vendor-specific; interface access varies</td>
                   <td><strong style="color:var(--accent-bright)">Vendor-neutral device adapters</strong></td>
                 </tr>
                 <tr>
                   <td>Fault safety</td>
-                  <td class="muted">Often undocumented fallback</td>
+                  <td class="muted">Fallback behaviour varies; verify per product</td>
                   <td><strong style="color:var(--fault)">Explicit auto-OFF inhibit &amp; hold</strong></td>
                 </tr>
                 <tr>
                   <td>Human loop</td>
-                  <td class="muted">Basic SMS / app push alert</td>
+                  <td class="muted">Alerting; workflow depth varies by product</td>
                   <td><strong style="color:var(--normal)">Ack &rarr; Actuate &rarr; Verify &rarr; Handover</strong></td>
                 </tr>
                 <tr>
                   <td>Auditability</td>
                   <td class="muted">Raw telemetry logs only</td>
-                  <td><strong>Full traceable incident &amp; calibration ledger</strong></td>
+                  <td><strong>Traceable incident and calibration workflow</strong></td>
                 </tr>
               </tbody>
             </table>
