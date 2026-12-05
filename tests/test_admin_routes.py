@@ -303,5 +303,30 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertEqual(reset_operator["user"]["farm_ids"], ["farm-mysuru-01"])
 
 
+    def test_request_body_size_limit_returns_413(self):
+        body = b"{" + (b" " * (1024 * 1024)) + b"}"
+        request = Request(self.base_url + "/api/auth/login", data=body, headers={"Content-Type": "application/json"}, method="POST")
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(request, timeout=3)
+        self.assertEqual(caught.exception.code, 413)
+        self.assertIn("1 MiB", caught.exception.read().decode("utf-8"))
+
+    def test_json_api_responses_include_baseline_security_headers(self):
+        with urlopen(self.base_url + "/api/health", timeout=3) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+            self.assertEqual(response.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+
+    def test_api_does_not_advertise_wildcard_cross_origin_access(self):
+        request = Request(self.base_url + "/api/health", headers={"Origin": "https://untrusted.example"})
+        with urlopen(request, timeout=3) as response:
+            self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+        preflight = Request(self.base_url + "/api/health", headers={"Origin": "https://untrusted.example", "Access-Control-Request-Method": "POST"}, method="OPTIONS")
+        with urlopen(preflight, timeout=3) as response:
+            self.assertEqual(response.status, 204)
+            self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+
 if __name__ == "__main__":
     unittest.main()
