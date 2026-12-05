@@ -1,0 +1,497 @@
+"""Production ASGI interface for PondIQ.
+
+The standard-library HTTP server remains available for local development and
+legacy tests. Production deployments use this FastAPI/ASGI entry point.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import logging
+import mimetypes
+import os
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import parse_qs
+
+from fastapi import Body, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from backend.database import DEFAULT_DB_PATH, ROLE_PERMISSIONS, utc_now_iso
+from backend.server import (
+    MAX_REQUEST_BODY_BYTES,
+    PondIQApp,
+    build_content_security_policy,
+)
+
+DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
+logger = logging.getLogger("pondiq.access")
+
+
+class APIError(Exception):
+    def __init__(self, status_code: int, payload: dict[str, Any]) -> None:
+        self.status_code = status_code
+        self.payload = payload
+
+
+def _client_ip(request: Request, pond_app: PondIQApp) -> str:
+    remote = request.client.host if request.client else "unknown"
+    try:
+        remote_ip = ipaddress.ip_address(remote)
+    except ValueError:
+        return "unknown"
+
+    if not any(remote_ip in network for network in pond_app.trusted_proxy_networks):
+        return str(remote_ip)
+
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if not forwarded:
+        return str(remote_ip)
+    try:
+        chain = [ipaddress.ip_address(item.strip()) for item in forwarded.split(",")]
+    except ValueError:
+        return str(remote_ip)
+
+    for candidate in reversed(chain + [remote_ip]):
+        if any(candidate in network for network in pond_app.trusted_proxy_networks):
+            continue
+        return str(candidate)
+    return str(remote_ip)
+
+
+def _current_user(request: Request, pond_app: PondIQApp) -> Optional[dict[str, Any]]:
+    authorization = request.headers.get("authorization", "")
+    if not authorization.startswith("Bearer "):
+        return None
+    user = pond_app.authenticate_token(authorization[7:].strip())
+    if not user or not user.get("farm_ids"):
+        return None
+
+    requested_farm = request.headers.get("x-farm-id")
+    if requested_farm:
+        if requested_farm not in user["farm_ids"]:
+            return None
+        user["farm_id"] = requested_farm
+    elif len(user["farm_ids"]) == 1:
+        user["farm_id"] = user["farm_ids"][0]
+    else:
+        return None
+
+    with pond_app.lock:
+        membership = pond_app.conn.execute(
+            "SELECT role FROM farm_memberships WHERE user_id = ? AND farm_id = ?",
+            (user["id"], user["farm_id"]),
+        ).fetchone()
+    if not membership:
+        return None
+    user["role"] = membership["role"]
+    user["permissions"] = sorted(ROLE_PERMISSIONS.get(user["role"], set()))
+    return user
+
+
+def _require_permission(
+    request: Request, pond_app: PondIQApp, permission: str
+) -> dict[str, Any]:
+    user = _current_user(request, pond_app)
+    if not user:
+        raise APIError(401, {"error": "Authentication required"})
+    if permission not in user["permissions"]:
+        raise APIError(
+            403,
+            {
+                "error": f"Role '{user['role']}' lacks permission '{permission}'",
+                "required_permission": permission,
+            },
+        )
+    return user
+
+
+def _result(status: int, payload: dict[str, Any]) -> JSONResponse:
+    return JSONResponse(status_code=status, content=payload)
+
+
+def _static_response(request_path: str) -> Response:
+    clean = request_path.lstrip("/")
+    if not clean:
+        target = DOCS_DIR / "index.html"
+    else:
+        candidate = (DOCS_DIR / clean).resolve()
+        if not candidate.is_relative_to(DOCS_DIR.resolve()):
+            return Response("Forbidden", status_code=403, media_type="text/plain")
+        target = candidate / "index.html" if candidate.is_dir() else candidate
+
+    if not target.exists() or not target.is_file():
+        return Response(f"Not Found: /{request_path}", status_code=404, media_type="text/plain")
+
+    mime, _ = mimetypes.guess_type(str(target))
+    content = target.read_bytes()
+    headers = {}
+    if (mime or "").startswith("text/html"):
+        headers["Content-Security-Policy"] = build_content_security_policy(
+            content.decode("utf-8", errors="replace")
+        )
+    return Response(content, media_type=mime or "application/octet-stream", headers=headers)
+
+
+def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
+    """Create the ASGI application; pass an app instance for integration tests."""
+    supplied_app = pond_app is not None
+
+    @asynccontextmanager
+    async def lifespan(api: FastAPI):
+        if api.state.pond_app is None:
+            seed = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
+            api.state.pond_app = PondIQApp(
+                db_path=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
+                seed=seed,
+            )
+            api.state.owns_pond_app = True
+        try:
+            yield
+        finally:
+            if getattr(api.state, "owns_pond_app", False):
+                api.state.pond_app.close()
+                api.state.pond_app = None
+
+    api = FastAPI(
+        title="PondIQ API",
+        version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    api.state.pond_app = pond_app
+    api.state.owns_pond_app = False
+
+    @api.exception_handler(APIError)
+    async def handle_api_error(_request: Request, exc: APIError):
+        return JSONResponse(status_code=exc.status_code, content=exc.payload)
+
+    @api.exception_handler(RequestValidationError)
+    async def handle_validation_error(_request: Request, _exc: RequestValidationError):
+        return JSONResponse(status_code=400, content={"error": "Invalid request payload"})
+
+    @api.exception_handler(StarletteHTTPException)
+    async def handle_http_error(_request: Request, exc: StarletteHTTPException):
+        return JSONResponse(status_code=exc.status_code, content={"error": str(exc.detail)})
+
+    @api.middleware("http")
+    async def request_security_and_access_log(request: Request, call_next):
+        request_id = secrets.token_hex(16)
+        request.state.request_id = request_id
+
+        chunks: list[bytes] = []
+        body_size = 0
+        async for chunk in request.stream():
+            body_size += len(chunk)
+            if body_size > MAX_REQUEST_BODY_BYTES:
+                response = JSONResponse(
+                    status_code=413,
+                    content={"error": "Request body exceeds the 1 MiB limit"},
+                )
+                response.headers["Connection"] = "close"
+                response.headers["X-Request-ID"] = request_id
+                response.headers["Cache-Control"] = "no-store"
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["X-Frame-Options"] = "DENY"
+                response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
+                return response
+            chunks.append(chunk)
+
+        request._body = b"".join(chunks)
+
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), geolocation=(), microphone=()")
+        if response.headers.get("content-type", "").startswith("application/json"):
+            response.headers["Cache-Control"] = "no-store"
+
+        pond_app_for_log = api.state.pond_app
+        remote_ip = _client_ip(request, pond_app_for_log) if pond_app_for_log else (
+            request.client.host if request.client else "unknown"
+        )
+        logger.info(json.dumps({
+            "event": "http_request",
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "response_bytes": response.headers.get("content-length", "-"),
+            "client_ip": remote_ip,
+        }, separators=(",", ":")))
+        return response
+
+    def get_app(request: Request) -> PondIQApp:
+        pond_app = request.app.state.pond_app
+        if pond_app is None:
+            raise APIError(503, {"error": "Application is not ready"})
+        return pond_app
+
+    @api.get("/api/health")
+    def health(request: Request):
+        return {"status": "ok", "service": "PondIQ", "time": utc_now_iso()}
+
+    @api.get("/api/health/ready")
+    def readiness(request: Request):
+        pond_app = get_app(request)
+        try:
+            with pond_app.lock:
+                pond_app.conn.execute("SELECT 1").fetchone()
+            return {"status": "ready", "service": "PondIQ", "time": utc_now_iso()}
+        except Exception:
+            raise APIError(503, {"status": "not_ready", "service": "PondIQ", "time": utc_now_iso()})
+
+    @api.get("/api/overview")
+    def overview(request: Request):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "view_ponds")
+        return pond_app.get_overview(user["farm_id"])
+
+    @api.get("/api/users")
+    def users(request: Request):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        return {"users": pond_app.list_users(user["farm_id"]), "roles": sorted(ROLE_PERMISSIONS)}
+
+    @api.get("/api/auth/me")
+    def auth_me(request: Request):
+        user = _current_user(request, get_app(request))
+        if not user:
+            raise APIError(401, {"error": "Not authenticated"})
+        return {"user": user}
+
+    @api.get("/api/reports/export")
+    def export_report(request: Request, format: str = "csv"):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "export_reports")
+        if format == "json":
+            return pond_app.get_overview(user["farm_id"])
+        csv_data = pond_app.export_report_csv(user["farm_id"])
+        return Response(
+            csv_data,
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="pondiq-hatchery-report.csv"'},
+        )
+
+    @api.post("/api/auth/login")
+    def login(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        username = str(payload.get("username") or "")
+        password = str(payload.get("password") or "")
+        client_ip = _client_ip(request, pond_app)
+        allowed, retry_after = pond_app.login_limiter.check(client_ip, username)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Too many login attempts. Try again later.", "retry_after_seconds": retry_after},
+                headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
+            )
+        result = pond_app.login(username, password)
+        if not result:
+            pond_app.login_limiter.record_failure(client_ip, username)
+            raise APIError(401, {"error": "Invalid username or password"})
+        pond_app.login_limiter.clear_identity(client_ip, username)
+        return result
+
+    @api.post("/api/auth/logout")
+    def logout(request: Request):
+        pond_app = get_app(request)
+        authorization = request.headers.get("authorization", "")
+        token = authorization[7:].strip() if authorization.startswith("Bearer ") else None
+        if not pond_app.logout(token):
+            raise APIError(401, {"error": "Session is already invalid or expired"})
+        return {"ok": True}
+
+    @api.post("/api/users")
+    def create_user(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        status, result = pond_app.create_farm_user(
+            user["farm_id"],
+            str(payload.get("username") or ""),
+            str(payload.get("display_name") or ""),
+            str(payload.get("password") or ""),
+            str(payload.get("role") or "operator"),
+            user,
+        )
+        return _result(status, result)
+
+    @api.post("/api/memberships")
+    def update_membership(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        status, result = pond_app.update_farm_membership(
+            user["farm_id"],
+            str(payload.get("user_id") or ""),
+            str(payload.get("role") or ""),
+            user,
+        )
+        return _result(status, result)
+
+    @api.post("/api/memberships/{target_user_id}")
+    def remove_membership(target_user_id: str, request: Request):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        if target_user_id == user["id"]:
+            raise APIError(409, {"error": "You cannot remove your own active membership"})
+        status, result = pond_app.remove_farm_membership(user["farm_id"], target_user_id, user)
+        return _result(status, result)
+
+    @api.post("/api/telemetry")
+    def telemetry(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        device_key = request.headers.get("x-device-key") or payload.get("api_key")
+        device = pond_app.authenticate_device(device_key)
+        user = _current_user(request, pond_app)
+
+        if device:
+            if payload.get("pond_id") not in (None, device["pond_id"]):
+                raise APIError(403, {"error": "Device credential cannot submit telemetry for another pond"})
+            if payload.get("device_id") not in (None, device["id"]):
+                raise APIError(403, {"error": "Device credential cannot impersonate another device"})
+            actor_name = device["hardware_id"]
+            actor_role = "integrator"
+            payload["pond_id"] = device["pond_id"]
+            payload["device_id"] = device["id"]
+        elif user and (
+            "ingest_telemetry" in user["permissions"]
+            or "command_aerator" in user["permissions"]
+            or "manage_faults" in user["permissions"]
+        ):
+            actor_name = user["display_name"]
+            actor_role = user["role"]
+        else:
+            raise APIError(401, {"error": "Valid user token with telemetry permission or X-Device-Key required"})
+
+        if not device:
+            requested_pond = str(payload.get("pond_id") or "")
+            resolved_pond_id = pond_app.resolve_pond_for_user(user, requested_pond)
+            if not resolved_pond_id:
+                raise APIError(404, {"error": "Pond not found"})
+            payload["pond_id"] = resolved_pond_id
+            requested_device = payload.get("device_id")
+            if requested_device and not pond_app.device_belongs_to_pond(str(requested_device), resolved_pond_id):
+                raise APIError(404, {"error": "Device not found for this pond"})
+
+        status, result = pond_app.ingest_telemetry(payload, actor_name, actor_role)
+        return _result(status, result)
+
+    @api.post("/api/reset-demo")
+    def reset_demo(request: Request):
+        pond_app = get_app(request)
+        _require_permission(request, pond_app, "manage_users")
+        with pond_app.lock:
+            farm_count = pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        if farm_count > 1:
+            raise APIError(409, {"error": "Global demo reset is disabled when multiple farms exist"})
+        return pond_app.reset_demo()
+
+    @api.post("/api/calibrations")
+    def calibration(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "calibrate_sensor")
+        if not pond_app.user_can_access_device(user, str(payload.get("device_id") or "")):
+            raise APIError(404, {"error": "Device not found"})
+        status, result = pond_app.record_calibration(payload, user)
+        return _result(status, result)
+
+    @api.post("/api/devices")
+    def register_device(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_devices")
+        if not pond_app.user_can_access_pond(user, str(payload.get("pond_id") or "")):
+            raise APIError(404, {"error": "Pond not found"})
+        status, result = pond_app.register_device(payload, user)
+        return _result(status, result)
+
+    @api.post("/api/devices/{device_id}/{action}")
+    def device_action(device_id: str, action: str, request: Request):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_devices")
+        if not pond_app.user_can_access_device(user, device_id):
+            raise APIError(404, {"error": "Device not found"})
+        if action == "rotate-key":
+            status, result = pond_app.rotate_device_key(device_id, user)
+            return _result(status, result)
+        if action == "revoke-key":
+            status, result = pond_app.revoke_device_key(device_id, user)
+            return _result(status, result)
+        raise APIError(404, {"error": f"Unknown device action {action}"})
+
+    @api.post("/api/handovers")
+    def handover(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "create_handover")
+        status, result = pond_app.create_handover(payload, user)
+        return _result(status, result)
+
+    @api.post("/api/ponds/{pond_id}/{action}")
+    def pond_action(pond_id: str, action: str, request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        permissions = {
+            "command": "command_aerator",
+            "config": "configure_pond",
+            "fault": "manage_faults",
+        }
+        permission = permissions.get(action)
+        if not permission:
+            raise APIError(404, {"error": f"Unknown pond action {action}"})
+        user = _require_permission(request, pond_app, permission)
+        if not pond_app.user_can_access_pond(user, pond_id):
+            raise APIError(404, {"error": "Pond not found"})
+        actions = {
+            "command": pond_app.command_pond,
+            "config": pond_app.configure_pond,
+            "fault": pond_app.set_pond_fault,
+        }
+        status, result = actions[action](pond_id, payload, user)
+        return _result(status, result)
+
+    @api.post("/api/alerts/{alert_id}/{action}")
+    def alert_action(alert_id: str, action: str, request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        try:
+            numeric_alert_id = int(alert_id)
+        except ValueError:
+            raise APIError(400, {"error": "Invalid alert ID"})
+        permissions = {"acknowledge": "ack_alert", "verify": "verify_recovery"}
+        permission = permissions.get(action)
+        if not permission:
+            raise APIError(404, {"error": f"Unknown alert action {action}"})
+        user = _require_permission(request, pond_app, permission)
+        if not pond_app.user_can_access_alert(user, numeric_alert_id):
+            raise APIError(404, {"error": "Alert not found"})
+        action_method = (
+            pond_app.acknowledge_alert if action == "acknowledge" else pond_app.verify_recovery
+        )
+        status, result = action_method(numeric_alert_id, payload, user)
+        return _result(status, result)
+
+    @api.options("/{path:path}")
+    def options_preflight(path: str):
+        return Response(status_code=204)
+
+    @api.get("/")
+    def root():
+        return _static_response("")
+
+    @api.get("/{path:path}")
+    def static_path(path: str):
+        if path.startswith("api/"):
+            return JSONResponse(status_code=404, content={"error": f"Unknown endpoint /{path}"})
+        return _static_response(path)
+
+    return api
+
+
+app = create_asgi_app()
