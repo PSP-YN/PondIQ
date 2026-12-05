@@ -12,8 +12,8 @@
 - Device ingestion authenticates with `X-Device-Key: <device-key>`.
 - Do not put credentials in query strings or logs.
 - API errors generally return `{"error":"..."}`; some responses include additional machine-readable fields.
-- The API currently uses HTTP 200/201/400/401/403/404/409/429 depending on route and condition.
-- The local demo server currently emits permissive CORS headers. This is not a production CORS policy; production origins must be explicitly allow-listed.
+- The API currently uses HTTP 200/201/400/401/403/404/409/413/429 depending on route and condition.
+- The prototype is same-origin by default and does not emit CORS allow headers. If a separately hosted client is introduced, configure a specific origin allowlist; wildcard CORS is not supported.
 
 ## 2. Authentication and identity
 
@@ -226,8 +226,8 @@ The exact permission sets are defined in `backend/database.py`; this table is a 
 - No verified invitation, password reset, MFA, or enterprise SSO.
 - Login limiter is process-local, not distributed.
 - Development server and SQLite are not a multi-instance production topology.
-- CORS is permissive in the prototype.
-- Request size limits, schema validation, pagination, and uniform error contracts need hardening.
+- Cross-origin browser access is disabled by default; add only an explicit origin allowlist if the deployment requires it.
+- JSON request bodies are capped at 1 MiB; malformed lengths, truncated bodies, and non-object JSON are rejected. Per-route schema validation, pagination, and uniform error contracts remain incomplete.
 - Health endpoint is liveness-only.
 - No production notification delivery contract or webhook retry semantics.
 - No complete device heartbeat/offline-buffer protocol.
