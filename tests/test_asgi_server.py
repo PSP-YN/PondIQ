@@ -60,6 +60,18 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertIn("required_permission", response.json())
 
+    def test_readiness_returns_503_when_redis_is_unavailable(self):
+        from unittest.mock import patch
+
+        with patch.object(
+            self.pond_app.login_limiter,
+            "ready",
+            side_effect=RateLimitUnavailable("redis down"),
+        ):
+            response = self._request("GET", "/api/health/ready")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "not_ready")
+
     def test_static_html_receives_hash_based_csp(self):
         response = self._request("GET", "/app/")
         self.assertEqual(response.status_code, 200)
