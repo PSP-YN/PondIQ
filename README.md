@@ -38,7 +38,7 @@ All demo accounts use password `pondiq123` (and the Operations App includes a on
 - `admin` (System Administrator)
 - `integrator` (Equipment Integrator)
 
-> **Demo-only security warning:** Seeded accounts share a demonstration password that is visible in the public source. The operations UI now requires explicit sign-in and no longer embeds that password. Use these credentials only with a local demo instance; do not expose this backend to the internet. Session tokens expire after 12 hours, and user-directory access plus demo reset are restricted to administrators. Device API keys are still stored in readable form at rest, so the backend is not production hardened.
+> **Demo-only security warning:** Seeded accounts share a demonstration password that is visible in the public source. The operations UI now requires explicit sign-in and no longer embeds that password. Use these credentials only with a local demo instance; do not expose this backend to the internet. Session tokens expire after 12 hours, and user-directory access plus demo reset are restricted to administrators. Device API keys are now stored as one-way hashes, and newly issued keys are shown once at registration. This does not by itself make the backend production hardened.
 
 > **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment. The browser simulator uses synthetic readings; the ESP32 proof-of-concept uses a potentiometer and LED, not a real DO probe or aerator.
 
