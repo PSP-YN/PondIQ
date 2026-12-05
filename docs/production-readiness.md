@@ -33,7 +33,15 @@ The following server paths are now farm-scoped or membership-checked:
 - Device-key telemetry is pinned to the device's registered pond; caller-supplied pond or device identifiers cannot redirect a device credential to another resource. User telemetry device IDs must belong to the requested pond.
 - Global demo reset is refused once more than one farm exists.
 
-This is an initial tenant-enforcement layer, **not a completed enterprise multi-tenant product**. Membership administration/invitations, tenant-aware role assignments, a farm switcher in the browser UI, tenant-scoped audit records for events without a pond, production database migrations/backup strategy, and broader two-tenant integration testing remain open. Keep the service private and do not onboard independent hatcheries until those items and the full security review are complete. The unauthenticated `GET /api/overview` exposure is closed and regression-tested.
+The current increment also implements farm-scoped account and membership administration:
+- Farm administrators can create a login for the active farm; new passwords must be at least 12 characters.
+- Authorization roles are stored on each farm membership, allowing the same account to hold different roles at different farms.
+- Administrators can change a member's active-farm role or remove only that farm membership; the account and other memberships remain intact.
+- The last farm administrator cannot be demoted or removed.
+- Membership creation, role changes, and removals write farm-owned audit events.
+- The operations UI loads permissions for the selected farm and displays a farm switcher for multi-farm users.
+
+This is still an initial tenant-enforcement layer, **not a completed enterprise multi-tenant product**. Invitation/verified-email flows, password reset and MFA, login throttling, farm creation/onboarding, tenant-scoped audit records for all event types, production database migrations and backup/restore drills, broader two-tenant integration testing, and full security review remain open. Keep the service private and do not onboard independent hatcheries until those items are complete. The unauthenticated `GET /api/overview` exposure is closed and regression-tested.
 
 ## Security blockers before any internet-facing deployment
 
