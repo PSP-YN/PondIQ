@@ -18,6 +18,14 @@ class TestDatabaseBackup(unittest.TestCase):
         self.conn.close()
         self.temp_dir.cleanup()
 
+    def test_database_uses_durable_wal_settings(self):
+        journal_mode = self.conn.execute("PRAGMA journal_mode").fetchone()[0]
+        synchronous = self.conn.execute("PRAGMA synchronous").fetchone()[0]
+        busy_timeout = self.conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        self.assertEqual(journal_mode.lower(), "wal")
+        self.assertEqual(synchronous, 2)
+        self.assertEqual(busy_timeout, 5000)
+
     def test_online_backup_is_integrity_checked_and_restorable(self):
         expected_farms = self.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
         destination = self.root / "backups" / "verified.sqlite3"
