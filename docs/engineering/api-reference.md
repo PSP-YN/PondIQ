@@ -130,7 +130,7 @@ Headers: `X-Device-Key: <device-key>`
 
 Optional fields in current implementation may include `ec_us_cm`, `fault_injected`, `source`, and user-authenticated pond/device references. Device identity and pond binding are taken from the registered credential; a device key cannot submit for another pond or impersonate another device.
 
-Success returns the persisted reading and deterministic decision/alert information. The current API response and processing path must not be interpreted as proof that physical equipment changed state. The prototype's command/feedback values are software records, not independently measured actuator feedback.
+Success returns the persisted reading and deterministic decision/alert information. The API stores command state separately from actuator feedback. In the current prototype, `aerator_feedback` and command `feedback_state` remain `UNVERIFIED`; `confirmed_at` remains null. A command response is not proof that physical equipment changed state. A future feedback channel must independently measure relay/motor state before any physical-confirmation status is recorded.
 
 ## 7. Pond operations
 
