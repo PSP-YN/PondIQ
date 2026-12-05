@@ -121,3 +121,10 @@ The prototype serves its UI and API from the same origin and no longer advertise
 
 
 Static file serving also uses path-aware containment checks to prevent traversal into sibling directories whose names share the documentation directory prefix. This is covered by a regression test. The built-in HTTP server remains a prototype server and still requires a production-grade reverse proxy/server, TLS, and security review before external exposure.
+
+
+## Tenant-owned audit event invariant (engineering branch)
+
+New audit writes now require an existing farm context. Pond-linked events derive their tenant from the pond record; if a caller supplies a farm ID as well, it must match the pond's owning farm. Events for unknown ponds, unknown farms, or without either farm or pond context are rejected before insertion. Regression tests cover missing context, invalid pond references, cross-tenant mismatches, and valid farm-level events.
+
+Historical audit rows that cannot be associated with a farm remain unassigned and are not surfaced in a tenant's audit view. They must be reviewed during a controlled migration; they are never guessed into a tenant. This improves new-write integrity but does not yet establish a tamper-evident or externally immutable audit ledger.
