@@ -181,6 +181,7 @@ class PondIQApp:
                     """
                     SELECT d.id, d.pond_id, d.hardware_id, d.device_type, d.protocol,
                            d.firmware_version, d.status, d.last_heartbeat, d.created_at,
+                           CASE WHEN COALESCE(d.api_key_hash, '') != '' THEN 'ACTIVE' ELSE 'REVOKED' END AS credential_status,
                            p.code AS pond_code, p.name AS pond_name
                     FROM devices d
                     JOIN ponds p ON p.id = d.pond_id
@@ -799,6 +800,63 @@ class PondIQApp:
             created.pop("api_key_hash", None)
             return 201, {"device": created, "api_key_once": api_key}
 
+    def rotate_device_key(
+        self, device_id: str, user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        """Replace a device credential and return the new high-entropy key once."""
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Device not found"}
+            api_key = f"pk_live_{secrets.token_hex(16)}"
+            now = utc_now_iso()
+            self.conn.execute(
+                "UPDATE devices SET api_key = '', api_key_hash = ? WHERE id = ?",
+                (hash_device_api_key(api_key), device_id),
+            )
+            append_audit(
+                self.conn,
+                "DEVICE_KEY_ROTATED",
+                user["display_name"],
+                user["role"],
+                f"Rotated device credential for {row['hardware_id']}",
+                pond_id=row["pond_id"],
+                details={"device_id": device_id, "hardware_id": row["hardware_id"]},
+                created_at=now,
+            )
+            self.conn.commit()
+            return 200, {"device_id": device_id, "api_key_once": api_key}
+
+    def revoke_device_key(
+        self, device_id: str, user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        """Revoke the active device credential without deleting device history."""
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Device not found"}
+            now = utc_now_iso()
+            self.conn.execute(
+                "UPDATE devices SET api_key = '', api_key_hash = NULL WHERE id = ?",
+                (device_id,),
+            )
+            append_audit(
+                self.conn,
+                "DEVICE_KEY_REVOKED",
+                user["display_name"],
+                user["role"],
+                f"Revoked device credential for {row['hardware_id']}",
+                pond_id=row["pond_id"],
+                details={"device_id": device_id, "hardware_id": row["hardware_id"]},
+                created_at=now,
+            )
+            self.conn.commit()
+            return 200, {"device_id": device_id, "credential_status": "REVOKED"}
+
     def create_handover(
         self, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
@@ -1089,6 +1147,21 @@ def make_handler(app: PondIQApp):
                 return
 
             parts = [p for p in path.split("/") if p]
+            # /api/devices/<id>/rotate-key | revoke-key
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "devices":
+                user = self._require_permission("manage_devices")
+                if not user:
+                    return
+                device_id, action = parts[2], parts[3]
+                if action == "rotate-key":
+                    status, data = app.rotate_device_key(device_id, user)
+                    self._send_json(status, data)
+                    return
+                if action == "revoke-key":
+                    status, data = app.revoke_device_key(device_id, user)
+                    self._send_json(status, data)
+                    return
+
             # /api/ponds/<id>/command | config | fault
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "ponds":
                 pond_id, action = parts[2], parts[3]
