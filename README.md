@@ -7,7 +7,7 @@ PondIQ is an engineering prototype exploring a freshwater hatchery operations an
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
 2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
 3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
-4. **Layer 4 — Backend & SQLite Store**: Thread-safe Python HTTP+JSON server (`backend/server.py`) with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
+4. **Layer 4 — Backend & SQLite Store**: Python HTTP+JSON development server (`backend/server.py`) plus FastAPI/Uvicorn production ASGI entry point (`backend/asgi.py`), with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
 5. **Layer 5 — Operator Application & Simulator**:
    - **Landing Page** (`docs/index.html` / `/`)
    - **Interactive Multi-Pond Simulator** (`docs/simulator/index.html` / `/simulator/`)
@@ -48,7 +48,7 @@ The operations app and simulator backend streaming require explicit username/pas
 
 ## Engineering readiness
 
-See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
+See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) uses FastAPI/Uvicorn behind Caddy and is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
 
 
 ## Documentation and startup plan
