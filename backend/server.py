@@ -1695,6 +1695,10 @@ def make_handler(app: PondIQApp):
                     actor_role = "integrator"
                     payload["pond_id"] = device["pond_id"]
                     payload["device_id"] = device["id"]
+                    # Device credentials are measurement-only; control policy
+                    # and injected fault state remain server-owned.
+                    for field in ("mode", "manual_aerator_on", "fault_injected"):
+                        payload.pop(field, None)
                 elif user and (
                     "ingest_telemetry" in user["permissions"]
                     or "command_aerator" in user["permissions"]
@@ -1702,6 +1706,12 @@ def make_handler(app: PondIQApp):
                 ):
                     actor_name = user["display_name"]
                     actor_role = user["role"]
+                    # Telemetry ingestion must not imply control authority.
+                    if "command_aerator" not in user["permissions"]:
+                        payload.pop("mode", None)
+                        payload.pop("manual_aerator_on", None)
+                    if "manage_faults" not in user["permissions"]:
+                        payload.pop("fault_injected", None)
                 else:
                     self._send_json(401, {"error": "Valid user token with telemetry permission or X-Device-Key required"})
                     return
