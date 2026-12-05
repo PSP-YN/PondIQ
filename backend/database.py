@@ -397,9 +397,22 @@ def append_audit(
     created_at: Optional[str] = None,
     farm_id: Optional[str] = None,
 ) -> None:
-    if farm_id is None and pond_id is not None:
+    if pond_id is None and farm_id is None:
+        raise ValueError("Audit events must be associated with a farm or a farm-owned pond")
+
+    if pond_id is not None:
         pond = conn.execute("SELECT farm_id FROM ponds WHERE id = ?", (pond_id,)).fetchone()
-        farm_id = pond["farm_id"] if pond else None
+        if pond is None:
+            raise ValueError(f"Cannot audit event for unknown pond: {pond_id}")
+        pond_farm_id = pond["farm_id"]
+        if farm_id is not None and farm_id != pond_farm_id:
+            raise ValueError("Audit event farm_id does not match the pond's farm")
+        farm_id = pond_farm_id
+
+    farm = conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone()
+    if farm is None:
+        raise ValueError(f"Cannot audit event for unknown farm: {farm_id}")
+
     conn.execute(
         """
         INSERT INTO audit_logs (farm_id, event_type, pond_id, actor_name, actor_role, summary, details_json, created_at)
