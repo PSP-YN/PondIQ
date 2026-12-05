@@ -407,6 +407,10 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             """,
             (uid, uname, dname, role, hash_password(pwd), utc_now_iso(-1440)),
         )
+        conn.execute(
+            "INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, created_at) VALUES (?, 'farm-mysuru-01', ?)",
+            (uid, utc_now_iso()),
+        )
 
     # 5 representative ponds showing Normal, Warning, Critical, Sensor Fault, and Normal states
     ponds_seed = [
