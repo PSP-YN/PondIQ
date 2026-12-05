@@ -123,4 +123,4 @@ The Python backend is not hosted by GitHub Pages. A public static site cannot pr
 
 ## 10. Before any production deployment
 
-Complete the blockers in [production readiness](../production-readiness.md) and the [technology roadmap](../engineering/technology-roadmap.md), including distributed throttling, verified account recovery/MFA, full tenant-isolation tests, production database migrations, backup/restore, monitoring, real probe validation, and safety review.
+Use the [self-hosted single-node deployment runbook](../deployment/self-hosted-single-node.md) only as a controlled evaluation scaffold. Complete the blockers in [production readiness](../production-readiness.md) and the [technology roadmap](../engineering/technology-roadmap.md), including a supported production application server, distributed throttling, verified account recovery/MFA, full tenant-isolation tests, schema-versioned migrations, off-host encrypted backup/restore drills, monitoring, real probe validation, and safety review.
