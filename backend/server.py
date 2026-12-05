@@ -271,9 +271,12 @@ class PondIQApp:
                 (user_id, farm_id, role, now),
             )
             append_audit(
-                self.conn, "MEMBERSHIP_CREATED", None, actor["display_name"], actor["role"],
-                f"Created {role} account {username} for farm {farm_id}",
-                {"user_id": user_id, "farm_id": farm_id, "role": role},
+                self.conn,
+                "MEMBERSHIP_CREATED",
+                actor_name=actor["display_name"],
+                actor_role=actor["role"],
+                summary=f"Created {role} account {username} for farm {farm_id}",
+                details={"user_id": user_id, "farm_id": farm_id, "role": role},
                 farm_id=farm_id,
             )
             self.conn.commit()
@@ -303,9 +306,12 @@ class PondIQApp:
                 (role, farm_id, user_id),
             )
             append_audit(
-                self.conn, "MEMBERSHIP_ROLE_CHANGED", None, actor["display_name"], actor["role"],
-                f"Changed farm membership role to {role}",
-                {"user_id": user_id, "farm_id": farm_id, "role": role},
+                self.conn,
+                "MEMBERSHIP_ROLE_CHANGED",
+                actor_name=actor["display_name"],
+                actor_role=actor["role"],
+                summary=f"Changed farm membership role to {role}",
+                details={"user_id": user_id, "farm_id": farm_id, "role": role},
                 farm_id=farm_id,
             )
             self.conn.commit()
@@ -333,9 +339,12 @@ class PondIQApp:
                 (farm_id, user_id),
             )
             append_audit(
-                self.conn, "MEMBERSHIP_REMOVED", None, actor["display_name"], actor["role"],
-                f"Removed user {user_id} from farm {farm_id}",
-                {"user_id": user_id, "farm_id": farm_id},
+                self.conn,
+                "MEMBERSHIP_REMOVED",
+                actor_name=actor["display_name"],
+                actor_role=actor["role"],
+                summary=f"Removed user {user_id} from farm {farm_id}",
+                details={"user_id": user_id, "farm_id": farm_id},
                 farm_id=farm_id,
             )
             self.conn.commit()
