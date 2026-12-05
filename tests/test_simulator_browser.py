@@ -151,7 +151,20 @@ class TestSimulatorBrowser(unittest.TestCase):
         )
         self.assertEqual(len(columns.split()), 1, f"Expected one mobile column, got {columns}")
         dimensions = self.page.evaluate(
-            "() => ({viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth})"
+            """() => ({
+              viewport: document.documentElement.clientWidth,
+              content: document.documentElement.scrollWidth,
+              overflowing: [...document.querySelectorAll("body *")]
+                .map((element) => ({
+                  tag: element.tagName,
+                  id: element.id,
+                  className: typeof element.className === "string" ? element.className : "",
+                  right: Math.round(element.getBoundingClientRect().right),
+                  width: Math.round(element.getBoundingClientRect().width),
+                }))
+                .filter((item) => item.right > window.innerWidth + 2)
+                .slice(0, 12),
+            })"""
         )
         self.assertLessEqual(
             dimensions["content"],
