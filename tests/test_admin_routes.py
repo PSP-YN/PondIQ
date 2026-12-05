@@ -273,12 +273,13 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertNotIn("pond-isolated", [pond["id"] for pond in csv_data["ponds"]])
-        status, csv_response = self.request_json(
-            "/api/reports/export",
-            token=admin["token"],
+        csv_request = Request(
+            self.base_url + "/api/reports/export",
+            headers={"Authorization": f"Bearer {admin['token']}"},
         )
-        self.assertEqual(status, 200)
-        self.assertNotIn("Isolated pond", str(csv_response))
+        with urlopen(csv_request, timeout=3) as csv_response:
+            self.assertEqual(csv_response.status, 200)
+            self.assertNotIn("Isolated pond", csv_response.read().decode("utf-8"))
 
         # A handover is always persisted against the caller's selected farm.
         status, handover = self.request_json(
