@@ -407,7 +407,7 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
         ):
             conn.execute(
                 f"UPDATE {table} SET {column} = 'UNVERIFIED' "
-                "WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')".replace("{column}", column)
+                "WHERE " + column + " IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
             )
         conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
 
