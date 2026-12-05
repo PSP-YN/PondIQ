@@ -587,7 +587,7 @@ class PondIQApp:
             now = utc_now_iso()
             prev_cmd = bool(pond["aerator_commanded"])
             new_cmd = decision.aerator_command
-            feedback = "CONFIRMED_ON" if new_cmd else "CONFIRMED_OFF"
+            feedback = "UNVERIFIED"  # Software command only; no independent actuator feedback is connected.
             ec_us_cm = round(float(tds_ppm) * 1.54, 1) if tds_ppm is not None else None
 
             # Accumulate small runtime increment when aerator is running
@@ -684,7 +684,7 @@ class PondIQApp:
                         feedback,
                         decision.decision_reason,
                         now,
-                        now,
+                        None,
                     ),
                 )
                 append_audit(
@@ -793,10 +793,8 @@ class PondIQApp:
             )
 
             now = utc_now_iso()
-            feedback = str(
-                payload.get("simulate_feedback")
-                or ("CONFIRMED_ON" if decision.aerator_command else "CONFIRMED_OFF")
-            )
+            # Never infer physical state from a software command.
+            feedback = "UNVERIFIED"
             self.conn.execute(
                 """
                 UPDATE ponds
@@ -818,7 +816,7 @@ class PondIQApp:
                     feedback,
                     decision.decision_reason,
                     now,
-                    now,
+                    None,
                 ),
             )
             append_audit(
