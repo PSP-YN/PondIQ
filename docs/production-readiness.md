@@ -1,0 +1,84 @@
+# PondIQ — Production Readiness and Delivery Plan
+
+**Status:** engineering prototype / hackathon demonstration. This document distinguishes implemented software from simulated hardware and work that still requires field validation.
+
+## Verified implementation boundaries
+
+| Area | Current state | What this does not prove |
+|---|---|---|
+| Landing page | Static HTML/CSS on GitHub Pages | No live farm integration |
+| Operations application | Browser client using the Python HTTP API | Not a hardened multi-tenant commercial service |
+| Backend | Python HTTP server and SQLite persistence | Not a horizontally scalable deployment |
+| Seed data | Five illustrative ponds, devices, readings, users and alerts | Not measurements from a real hatchery |
+| Simulator | Synthetic pond dynamics, injected faults and simulated commands | No physical DO probe, relay, aerator, or cloud telemetry |
+| ESP32 firmware | Bench proof-of-concept using a potentiometer as a simulated DO input and LED as a relay indicator | No calibrated DO sensor or electrically isolated motor control |
+| Control logic | Deterministic hysteresis, validation and fault-hold behavior | Thresholds are not universal aquaculture recommendations |
+| Reports | Export of stored demonstration records | No independently verified energy savings or fish-health outcomes |
+
+## Safety constraints
+
+1. Treat all current thresholds as demonstration defaults. A qualified aquaculture and electrical-controls review must establish site-specific limits, response delays, equipment interlocks, and emergency procedures.
+2. Do not connect the current LED output directly to a motor, mains circuit, contactor, or aerator. A real installation needs appropriately rated isolation, protection, enclosure, wiring, feedback sensing, and an independent emergency stop designed by qualified personnel.
+3. A sensor fault currently holds the previous command. This is deterministic demo behavior, not a universally safe physical fallback. A real site must decide the safe state based on pond conditions, redundancy, equipment, and operator procedures.
+4. Manual control must be authenticated, permission-checked, confirmed, time-stamped, and auditable. Physical equipment feedback must be measured independently of a software command.
+5. The browser simulator and seeded readings are synthetic. Never present them as real telemetry or pilot evidence.
+
+## Security blockers before any internet-facing deployment
+
+- Seed accounts share a published demonstration password. Disable demo accounts or force unique credentials before external use.
+- The current password hashing helper uses a fixed demonstration salt and SHA-256. Replace it with a password-hashing scheme designed for passwords (Argon2id, scrypt, or PBKDF2 with per-user random salts and appropriate work factors), including a safe migration path.
+- Session records currently have no expiry field. Add bounded session lifetime, revocation, rotation, and secure cookie/token handling.
+- Device API keys are stored in readable form. Store a one-way verifier, support rotation/revocation, and never return full keys in normal device listings.
+- Add login throttling, security headers, strict input validation, CSRF protections where cookie authentication is used, and structured security logging.
+- Add farm-level tenant isolation to every query and mutation; role checks alone are not tenant isolation.
+- Do not expose the development HTTP server directly to the public internet. Put a production deployment behind a hardened application server and TLS-terminating reverse proxy.
+
+## Delivery phases
+
+### Phase 1 — Prototype correctness
+- Validate controller configuration before applying automatic control.
+- Test threshold boundaries, invalid sensor values, stale readings, and fault behavior.
+- Run backend tests, browser JavaScript syntax checks, and an ESP32 firmware build in CI.
+- Label synthetic values and simulated commands consistently in the interface.
+- Remove claims that a command is physically confirmed unless independent feedback exists.
+
+### Phase 2 — Operational workflow
+- Complete alert acknowledgement, assignment, escalation, recovery verification, and closure.
+- Add pond priority sorting, sensor freshness indicators, device health, and calibration history.
+- Add mobile-first operator workflows and Kannada/English localisation.
+- Add audit-safe exports and shift handover review.
+
+### Phase 3 — Security and deployment
+- Replace demo authentication and credentials.
+- Add tenant-scoped authorization, secret management, session lifecycle, rate limiting, TLS, backups, migrations, and restore tests.
+- Add API contract tests, browser end-to-end tests, dependency scanning, and firmware build artefact retention.
+- Deploy the backend separately from the static GitHub Pages demo.
+
+### Phase 4 — Hardware validation
+- Select a supported DO probe and interface based on the actual water conditions and maintenance capability.
+- Implement calibration records, temperature compensation where required by the instrument, freshness checks, plausibility checks, and sensor diagnostics.
+- Validate the sensor against a suitable reference instrument across the intended operating range.
+- Add isolated relay/contactor hardware, independent state feedback, electrical protection, watchdog behavior, and manual emergency control.
+- Start in read-only observation mode. Do not automate live aeration until a site-specific hazard review and supervised commissioning are complete.
+
+### Phase 5 — Field pilot and evidence
+- Run a supervised pilot across representative ponds and operating conditions.
+- Measure data completeness, sensor agreement, alert precision, acknowledgement time, recovery time, device uptime, aerator runtime, energy use, and operator workload.
+- Compare against the farm's existing operating process.
+- Publish only measured results, with sample size, dates, instruments, and limitations.
+
+## Exit criteria for a real-world pilot
+
+- [ ] Sensor model, calibration method, and reference comparison documented.
+- [ ] Device identity and credential rotation tested.
+- [ ] Network-loss behavior and local buffering tested.
+- [ ] Independent aerator feedback verified.
+- [ ] Electrical and operational safety review signed off.
+- [ ] Alert acknowledgement and escalation tested with operators.
+- [ ] Backup and restore drill completed.
+- [ ] Observation-only pilot completed and results reviewed.
+- [ ] Thresholds approved by qualified site personnel.
+
+## Current engineering change in this branch
+
+The control engine now rejects non-finite, reversed, overlapping, or out-of-range hysteresis thresholds in AUTO mode and enters its existing fault-hold path. New unit tests cover invalid and valid custom threshold configurations. CI is extended to run on pull requests and to check Python tests, browser JavaScript syntax, and the PlatformIO ESP32 build before a main-branch deployment.
