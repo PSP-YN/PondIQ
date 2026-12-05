@@ -1,0 +1,63 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.database import SCHEMA_VERSION, init_db
+
+
+class TestDatabaseSchemaVersioning(unittest.TestCase):
+    def test_fresh_database_records_schema_version_and_migration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pondiq.db"
+            conn = init_db(path, seed=False)
+            try:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+                migration = conn.execute(
+                    "SELECT version, description FROM schema_migrations"
+                ).fetchone()
+                self.assertEqual(migration["version"], SCHEMA_VERSION)
+                self.assertIn("Baseline schema", migration["description"])
+            finally:
+                conn.close()
+
+    def test_reopening_database_does_not_duplicate_migration_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pondiq.db"
+            first = init_db(path, seed=False)
+            first.close()
+            second = init_db(path, seed=False)
+            try:
+                self.assertEqual(
+                    second.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0],
+                    1,
+                )
+                self.assertEqual(second.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+            finally:
+                second.close()
+
+    def test_newer_schema_version_is_rejected_before_schema_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "future.db"
+            raw = sqlite3.connect(path)
+            raw.execute("PRAGMA user_version = 999")
+            raw.commit()
+            raw.close()
+
+            with self.assertRaisesRegex(RuntimeError, "newer than this application supports"):
+                init_db(path, seed=False)
+
+            check = sqlite3.connect(path)
+            try:
+                self.assertEqual(check.execute("PRAGMA user_version").fetchone()[0], 999)
+                self.assertIsNone(
+                    check.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'farms'"
+                    ).fetchone()
+                )
+            finally:
+                check.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
