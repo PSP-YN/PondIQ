@@ -882,6 +882,11 @@
               </div>
               <button class="btn btn-primary btn-sm" type="submit" ${canReg ? "" : "disabled"}>Register Device &amp; Issue API Key</button>
             </form>
+            <div id="device-key-result" class="card mt-2" style="display:none;border-color:var(--warning);background:var(--warning-soft);" role="status" aria-live="polite">
+              <strong class="small">New device credential — copy it now</strong>
+              <p class="xs muted mb-1">This secret is shown once. Store it in the device's protected configuration; it cannot be retrieved from the database later.</p>
+              <code id="device-key-value" class="mono"></code>
+            </div>
           </div>
         </div>
 
@@ -955,11 +960,14 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          await apiFetch("/api/devices", {
+          const result = await apiFetch("/api/devices", {
             method: "POST",
             body: JSON.stringify(Object.fromEntries(fd.entries())),
           });
-          showToast("Registered new edge device.");
+          const keyResult = document.getElementById("device-key-result");
+          document.getElementById("device-key-value").textContent = result.api_key_once || "Credential was not returned.";
+          keyResult.style.display = result.api_key_once ? "block" : "none";
+          showToast("Registered device. Copy its credential now; it will not be shown again.");
           await loadOverview();
         } catch (err) {
           showToast(err.message, "error");
