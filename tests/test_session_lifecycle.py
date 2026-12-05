@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.database import init_db
+from backend.database import init_db, utc_now_iso
 from backend.server import PondIQApp
 
 
@@ -65,7 +65,8 @@ class TestSessionLifecycle(unittest.TestCase):
             "SELECT expires_at FROM sessions WHERE token = ?", ("legacy-token",)
         ).fetchone()
         self.assertIsNotNone(migrated["expires_at"])
-        self.assertLess(migrated["expires_at"], "2020-01-01T00:00:00+00:00")
+        self.assertGreater(migrated["expires_at"], "2020-01-01T00:00:00+00:00")
+        self.assertLess(migrated["expires_at"], utc_now_iso())
         conn.close()
 
 
