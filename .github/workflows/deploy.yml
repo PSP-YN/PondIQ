@@ -4,8 +4,8 @@ on:
   pull_request:
     branches: [main]
   push:
-    # Engineering branches run checks only; deployment remains main-only below.
-    branches: [main, "improve/**"]
+    # Pull requests validate engineering branches; push-only runs are reserved for main.
+    branches: [main]
   workflow_dispatch:
 
 permissions:
