@@ -15,6 +15,10 @@
 | Control logic | Deterministic hysteresis, validation and fault-hold behavior | Thresholds are not universal aquaculture recommendations |
 | Reports | Export of stored demonstration records | No independently verified energy savings or fish-health outcomes |
 
+## MVP scope — simulation only
+
+The current MVP acceptance target is a software-only demonstration. Use the browser digital twin and optional Wokwi virtual circuit; no physical ESP32 board, dissolved-oxygen probe, relay, motor, or aerator is required or included. Demonstrate synthetic telemetry, threshold decisions, fault injection/recovery, simulated command state, alert workflow, operator acknowledgement, and audit history. The physical hardware validation phase below is explicitly outside this MVP and must not be represented as implemented.
+
 ## Safety constraints
 
 1. Treat all current thresholds as demonstration defaults. A qualified aquaculture and electrical-controls review must establish site-specific limits, response delays, equipment interlocks, and emergency procedures.
@@ -77,7 +81,7 @@ This is still an initial tenant-enforcement layer, **not a completed enterprise 
 - Add API contract tests, browser end-to-end tests, dependency scanning, and firmware build artefact retention.
 - Deploy the backend separately from the static GitHub Pages demo.
 
-### Phase 4 — Hardware validation
+### Phase 4 — Physical hardware (post-MVP, not required for this demo)
 - Select a supported DO probe and interface based on the actual water conditions and maintenance capability.
 - Implement calibration records, temperature compensation where required by the instrument, freshness checks, plausibility checks, and sensor diagnostics.
 - Validate the sensor against a suitable reference instrument across the intended operating range.
