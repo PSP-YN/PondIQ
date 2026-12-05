@@ -53,7 +53,7 @@ A device is currently assigned to one pond. A user can belong to multiple farms,
 | validation_reason | text | Machine-readable or human-readable validation flags |
 | source | text | Origin of observation; distinguish simulator, manual entry, and device |
 | aerator_commanded | boolean/integer | Software command state; not proof of motor operation |
-| aerator_feedback | enum/text | Current prototype field; must not be treated as independent feedback unless wired to a physical sensor |
+| aerator_feedback | enum/text | Current prototype always reports `UNVERIFIED`; command state is not physical feedback |
 
 ## 4. Recommended future observation envelope
 
@@ -89,7 +89,7 @@ Use separate event types for:
 - `CALIBRATION_RECORDED`, `DEVICE_OFFLINE`, `DEVICE_ONLINE`.
 - `HANDOVER_CREATED`, `MEMBERSHIP_CHANGED`.
 
-A requested command, accepted command, and verified physical state are different facts. Never collapse them into one boolean.
+A requested command, accepted command, and verified physical state are different facts. Never collapse them into one boolean. Legacy `CONFIRMED_ON/OFF` labels are migrated to `UNVERIFIED` because the prototype has no independent feedback channel.
 
 ## 6. Data integrity requirements
 
