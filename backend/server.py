@@ -22,6 +22,7 @@ from backend.database import (
     ROLE_PERMISSIONS,
     append_audit,
     hash_password,
+    verify_password,
     init_db,
     seed_demo_data,
     utc_now_iso,
@@ -81,8 +82,13 @@ class PondIQApp:
             ).fetchone()
             if not row:
                 return None
-            if row["password_hash"] != hash_password(password):
+            if not verify_password(password, row["password_hash"]):
                 return None
+            if not row["password_hash"].startswith("pbkdf2_sha256$"):
+                self.conn.execute(
+                    "UPDATE users SET password_hash = ? WHERE id = ?",
+                    (hash_password(password), row["id"]),
+                )
             token = secrets.token_urlsafe(24)
             self.conn.execute(
                 "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
