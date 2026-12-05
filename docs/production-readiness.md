@@ -44,7 +44,8 @@
 
 ### Phase 2 — Operational workflow
 - Complete alert acknowledgement, assignment, escalation, recovery verification, and closure.
-- Add pond priority sorting, sensor freshness indicators, device health, and calibration history.
+- [x] Add risk-prioritised pond sorting and reading-age/source indicators to the operations worklist.
+- [ ] Add device health diagnostics and calibration-due indicators.
 - Add mobile-first operator workflows and Kannada/English localisation.
 - Add audit-safe exports and shift handover review.
 
@@ -81,4 +82,4 @@
 
 ## Current engineering change in this branch
 
-The control engine now rejects non-finite, reversed, overlapping, or out-of-range hysteresis thresholds in AUTO mode and enters its existing fault-hold path. New unit tests cover invalid and valid custom threshold configurations. Password hashing now uses PBKDF2 with random salts for new hashes and upgrades legacy hashes after successful login. The UI no longer embeds the shared demo password and requires explicit sign-in; sessions expire after 12 hours and can be revoked. User-directory and demo-reset endpoints require administrator permission. Device API keys are stored as one-way hashes, and newly issued credentials are shown once at registration; rotation and revocation workflows remain to be implemented. CI is extended to run on pull requests and to check Python tests, browser JavaScript syntax, and the PlatformIO ESP32 build before a main-branch deployment.
+The operations worklist now sorts ponds by fault/critical/warning/normal risk, then oldest observation, and displays reading age and reported source. The UI explicitly labels the prototype data boundary and avoids describing software aerator commands as verified physical relay states. The control engine now rejects non-finite, reversed, overlapping, or out-of-range hysteresis thresholds in AUTO mode and enters its existing fault-hold path. New unit tests cover invalid and valid custom threshold configurations. Password hashing now uses PBKDF2 with random salts for new hashes and upgrades legacy hashes after successful login. The UI no longer embeds the shared demo password and requires explicit sign-in; sessions expire after 12 hours and can be revoked. User-directory and demo-reset endpoints require administrator permission. Device API keys are stored as one-way hashes, and newly issued credentials are shown once at registration; rotation and revocation workflows remain to be implemented. CI is extended to run on pull requests and to check Python tests, browser JavaScript syntax, and the PlatformIO ESP32 build before a main-branch deployment.
