@@ -15,6 +15,17 @@ The SQLite database records its schema level in `PRAGMA user_version` and each a
 
 The registry now contains v1 and v2. Version 1 is the baseline for pre-versioned databases; version 2 is the corrective upgrade for databases that had already recorded v1 before the feedback-safety correction. This is not a downgrade engine or a substitute for testing upgrades from each supported historical release.
 
+## Read-only status and dry-run inspection
+
+Inspect a database without initializing it or applying changes:
+
+```bash
+python -m backend.migrations status --database /data/pondiq.db
+python -m backend.migrations dry-run --database /data/pondiq.db
+```
+
+Both commands open existing files in SQLite read-only mode. `status` reports the applied history and consistency; `dry-run` reports the same state plus pending migration versions and descriptions. For a missing database, the dry-run lists the full baseline plan without creating a file. Exit code `2` indicates unsupported schema or inconsistent migration history. These commands do not apply migrations; normal application startup remains the migration runner for the current single-worker deployment.
+
 ## Rules for the next schema change
 
 1. Back up the production database with `python -m backend.backup create --source /data/pondiq.db --destination-dir /secure/backup/path` and verify the resulting file.
@@ -45,7 +56,7 @@ Schema changes must be forward-compatible with the deployed application during a
 
 ## Still required before production
 
-- A migration status/dry-run CLI and a separately coordinated migration command for multi-process deployments.
+- A separately coordinated migration command and deployment lock for multi-process deployments.
 - Tested migrations from every supported historical database release; v1 and v2 currently have focused fresh-start, idempotency, consistency, and feedback-correction coverage.
 - A migration lock and coordinated deployment behavior if multiple app processes are introduced.
 - Backup encryption, off-host transfer, retention policy, scheduled backup automation, and recurring documented recovery drills.
