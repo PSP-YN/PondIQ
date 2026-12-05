@@ -427,16 +427,17 @@ SCHEMA_VERSION = MIGRATIONS[-1][0]
 def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3.Connection:
     """Apply every pending ordered migration atomically, then optionally seed an empty DB."""
     conn = get_connection(db_path)
-    current_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-    if current_version > SCHEMA_VERSION:
-        conn.close()
-        raise RuntimeError(
-            f"Database schema version {current_version} is newer than this application "
-            f"supports (maximum {SCHEMA_VERSION}); refusing to start"
-        )
-
     try:
+        # Acquire the SQLite write reservation before reading user_version.
+        # Otherwise concurrent processes can both observe the old version
+        # before one migrates, causing the second to replay completed DDL.
         conn.execute("BEGIN IMMEDIATE")
+        current_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if current_version > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"Database schema version {current_version} is newer than this application "
+                f"supports (maximum {SCHEMA_VERSION}); refusing to start"
+            )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
