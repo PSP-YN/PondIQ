@@ -92,6 +92,26 @@ def hash_password(password: str) -> str:
     return "pbkdf2_sha256$" + str(iterations) + "$" + salt.hex() + "$" + digest.hex()
 
 
+def hash_device_api_key(api_key: str) -> str:
+    """Hash high-entropy device credentials before storing them."""
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def migrate_device_api_keys(conn: sqlite3.Connection) -> None:
+    """Move legacy plaintext device keys into one-way hash storage."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(devices)").fetchall()}
+    if "api_key_hash" not in columns:
+        conn.execute("ALTER TABLE devices ADD COLUMN api_key_hash TEXT")
+    legacy_rows = conn.execute(
+        "SELECT id, api_key FROM devices WHERE api_key IS NOT NULL AND api_key != ''"
+    ).fetchall()
+    for row in legacy_rows:
+        conn.execute(
+            "UPDATE devices SET api_key_hash = ?, api_key = '' WHERE id = ?",
+            (hash_device_api_key(row["api_key"]), row["id"]),
+        )
+
+
 def verify_password(password: str, encoded_hash: str) -> bool:
     """Verify current PBKDF2 hashes and legacy demo hashes during migration."""
     if encoded_hash.startswith("pbkdf2_sha256$"):
@@ -184,7 +204,8 @@ CREATE TABLE IF NOT EXISTS devices (
     firmware_version TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ONLINE',
     last_heartbeat TEXT,
-    api_key TEXT NOT NULL,
+    api_key TEXT NOT NULL DEFAULT '',
+    api_key_hash TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -300,6 +321,8 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
         existing_farm = conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
         if existing_farm == 0:
             seed_demo_data(conn)
+    migrate_device_api_keys(conn)
+    conn.commit()
     return conn
 
 
