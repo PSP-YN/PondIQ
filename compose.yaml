@@ -14,7 +14,7 @@ services:
       - --maxmemory
       - 64mb
       - --maxmemory-policy
-      - allkeys-lru
+      - noeviction
     expose:
       - "6379"
     read_only: true
