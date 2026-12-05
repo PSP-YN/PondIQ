@@ -49,3 +49,10 @@ The operations app and simulator backend streaming require explicit username/pas
 ## Engineering readiness
 
 See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria.
+
+
+## Documentation and startup plan
+
+The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md). It includes the [startup and commercialisation plan](docs/business/startup-and-commercialisation-plan.md), [judge and investor evidence brief](docs/investors/product-and-evidence-brief.md), [technology roadmap](docs/engineering/technology-roadmap.md), [product requirements](docs/product/product-requirements.md), and [developer/deployment guide](docs/guides/developer-and-deployment.md).
+
+**Current stage:** engineering prototype / hackathon demonstration. The simulator uses synthetic readings and the ESP32 proof-of-concept uses a potentiometer and LED. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the production-readiness document before presenting or deploying the project.
