@@ -13,6 +13,10 @@ PondIQ is an engineering prototype exploring a freshwater hatchery operations an
    - **Interactive Multi-Pond Simulator** (`docs/simulator/index.html` / `/simulator/`)
    - **Role-Based Operations App** (`docs/app/index.html` / `/app/`) supporting all 6 hatchery roles: Farm Owner, Hatchery Manager, Pond Operator, Technician, System Administrator, and Equipment Integrator.
 
+## MVP scope — software simulation only
+
+The MVP and hackathon demo require **no physical hardware**. The browser simulator uses synthetic pond readings and simulated controller outputs. The optional Wokwi circuit is a virtual circuit only; it does not connect to a real sensor, relay, motor, or aerator. Do not purchase, wire, or connect physical hardware for this MVP. Any future hardware work is a separate post-MVP project and is not required to demonstrate PondIQ.
+
 ## Quick Start
 
 ### 1. Run the local development demo
