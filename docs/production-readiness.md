@@ -77,11 +77,14 @@ This is still an initial tenant-enforcement layer, **not a completed enterprise 
 - Add audit-safe exports and shift handover review.
 
 ### Phase 3 — Security and deployment
-- Replace demo authentication and credentials.
-- Add tenant-scoped authorization, secret management, session lifecycle, shared distributed rate limiting, TLS, backups, migrations, and restore tests.
+- [x] Add farm-membership tenant selection and tenant-scoped authorization for the current API resources and operations; commercial multi-tenant readiness remains incomplete.
+- [x] Add session expiry/revocation, PBKDF2 password hashing, hashed device credentials, permission-checked membership administration, and Redis-backed shared login throttling.
+- [x] Add the single-node TLS reverse-proxy deployment scaffold, ordered SQLite migrations, integrity-checked local backup/restore commands, and migration CLI.
+- [ ] Add verified invitation/account recovery, MFA, managed secret rotation, encrypted off-host scheduled backups, recurring restore drills, and operational monitoring/alerting.
 - [x] Add Playwright Chromium end-to-end coverage for the five guided simulator presets, hysteresis boundary, fault/recovery, simulated command controls, unauthenticated operations sign-in UI, and mobile simulator layout.
-- Add broader API contract coverage, dependency scanning, and firmware build artefact retention.
-- Deploy the backend separately from the static GitHub Pages demo.
+- [x] Add Python/ASGI API integration coverage, Docker/Caddy smoke tests, and ESP32 firmware compilation to CI.
+- [ ] Add dependency/security scanning, firmware build artefact retention, broader historical-migration fixtures, and an independent security assessment.
+- [x] Keep the backend deployment profile separate from the static GitHub Pages demo; no deployment is performed by the current PR workflow.
 
 ### Phase 4 — Physical hardware (post-MVP, not required for this demo)
 - Select a supported DO probe and interface based on the actual water conditions and maintenance capability.
@@ -107,6 +110,12 @@ This is still an initial tenant-enforcement layer, **not a completed enterprise 
 - [ ] Backup and restore drill completed.
 - [ ] Observation-only pilot completed and results reviewed.
 - [ ] Thresholds approved by qualified site personnel.
+
+## Latest verified engineering status — 6 December 2026
+
+GitHub Actions run #498 for commit `d37d6feb96f062871a20fd932a4764ccd681863e` completed successfully: Python unit/integration and Chromium tests, JavaScript syntax checks, Compose validation, production image build, Caddy validation, Compose/Redis and production-container smoke tests, and ESP32 firmware compilation all passed. The deployment job was skipped by design. This result applies to that exact commit; later commits require their own CI run.
+
+The latest continuation also serializes the schema-version read under SQLite's `BEGIN IMMEDIATE` reservation, serializes empty-database demo seeding, makes the migration CLI follow `PONDIQ_DB_PATH` by default, and restricts the Compose app's trusted proxy to the configured Caddy address as a single `/32`. Regression tests cover concurrent startup/seeding, migration CLI path selection, and the multi-farm reset guard. New ASGI regression coverage is being added for cross-farm alert, calibration, device administration, and report access; it is not yet CI-validated.
 
 ## Current engineering change in this branch
 
