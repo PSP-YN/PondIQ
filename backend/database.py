@@ -472,10 +472,18 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
         raise
 
     if seed:
-        with conn:
+        try:
+            # Serialize the empty-database check and seed insert as one unit so
+            # concurrent development workers cannot both seed the demo records.
+            conn.execute("BEGIN IMMEDIATE")
             existing_farm = conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
             if existing_farm == 0:
                 seed_demo_data(conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            conn.close()
+            raise
 
     return conn
 
