@@ -175,21 +175,33 @@ class PondIQApp:
             self.conn.commit()
             return cursor.rowcount > 0
 
-    def list_users(self) -> list[dict[str, Any]]:
+    def list_users(self, farm_id: str) -> list[dict[str, Any]]:
         with self.lock:
             rows = self.conn.execute(
-                "SELECT id, username, display_name, role, active, created_at FROM users ORDER BY created_at ASC"
+                """
+                SELECT u.id, u.username, u.display_name, u.role, u.active, u.created_at
+                FROM users u
+                JOIN farm_memberships fm ON fm.user_id = u.id
+                WHERE fm.farm_id = ?
+                ORDER BY u.created_at ASC
+                """,
+                (farm_id,),
             ).fetchall()
             users = self._rows_to_dicts(rows)
             for u in users:
                 u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
             return users
 
-    def get_overview(self) -> dict[str, Any]:
+    def get_overview(self, farm_id: str) -> dict[str, Any]:
         with self.lock:
-            farm = dict(self.conn.execute("SELECT * FROM farms LIMIT 1").fetchone())
+            farm_row = self.conn.execute("SELECT * FROM farms WHERE id = ?", (farm_id,)).fetchone()
+            if not farm_row:
+                raise ValueError("Farm not found")
+            farm = dict(farm_row)
             ponds = self._rows_to_dicts(
-                self.conn.execute("SELECT * FROM ponds ORDER BY code ASC").fetchall()
+                self.conn.execute(
+                    "SELECT * FROM ponds WHERE farm_id = ? ORDER BY code ASC", (farm_id,)
+                ).fetchall()
             )
             for p in ponds:
                 recent = self._rows_to_dicts(
@@ -217,8 +229,10 @@ class PondIQApp:
                     ORDER BY
                         CASE a.status WHEN 'OPEN' THEN 0 WHEN 'ACKNOWLEDGED' THEN 1 ELSE 2 END,
                         a.id DESC
+                    AND p.farm_id = ?
                     LIMIT 40
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             devices = self._rows_to_dicts(
@@ -230,8 +244,10 @@ class PondIQApp:
                            p.code AS pond_code, p.name AS pond_name
                     FROM devices d
                     JOIN ponds p ON p.id = d.pond_id
+                    WHERE p.farm_id = ?
                     ORDER BY d.hardware_id ASC
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             calibrations = self._rows_to_dicts(
@@ -242,13 +258,16 @@ class PondIQApp:
                     JOIN ponds p ON p.id = c.pond_id
                     JOIN devices d ON d.id = c.device_id
                     ORDER BY c.id DESC
+                    WHERE p.farm_id = ?
                     LIMIT 25
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             handovers = self._rows_to_dicts(
                 self.conn.execute(
-                    "SELECT * FROM shift_handovers ORDER BY id DESC LIMIT 15"
+                    "SELECT * FROM shift_handovers WHERE farm_id = ? ORDER BY id DESC LIMIT 15",
+                    (farm_id,),
                 ).fetchall()
             )
             commands = self._rows_to_dicts(
@@ -258,13 +277,20 @@ class PondIQApp:
                     FROM commands c
                     JOIN ponds p ON p.id = c.pond_id
                     ORDER BY c.id DESC
+                    WHERE p.farm_id = ?
                     LIMIT 25
-                    """
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
             audit_logs = self._rows_to_dicts(
                 self.conn.execute(
-                    "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 60"
+                    """
+                    SELECT * FROM audit_logs
+                    WHERE pond_id IN (SELECT id FROM ponds WHERE farm_id = ?)
+                    ORDER BY id DESC LIMIT 60
+                    """,
+                    (farm_id,),
                 ).fetchall()
             )
 
@@ -917,9 +943,9 @@ class PondIQApp:
             cur = self.conn.execute(
                 """
                 INSERT INTO shift_handovers (farm_id, shift_name, outgoing_user, incoming_user, priority_ponds, summary, created_at)
-                VALUES ('farm-mysuru-01', ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (shift_name, user["display_name"], incoming_user, priority_ponds, summary, now),
+                (user["farm_id"], shift_name, user["display_name"], incoming_user, priority_ponds, summary, now),
             )
             append_audit(
                 self.conn,
@@ -936,8 +962,8 @@ class PondIQApp:
             )
             return 201, {"handover": row}
 
-    def export_report_csv(self) -> str:
-        overview = self.get_overview()
+    def export_report_csv(self, farm_id: str) -> str:
+        overview = self.get_overview(farm_id)
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow([
@@ -1083,13 +1109,13 @@ def make_handler(app: PondIQApp):
                 user = self._require_permission("view_ponds")
                 if not user:
                     return
-                self._send_json(200, app.get_overview())
+                self._send_json(200, app.get_overview(user["farm_id"]))
                 return
             if path == "/api/users":
                 user = self._require_permission("manage_users")
                 if not user:
                     return
-                self._send_json(200, {"users": app.list_users()})
+                self._send_json(200, {"users": app.list_users(user["farm_id"])})
                 return
             if path == "/api/auth/me":
                 user = self._current_user()
@@ -1105,9 +1131,9 @@ def make_handler(app: PondIQApp):
                 qs = parse_qs(parsed.query)
                 fmt = qs.get("format", ["csv"])[0]
                 if fmt == "json":
-                    self._send_json(200, app.get_overview())
+                    self._send_json(200, app.get_overview(user["farm_id"]))
                 else:
-                    csv_data = app.export_report_csv()
+                    csv_data = app.export_report_csv(user["farm_id"])
                     body = csv_data.encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/csv; charset=utf-8")
