@@ -199,8 +199,15 @@ class PondIQApp:
                 u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
             return users
 
-    def get_overview(self, farm_id: str) -> dict[str, Any]:
+    def get_overview(self, farm_id: Optional[str] = None) -> dict[str, Any]:
         with self.lock:
+            if farm_id is None:
+                default_farm = self.conn.execute(
+                    "SELECT id FROM farms ORDER BY created_at ASC LIMIT 1"
+                ).fetchone()
+                if not default_farm:
+                    raise ValueError("No farm is available")
+                farm_id = default_farm["id"]
             farm_row = self.conn.execute("SELECT * FROM farms WHERE id = ?", (farm_id,)).fetchone()
             if not farm_row:
                 raise ValueError("Farm not found")
@@ -969,7 +976,7 @@ class PondIQApp:
             )
             return 201, {"handover": row}
 
-    def export_report_csv(self, farm_id: str) -> str:
+    def export_report_csv(self, farm_id: Optional[str] = None) -> str:
         overview = self.get_overview(farm_id)
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -1328,12 +1335,12 @@ def make_handler(app: PondIQApp):
                     self._send_json(400, {"error": "Invalid alert ID"})
                     return
                 action = parts[3]
-                if not app.user_can_access_alert(user, alert_id):
-                    self._send_json(404, {"error": "Alert not found"})
-                    return
                 if action == "acknowledge":
                     user = self._require_permission("ack_alert")
                     if not user:
+                        return
+                    if not app.user_can_access_alert(user, alert_id):
+                        self._send_json(404, {"error": "Alert not found"})
                         return
                     status, data = app.acknowledge_alert(alert_id, payload, user)
                     self._send_json(status, data)
@@ -1341,6 +1348,9 @@ def make_handler(app: PondIQApp):
                 if action == "verify":
                     user = self._require_permission("verify_recovery")
                     if not user:
+                        return
+                    if not app.user_can_access_alert(user, alert_id):
+                        self._send_json(404, {"error": "Alert not found"})
                         return
                     status, data = app.verify_recovery(alert_id, payload, user)
                     self._send_json(status, data)
