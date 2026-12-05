@@ -51,6 +51,14 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(status, 200)
         return res["token"]
 
+    def test_health_readiness_and_request_id_headers(self):
+        req = urllib.request.Request(f"{self.base_url}/api/health/ready")
+        with urllib.request.urlopen(req) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+            request_id = response.headers.get("X-Request-ID", "")
+        self.assertEqual(payload["status"], "ready")
+        self.assertRegex(request_id, r"^[0-9a-f]{32}$")
+
     def test_static_pages_served(self):
         for route in ["/", "/simulator/", "/app/", "/assets/styles.css", "/assets/shared.js"]:
             status, body = self._request("GET", route)
