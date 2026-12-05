@@ -1,0 +1,237 @@
+# PondIQ HTTP API reference
+
+**Status:** documentation of the current prototype implementation, not a production API stability guarantee.  
+**Base URL (local):** `http://127.0.0.1:8080`  
+**Transport:** HTTP JSON in the local demo. Production use requires TLS and a production server.
+
+## 1. Conventions
+
+- JSON request bodies use `Content-Type: application/json`.
+- User endpoints authenticate with `Authorization: Bearer <session-token>`.
+- Farm-scoped user requests must send `X-Farm-ID: <farm-id>` when a user belongs to more than one farm. Single-farm users may omit it.
+- Device ingestion authenticates with `X-Device-Key: <device-key>`.
+- Do not put credentials in query strings or logs.
+- API errors generally return `{"error":"..."}`; some responses include additional machine-readable fields.
+- The API currently uses HTTP 200/201/400/401/403/404/409/429 depending on route and condition.
+- The local demo server currently emits permissive CORS headers. This is not a production CORS policy; production origins must be explicitly allow-listed.
+
+## 2. Authentication and identity
+
+### POST `/api/auth/login`
+
+Public login endpoint.
+
+Request:
+```json
+{"username":"operator","password":"<local-demo-password>"}
+```
+
+Success (200): `{"token":"...","user":{...}}`
+
+Failure:
+- 401: invalid username/password.
+- 429: login throttled; includes `retry_after_seconds` and `Retry-After`.
+
+Current prototype limit: 8 failures per IP/normalized username and 30 failures per IP within 15 minutes, stored in process memory. This resets on restart and is not shared across instances.
+
+### GET `/api/auth/me`
+
+Requires bearer token and an active farm context. Returns the current user, active membership role, permissions, and farm memberships.
+
+### POST `/api/auth/logout`
+
+Requires the current bearer token. Revokes the session. Returns `{"ok":true}`; returns 401 if already invalid/expired.
+
+## 3. Health and farm overview
+
+### GET `/api/health`
+
+Public liveness-style response:
+```json
+{"status":"ok","service":"PondIQ","time":"<UTC timestamp>"}
+```
+
+This is not a readiness check for the database, device ingestion, or notification dependencies.
+
+### GET `/api/overview`
+
+Permission: `view_ponds`. Requires active farm context. Returns the farm overview, pond summaries, recent readings, alerts, devices, handovers, and audit records as currently assembled by the backend.
+
+## 4. Farm membership administration
+
+### GET `/api/users`
+
+Permission: `manage_users`. Returns users belonging to the active farm and available role names.
+
+### POST `/api/users`
+
+Permission: `manage_users`. Creates a user and membership in the active farm.
+
+Request:
+```json
+{
+  "username":"new-operator",
+  "display_name":"New Operator",
+  "password":"<at-least-12-characters>",
+  "role":"operator"
+}
+```
+
+Supported roles: `owner`, `manager`, `operator`, `technician`, `admin`, `integrator`.
+
+### POST `/api/memberships`
+
+Permission: `manage_users`. Changes an existing user's role in the active farm.
+
+Request: `{"user_id":"usr-...","role":"technician"}`
+
+### POST `/api/memberships/{user_id}`
+
+Permission: `manage_users`. Removes that user's membership from the active farm only. The user account and memberships in other farms are retained. A user cannot remove their own active membership. The last farm administrator cannot be demoted or removed.
+
+## 5. Device lifecycle
+
+### POST `/api/devices`
+
+Permission: `manage_devices`. Registers a device to a pond in the active farm.
+
+Request:
+```json
+{"pond_id":"pond-01","hardware_id":"SITE-GATEWAY-001","device_type":"ESP32 Edge Gateway","protocol":"HTTP-JSON","firmware_version":"prototype"}
+```
+
+Success (201) returns device metadata and `api_key_once`. Store this key securely; it is not returned again.
+
+### POST `/api/devices/{device_id}/rotate-key`
+
+Permission: `manage_devices`. Replaces the device credential and returns the new key once.
+
+### POST `/api/devices/{device_id}/revoke-key`
+
+Permission: `manage_devices`. Revokes the active credential while retaining device history.
+
+## 6. Telemetry ingestion
+
+### POST `/api/telemetry`
+
+Accepts either a valid device key or an authenticated user with an applicable telemetry/control permission.
+
+Device-authenticated request:
+```json
+{
+  "do_mg_l": 5.1,
+  "temp_c": 28.4,
+  "ph": 7.2,
+  "tds_ppm": 340
+}
+```
+
+Headers: `X-Device-Key: <device-key>`
+
+Optional fields in current implementation may include `ec_us_cm`, `fault_injected`, `source`, and user-authenticated pond/device references. Device identity and pond binding are taken from the registered credential; a device key cannot submit for another pond or impersonate another device.
+
+Success returns the persisted reading and deterministic decision/alert information. The current API response and processing path must not be interpreted as proof that physical equipment changed state. The prototype's command/feedback values are software records, not independently measured actuator feedback.
+
+## 7. Pond operations
+
+All pond routes require the relevant permission and active-farm ownership.
+
+### POST `/api/ponds/{pond_id}/command`
+
+Permission: `command_aerator`.
+
+Request fields currently used by the backend include `mode` (`AUTO` or `MANUAL`) and `target_state` (boolean). A command record is not proof of physical actuation.
+
+### POST `/api/ponds/{pond_id}/config`
+
+Permission: `configure_pond`.
+
+Supports pond configuration including `on_threshold`, `off_threshold`, `species`, `seed_batch_code`, `stocking_count`, `biomass_kg`, and `aerator_kw`. Hysteresis validation requires the ON threshold to be strictly lower than the OFF threshold. Values are prototype defaults and require site-specific review.
+
+### POST `/api/ponds/{pond_id}/fault`
+
+Permission: `manage_faults`.
+
+Request: `{"fault_active":true}` or `{"fault_active":false,"do_mg_l":5.1}`. This is a software fault-injection/technician workflow in the prototype, not a hardware diagnostic protocol.
+
+## 8. Alerts and recovery
+
+### POST `/api/alerts/{alert_id}/acknowledge`
+
+Permission: `ack_alert`.
+
+Request: `{"note":"Inspection started"}`
+
+### POST `/api/alerts/{alert_id}/verify`
+
+Permission: `verify_recovery`.
+
+Request: `{"note":"Reference check completed","recovery_do":5.4}`
+
+The backend rejects verification while a sensor fault is active or the recovery DO is below its current hard-coded check, unless the explicit force flag is supplied. That threshold is prototype behaviour, not a universal biological safety standard. Do not use force verification to bypass a real site's safety procedure.
+
+## 9. Calibration, handover, and reports
+
+### POST `/api/calibrations`
+
+Permission: `calibrate_sensor`.
+
+Request:
+```json
+{
+  "device_id":"dev-...",
+  "parameter":"DO (mg/L)",
+  "reference_value":8.2,
+  "measured_value":8.05,
+  "notes":"Reference comparison details"
+}
+```
+
+The prototype records the difference as an offset. It does not implement a complete vendor-specific calibration procedure or certify sensor accuracy.
+
+### POST `/api/handovers`
+
+Permission: `create_handover`.
+
+Request fields: `shift_name`, `incoming_user`, `priority_ponds`, `summary`. Summary is required.
+
+### GET `/api/reports/export?format=csv`
+
+Permission: `export_reports`. Returns a CSV overview for the active farm.
+
+### GET `/api/reports/export?format=json`
+
+Permission: `export_reports`. Returns the active-farm overview JSON.
+
+### POST `/api/reset-demo`
+
+Permission: `manage_users`. Destructive demo-only operation. Refused with 409 if more than one farm exists. Do not expose this endpoint in a production deployment.
+
+## 10. Role-to-permission matrix
+
+| Role | Main permissions |
+|---|---|
+| owner | View ponds/alerts/audit/reports; export reports |
+| manager | View, acknowledge/verify alerts, command aerator, configure pond, handover, audit, reports/export |
+| operator | View, acknowledge/verify alerts, command aerator, handover, audit |
+| technician | View, acknowledge alerts, calibrate sensors, manage faults, view devices, audit |
+| admin | View, configure pond, manage users/devices, view devices/audit/reports, export |
+| integrator | View ponds/devices, ingest telemetry, manage devices, audit |
+
+The exact permission sets are defined in `backend/database.py`; this table is a human-readable summary.
+
+## 11. Known API limitations before production
+
+- No versioned `/v1` namespace or published OpenAPI schema yet.
+- No verified invitation, password reset, MFA, or enterprise SSO.
+- Login limiter is process-local, not distributed.
+- Development server and SQLite are not a multi-instance production topology.
+- CORS is permissive in the prototype.
+- Request size limits, schema validation, pagination, and uniform error contracts need hardening.
+- Health endpoint is liveness-only.
+- No production notification delivery contract or webhook retry semantics.
+- No complete device heartbeat/offline-buffer protocol.
+- No real probe adapter or hardware-confirmed actuator feedback.
+- Tenant-scoped authorization requires broader endpoint-by-endpoint adversarial tests.
+
+Treat this reference as a snapshot of current code. Update it whenever route behaviour or permissions change.
