@@ -157,7 +157,7 @@
               <label for="login-password">Password</label>
               <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="200" />
             </div>
-            <button class="btn btn-primary w-full" type="submit" id="btn-login">Sign in</button>
+            <button class="btn w-full" type="submit" id="btn-login">Sign in</button>
             <button class="btn btn-sm w-full" type="button" id="btn-logout">Sign out</button>
             <p id="auth-status" class="xs muted" role="status" aria-live="polite">Not signed in</p>
           </form>
@@ -368,6 +368,8 @@
       const meta = ROLE_META.find((r) => r.key === appState.role);
       document.getElementById("role-badge").textContent = appState.role;
       document.getElementById("role-guidance").textContent = meta ? meta.desc : "";
+      const permissions = appState.user?.permissions || [];
+      document.getElementById("btn-reset-demo").hidden = !permissions.includes("manage_users");
       const perms = appState.user ? appState.user.permissions.join(", ") : "—";
       document.getElementById("actor-permissions").innerHTML = `<strong>Signed in:</strong> ${
         appState.user ? appState.user.display_name : "—"
