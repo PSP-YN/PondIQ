@@ -210,7 +210,7 @@ Permission: `export_reports`. Returns the active-farm overview JSON.
 
 ### POST `/api/reset-demo`
 
-Permission: `manage_users`. Destructive demo-only operation. Refused with 409 if more than one farm exists. Do not expose this endpoint in a production deployment.
+Permission: `manage_users`. Destructive demo-only operation. Always refused with 403 when `PONDIQ_ENV=production`; in non-production environments it is also refused with 409 if more than one farm exists. The reset method enforces the production restriction independently of the HTTP route.
 
 ## 10. Role-to-permission matrix
 
