@@ -48,9 +48,12 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertIn("ponds", data)
 
         # The authenticated route must enforce the permission independently of login.
-        integrator = self.app.login("integrator", "pondiq123")
-        self.assertNotIn("view_ponds", integrator["user"]["permissions"])
-        status, _ = self.request_json("/api/overview", token=integrator["token"])
+        # Use a valid account with a deliberately unassigned role to exercise 403.
+        self.app.conn.execute("UPDATE users SET role = 'restricted' WHERE username = 'integrator'")
+        self.app.conn.commit()
+        restricted = self.app.login("integrator", "pondiq123")
+        self.assertNotIn("view_ponds", restricted["user"]["permissions"])
+        status, _ = self.request_json("/api/overview", token=restricted["token"])
         self.assertEqual(status, 403)
 
     def test_user_directory_requires_admin_permission(self):
