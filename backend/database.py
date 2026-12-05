@@ -297,6 +297,7 @@ CREATE TABLE IF NOT EXISTS shift_handovers (
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    farm_id TEXT REFERENCES farms(id) ON DELETE CASCADE,
     event_type TEXT NOT NULL,
     pond_id TEXT,
     actor_name TEXT NOT NULL,
@@ -325,6 +326,18 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
             "UPDATE sessions SET expires_at = ? WHERE expires_at IS NULL",
             (utc_now_iso(-720),),
         )
+    audit_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()
+    }
+    if "farm_id" not in audit_columns:
+        conn.execute("ALTER TABLE audit_logs ADD COLUMN farm_id TEXT REFERENCES farms(id)")
+    conn.execute(
+        """
+        UPDATE audit_logs
+        SET farm_id = (SELECT farm_id FROM ponds WHERE ponds.id = audit_logs.pond_id)
+        WHERE farm_id IS NULL AND pond_id IS NOT NULL
+        """
+    )
     conn.commit()
 
     if seed:
@@ -355,13 +368,18 @@ def append_audit(
     pond_id: Optional[str] = None,
     details: Optional[dict[str, Any]] = None,
     created_at: Optional[str] = None,
+    farm_id: Optional[str] = None,
 ) -> None:
+    if farm_id is None and pond_id is not None:
+        pond = conn.execute("SELECT farm_id FROM ponds WHERE id = ?", (pond_id,)).fetchone()
+        farm_id = pond["farm_id"] if pond else None
     conn.execute(
         """
-        INSERT INTO audit_logs (event_type, pond_id, actor_name, actor_role, summary, details_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO audit_logs (farm_id, event_type, pond_id, actor_name, actor_role, summary, details_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            farm_id,
             event_type,
             pond_id,
             actor_name,
