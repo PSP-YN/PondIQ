@@ -1181,6 +1181,16 @@ class PondIQApp:
             )
             return 201, {"handover": row}
 
+    @staticmethod
+    def _csv_safe_text(value: Any) -> Any:
+        """Neutralize spreadsheet formulas in untrusted textual CSV cells."""
+        if not isinstance(value, str):
+            return value
+        candidate = value.lstrip(" \\t\\r\\n")
+        if candidate.startswith(("=", "+", "-", "@")) or value.startswith(("\\t", "\\r", "\\n")):
+            return "'" + value
+        return value
+
     def export_report_csv(self, farm_id: Optional[str] = None) -> str:
         overview = self.get_overview(farm_id)
         buf = io.StringIO()
@@ -1203,10 +1213,10 @@ class PondIQApp:
         ])
         for p in overview["ponds"]:
             writer.writerow([
-                p["code"],
-                p["name"],
-                p["species"],
-                p["seed_batch_code"],
+                self._csv_safe_text(p["code"]),
+                self._csv_safe_text(p["name"]),
+                self._csv_safe_text(p["species"]),
+                self._csv_safe_text(p["seed_batch_code"]),
                 p["biomass_kg"],
                 p["current_do"] if p["current_do"] is not None else "FAULT",
                 p["current_temp"],
