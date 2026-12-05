@@ -1,3 +1,4 @@
+import csv
 import json
 import tempfile
 import threading
@@ -252,6 +253,20 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             migrated.close()
 
 
+
+    def test_csv_export_neutralizes_spreadsheet_formula_cells(self):
+        self.app.conn.execute(
+            "UPDATE ponds SET name = ?, species = ?, seed_batch_code = ? WHERE id = ?",
+            ("=HYPERLINK(\"https://attacker.invalid\")", "+cmd|' /C calc'!A0", "\\t@SUM(1,1)", "pond-01"),
+        )
+        self.app.conn.commit()
+
+        report = self.app.export_report_csv("farm-mysuru-01")
+        rows = list(csv.reader(report.splitlines()))
+        pond_row = next(row for row in rows[1:] if row[0] == "P-01")
+        self.assertEqual(pond_row[1], "'=HYPERLINK(\"https://attacker.invalid\")")
+        self.assertEqual(pond_row[2], "'+cmd|' /C calc'!A0")
+        self.assertEqual(pond_row[3], "'\\t@SUM(1,1)")
 
     def test_audit_events_require_valid_farm_ownership(self):
         pond = self.app.conn.execute("SELECT id, farm_id FROM ponds LIMIT 1").fetchone()
