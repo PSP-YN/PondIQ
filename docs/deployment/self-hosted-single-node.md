@@ -4,12 +4,14 @@
 
 ## What this stack provides
 
-- A FastAPI application served by Uvicorn's ASGI server, running as non-root UID/GID 10001 with one worker (the SQLite connection and in-memory login limiter are intentionally single-process).
+- A FastAPI application served by Uvicorn's ASGI server, running as non-root UID/GID 10001 with one worker (SQLite remains single-process).
+- A private Redis service for shared, atomic login-throttling state; it is isolated on a backend-only Docker network and is not exposed to Caddy or the host.
 - No published host port for the application API; only the reverse proxy can reach it on the private Docker bridge.
 - Caddy terminates HTTPS, obtains and renews certificates automatically, and applies baseline browser security headers.
 - Persistent SQLite data volume, read-only container root filesystem, dropped Linux capabilities for the app, and a readiness health check.
 - Demo data disabled by default in production mode.
 - Trusted forwarded-client-IP handling restricted to the configured Docker network.
+- Production startup fails closed if the configured Redis login-protection service is unavailable.
 - A host-mounted directory for operator-created database backups.
 
 ## Host prerequisites
@@ -64,7 +66,7 @@ From a reviewed checkout of this repository:
    curl --fail https://YOUR_REAL_HOSTNAME/api/health/ready
    ```
 
-The API container has no host-published port. Do not add one for convenience. Keep access through Caddy and the configured Docker network. The container entry point is `uvicorn backend.asgi:app`; `python -m backend.server` remains the local development/legacy HTTP entry point.
+The API container has no host-published port. Do not add one for convenience. Keep access through Caddy and the configured Docker network. Compose starts Redis first and waits for its health check. The container entry point is `uvicorn backend.asgi:app`; `python -m backend.server` remains the local development/legacy HTTP entry point.
 
 ## Backups
 
