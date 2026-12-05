@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
 
-from backend.database import MIGRATIONS, SCHEMA_VERSION
+from backend.database import DEFAULT_DB_PATH, MIGRATIONS, SCHEMA_VERSION
 
 
 def inspect_migrations(database_path: Path | str) -> dict[str, Any]:
@@ -97,8 +98,8 @@ def main(argv: list[str] | None = None) -> int:
         command_parser = subparsers.add_parser(command, help=help_text)
         command_parser.add_argument(
             "--database",
-            default="backend/pondiq.db",
-            help="SQLite database path (default: backend/pondiq.db)",
+            default=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
+            help="SQLite database path (default: PONDIQ_DB_PATH or the application default)",
         )
     args = parser.parse_args(argv)
     report = inspect_migrations(args.database)
