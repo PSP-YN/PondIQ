@@ -55,12 +55,35 @@ jobs:
           cp .env.example .env
           docker compose config --quiet
       - name: Build production container image
-        run: docker build --tag pondiq-ci .
+        run: docker build --tag pondiq-ci --tag pondiq:local .
       - name: Validate Caddy reverse-proxy configuration
         run: |
           docker run --rm -e PONDIQ_DOMAIN=example.com \
             -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Smoke-test Compose app and isolated Redis service
+        run: |
+          cp .env.example .env
+          cleanup() {
+            docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
+            rm -f .env
+          }
+          trap cleanup EXIT
+          docker compose up -d redis app
+          app_id="$(docker compose ps -q app)"
+          test -n "$app_id"
+          status="starting"
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' "$app_id")"
+            if [ "$status" = "healthy" ]; then
+              break
+            fi
+            sleep 1
+          done
+          test "$status" = "healthy"
+          docker compose exec -T redis redis-cli ping | grep -q PONG
+          docker compose exec -T app python -c "from redis import Redis; assert Redis.from_url('redis://redis:6379/0').ping()"
+          docker compose exec -T app python -c "import sqlite3; c=sqlite3.connect('/data/pondiq.db'); assert c.execute('SELECT COUNT(*) FROM farms').fetchone()[0] == 0; assert c.execute('SELECT COUNT(*) FROM users').fetchone()[0] == 0"
       - name: Smoke-test production container
         run: |
           docker volume create pondiq-smoke-data
