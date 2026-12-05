@@ -1296,8 +1296,13 @@
               body: JSON.stringify({ user_id: select.dataset.memberRole, role: select.value }),
             });
             showToast("Farm role updated.");
+            const identity = await apiFetch("/api/auth/me");
+            appState.user = { ...appState.user, ...identity.user };
+            appState.role = identity.user.role;
             await loadOverview();
-            renderAccessTab(box);
+            renderSidebar();
+            renderTabs();
+            renderContent();
           } catch (error) { showToast(error.message, "error"); await loadOverview(); }
         });
       });
