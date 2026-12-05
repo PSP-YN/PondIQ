@@ -178,6 +178,9 @@ class PondIQApp:
                 return None
             if not verify_password(password, row["password_hash"]):
                 return None
+            # An account without any active farm membership must not obtain a session.
+            if not self.farm_ids_for_user(row["id"]):
+                return None
             if not row["password_hash"].startswith("pbkdf2_sha256$"):
                 self.conn.execute(
                     "UPDATE users SET password_hash = ? WHERE id = ?",
