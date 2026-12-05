@@ -72,7 +72,7 @@ class RateLimitUnavailable(RuntimeError):
 
 
 class LoginRateLimiter:
-    """Sliding-window login limiter with an optional shared Redis backend."""
+    """Atomic sliding-window login-attempt reservations backed by optional Redis."""
 
     _CHECK_SCRIPT = """
     local now = redis.call('TIME')
@@ -89,19 +89,18 @@ class LoginRateLimiter:
             end
         end
     end
-    return retry_after
-    """
-
-    _RECORD_SCRIPT = """
-    local now = redis.call('TIME')
-    local now_ms = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
-    local window_ms = tonumber(ARGV[1])
-    local member = tostring(now_ms) .. ':' .. ARGV[2]
+    if retry_after > 0 then return {0, retry_after, ''} end
+    local reservation = ARGV[4]
     for i = 1, 2 do
-        redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now_ms - window_ms)
-        redis.call('ZADD', KEYS[i], now_ms, member .. ':' .. tostring(i))
+        redis.call('ZADD', KEYS[i], now_ms, reservation)
         redis.call('PEXPIRE', KEYS[i], window_ms * 2)
     end
+    return {1, 0, reservation}
+    """
+
+    _CLEAR_SCRIPT = """
+    redis.call('ZREM', KEYS[1], ARGV[1])
+    redis.call('DEL', KEYS[2])
     return 1
     """
 
@@ -117,7 +116,7 @@ class LoginRateLimiter:
         self.identity_limit = identity_limit
         self.redis = redis_client
         self.lock = threading.Lock()
-        self.attempts: dict[str, list[float]] = {}
+        self.attempts: dict[str, list[tuple[float, str]]] = {}
 
     @staticmethod
     def _redis_keys(ip_address: str, username: str) -> tuple[str, str]:
@@ -141,20 +140,27 @@ class LoginRateLimiter:
         except Exception as exc:
             raise RateLimitUnavailable("Shared login rate-limit backend is unavailable") from exc
 
-    def check(self, ip_address: str, username: str) -> tuple[bool, int]:
+    def check(self, ip_address: str, username: str) -> tuple[bool, int, Optional[str]]:
+        """Atomically reserve one attempt before password verification.
+
+        Failed attempts remain in both windows. A successful login releases its
+        reservation from the IP window and clears that username's identity window.
+        """
+        reservation = secrets.token_hex(16)
         if self.redis is not None:
             keys = self._redis_keys(ip_address, username)
-            retry_after = int(self._redis_call(lambda: self.redis.eval(
+            result = self._redis_call(lambda: self.redis.eval(
                 self._CHECK_SCRIPT, 2, *keys, self.window_seconds * 1000,
-                self.ip_limit, self.identity_limit,
-            )))
-            return retry_after == 0, retry_after
+                self.ip_limit, self.identity_limit, reservation,
+            ))
+            allowed = int(result[0]) == 1
+            return allowed, int(result[1]), reservation if allowed else None
 
         now = time.monotonic()
         keys = (f"ip:{ip_address}", f"identity:{ip_address}:{username.strip().lower()[:80]}")
         with self.lock:
             for key in list(self.attempts):
-                recent = [stamp for stamp in self.attempts[key] if now - stamp < self.window_seconds]
+                recent = [entry for entry in self.attempts[key] if now - entry[0] < self.window_seconds]
                 if recent:
                     self.attempts[key] = recent
                 else:
@@ -163,32 +169,32 @@ class LoginRateLimiter:
             for key, limit in zip(keys, (self.ip_limit, self.identity_limit)):
                 recent = self.attempts.get(key, [])
                 if len(recent) >= limit:
-                    retry_after = max(retry_after, int(self.window_seconds - (now - recent[0])) + 1)
-            return retry_after == 0, retry_after
-
-    def record_failure(self, ip_address: str, username: str) -> None:
-        if self.redis is not None:
-            keys = self._redis_keys(ip_address, username)
-            self._redis_call(lambda: self.redis.eval(
-                self._RECORD_SCRIPT, 2, *keys, self.window_seconds * 1000, secrets.token_hex(12)
-            ))
-            return
-
-        now = time.monotonic()
-        keys = (f"ip:{ip_address}", f"identity:{ip_address}:{username.strip().lower()[:80]}")
-        with self.lock:
+                    retry_after = max(retry_after, int(self.window_seconds - (now - recent[0][0])) + 1)
+            if retry_after:
+                return False, retry_after, None
             for key in keys:
-                self.attempts.setdefault(key, []).append(now)
+                self.attempts.setdefault(key, []).append((now, reservation))
+            return True, 0, reservation
 
-    def clear_identity(self, ip_address: str, username: str) -> None:
+    def clear_identity(self, ip_address: str, username: str, reservation: Optional[str] = None) -> None:
+        keys = self._redis_keys(ip_address, username)
         if self.redis is not None:
-            identity_key = self._redis_keys(ip_address, username)[1]
-            self._redis_call(lambda: self.redis.delete(identity_key))
+            if reservation:
+                self._redis_call(lambda: self.redis.eval(self._CLEAR_SCRIPT, 2, *keys, reservation))
+            else:
+                self._redis_call(lambda: self.redis.delete(keys[1]))
             return
 
-        key = f"identity:{ip_address}:{username.strip().lower()[:80]}"
+        identity_key = f"identity:{ip_address}:{username.strip().lower()[:80]}"
+        ip_key = f"ip:{ip_address}"
         with self.lock:
-            self.attempts.pop(key, None)
+            if reservation:
+                remaining = [entry for entry in self.attempts.get(ip_key, []) if entry[1] != reservation]
+                if remaining:
+                    self.attempts[ip_key] = remaining
+                else:
+                    self.attempts.pop(ip_key, None)
+            self.attempts.pop(identity_key, None)
 
 
 class PondIQApp:
@@ -1611,7 +1617,7 @@ def make_handler(app: PondIQApp):
                 password = str(payload.get("password") or "")
                 client_ip = self._client_ip()
                 try:
-                    allowed, retry_after = app.login_limiter.check(client_ip, username)
+                    allowed, retry_after, reservation = app.login_limiter.check(client_ip, username)
                 except RateLimitUnavailable:
                     self._send_json(503, {"error": "Login protection is temporarily unavailable"})
                     return
@@ -1627,15 +1633,10 @@ def make_handler(app: PondIQApp):
                     return
                 res = app.login(username, password)
                 if not res:
-                    try:
-                        app.login_limiter.record_failure(client_ip, username)
-                    except RateLimitUnavailable:
-                        self._send_json(503, {"error": "Login protection is temporarily unavailable"})
-                        return
                     self._send_json(401, {"error": "Invalid username or password"})
                     return
                 try:
-                    app.login_limiter.clear_identity(client_ip, username)
+                    app.login_limiter.clear_identity(client_ip, username, reservation)
                 except RateLimitUnavailable:
                     app.logout(res["token"])
                     self._send_json(503, {"error": "Login protection is temporarily unavailable"})
