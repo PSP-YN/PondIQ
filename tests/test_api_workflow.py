@@ -280,6 +280,9 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
     def test_legacy_command_feedback_labels_are_downgraded_on_migration(self):
         legacy_path = Path(self.tmpdir.name) / "legacy_feedback.db"
         conn = init_db(legacy_path, seed=True)
+        # Simulate a database created by the released v1 application before v2 existed.
+        conn.execute("DELETE FROM schema_migrations WHERE version = 2")
+        conn.execute("PRAGMA user_version = 1")
         conn.execute("UPDATE ponds SET aerator_feedback = 'CONFIRMED_ON' WHERE id = 'pond-03'")
         conn.execute("UPDATE readings SET aerator_feedback = 'CONFIRMED_ON'")
         conn.execute("UPDATE commands SET feedback_state = 'CONFIRMED_ON', confirmed_at = created_at")
