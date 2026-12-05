@@ -1,38 +1,85 @@
-import unittest
-from pathlib import Path
+# PondIQ — Production Readiness and Delivery Plan
 
+**Status:** engineering prototype / hackathon demonstration. This document distinguishes implemented software from simulated hardware and work that still requires field validation.
 
-class TestOperationsFrontendAuthContract(unittest.TestCase):
-    def test_frontend_does_not_embed_demo_password(self):
-        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn("pondiq123", html)
-        self.assertIn('id="login-form"', html)
-        self.assertIn('id="login-password"', html)
-        self.assertIn('id="btn-logout"', html)
-        self.assertIn('id="device-key-result"', html)
-        self.assertIn('result.api_key_once', html)
+## Verified implementation boundaries
 
-    def test_simulator_does_not_embed_credentials_or_auto_login(self):
-        simulator = (Path(__file__).resolve().parents[1] / "docs" / "simulator" / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn("pondiq123", simulator)
-        self.assertIn('id="sim-auth-form"', simulator)
-        self.assertIn("async function signInSimulator", simulator)
-        self.assertIn("async function ensureOperatorToken() {\n      return state.apiToken;", simulator)
+| Area | Current state | What this does not prove |
+|---|---|---|
+| Landing page | Static HTML/CSS on GitHub Pages | No live farm integration |
+| Operations application | Browser client using the Python HTTP API | Not a hardened multi-tenant commercial service |
+| Backend | Python HTTP server and SQLite persistence | Not a horizontally scalable deployment |
+| Seed data | Five illustrative ponds, devices, readings, users and alerts | Not measurements from a real hatchery |
+| Simulator | Synthetic pond dynamics, injected faults and simulated commands | No physical DO probe, relay, aerator, or cloud telemetry |
+| ESP32 firmware | Bench proof-of-concept using a potentiometer as a simulated DO input and LED as a relay indicator | No calibrated DO sensor or electrically isolated motor control |
+| Control logic | Deterministic hysteresis, validation and fault-hold behavior | Thresholds are not universal aquaculture recommendations |
+| Reports | Export of stored demonstration records | No independently verified energy savings or fish-health outcomes |
 
-    def test_role_shortcuts_do_not_authenticate_automatically(self):
-        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("only fills the username", html)
-        self.assertNotIn("async function switchRole", html)
+## Safety constraints
 
-    def test_operations_dashboard_exposes_data_boundary_and_triage_order(self):
-        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("Prototype data boundary", html)
-        self.assertIn("Pond priority queue", html)
-        self.assertIn("Fault: 0, Critical: 1, Warning: 2, Normal: 3", html)
-        self.assertIn("hardware feedback unverified", html)
-        self.assertIn("Source:", html)
-        self.assertIn('tabindex="0" role="button"', html)
+1. Treat all current thresholds as demonstration defaults. A qualified aquaculture and electrical-controls review must establish site-specific limits, response delays, equipment interlocks, and emergency procedures.
+2. Do not connect the current LED output directly to a motor, mains circuit, contactor, or aerator. A real installation needs appropriately rated isolation, protection, enclosure, wiring, feedback sensing, and an independent emergency stop designed by qualified personnel.
+3. A sensor fault currently holds the previous command. This is deterministic demo behavior, not a universally safe physical fallback. A real site must decide the safe state based on pond conditions, redundancy, equipment, and operator procedures.
+4. Manual control must be authenticated, permission-checked, confirmed, time-stamped, and auditable. Physical equipment feedback must be measured independently of a software command.
+5. The browser simulator and seeded readings are synthetic. Never present them as real telemetry or pilot evidence.
 
+## Security blockers before any internet-facing deployment
 
-if __name__ == "__main__":
-    unittest.main()
+- Seed accounts share a published demonstration password. Disable demo accounts or force unique credentials before external use.
+- New password hashes now use PBKDF2-HMAC-SHA256 with per-password random salts and a 310,000-iteration work factor; successful legacy logins are upgraded. Legacy fixed-salt SHA-256 verification remains temporarily enabled for migration and must be removed after all existing databases are migrated.
+- Sessions now expire after 12 hours and can be revoked through sign-out. Production still needs token rotation, hashed token storage, secure cookie/token handling, CSRF protection if cookies are adopted, and an explicit session revocation policy.
+- Device API keys are stored as SHA-256 verifiers (appropriate here because generated keys have high entropy), legacy plaintext keys are migrated on startup or first authentication, and newly issued keys are returned once. Admin/integrator device managers can rotate or revoke a key; both actions are audited and rotation invalidates the prior key immediately. A protected provisioning ceremony and device ownership controls remain production requirements.
+- Add login throttling, security headers, strict input validation, CSRF protections where cookie authentication is used, and structured security logging. The user directory and demo reset endpoint now require administrator permission. The operations app and simulator no longer auto-login; simulator telemetry streaming requires an explicit account with an appropriate permission.
+- Add farm-level tenant isolation to every query and mutation; role checks alone are not tenant isolation.
+- Do not expose the development HTTP server directly to the public internet. Put a production deployment behind a hardened application server and TLS-terminating reverse proxy.
+
+## Delivery phases
+
+### Phase 1 — Prototype correctness
+- Validate controller configuration before applying automatic control.
+- Test threshold boundaries, invalid sensor values, stale readings, and fault behavior.
+- Run backend tests, browser JavaScript syntax checks, and an ESP32 firmware build in CI.
+- Label synthetic values and simulated commands consistently in the interface.
+- Remove claims that a command is physically confirmed unless independent feedback exists.
+
+### Phase 2 — Operational workflow
+- Complete alert acknowledgement, assignment, escalation, recovery verification, and closure.
+- [x] Add risk-prioritised pond sorting and reading-age/source indicators to the operations worklist.
+- [ ] Add device health diagnostics and calibration-due indicators.
+- Add mobile-first operator workflows and Kannada/English localisation.
+- Add audit-safe exports and shift handover review.
+
+### Phase 3 — Security and deployment
+- Replace demo authentication and credentials.
+- Add tenant-scoped authorization, secret management, session lifecycle, rate limiting, TLS, backups, migrations, and restore tests.
+- Add API contract tests, browser end-to-end tests, dependency scanning, and firmware build artefact retention.
+- Deploy the backend separately from the static GitHub Pages demo.
+
+### Phase 4 — Hardware validation
+- Select a supported DO probe and interface based on the actual water conditions and maintenance capability.
+- Implement calibration records, temperature compensation where required by the instrument, freshness checks, plausibility checks, and sensor diagnostics.
+- Validate the sensor against a suitable reference instrument across the intended operating range.
+- Add isolated relay/contactor hardware, independent state feedback, electrical protection, watchdog behavior, and manual emergency control.
+- Start in read-only observation mode. Do not automate live aeration until a site-specific hazard review and supervised commissioning are complete.
+
+### Phase 5 — Field pilot and evidence
+- Run a supervised pilot across representative ponds and operating conditions.
+- Measure data completeness, sensor agreement, alert precision, acknowledgement time, recovery time, device uptime, aerator runtime, energy use, and operator workload.
+- Compare against the farm's existing operating process.
+- Publish only measured results, with sample size, dates, instruments, and limitations.
+
+## Exit criteria for a real-world pilot
+
+- [ ] Sensor model, calibration method, and reference comparison documented.
+- [ ] Device identity and credential rotation tested.
+- [ ] Network-loss behavior and local buffering tested.
+- [ ] Independent aerator feedback verified.
+- [ ] Electrical and operational safety review signed off.
+- [ ] Alert acknowledgement and escalation tested with operators.
+- [ ] Backup and restore drill completed.
+- [ ] Observation-only pilot completed and results reviewed.
+- [ ] Thresholds approved by qualified site personnel.
+
+## Current engineering change in this branch
+
+The operations worklist now sorts ponds by fault/critical/warning/normal risk, then oldest observation, and displays reading age and reported source. The UI explicitly labels the prototype data boundary and avoids describing software aerator commands as verified physical relay states. The control engine now rejects non-finite, reversed, overlapping, or out-of-range hysteresis thresholds in AUTO mode and enters its existing fault-hold path. New unit tests cover invalid and valid custom threshold configurations. Password hashing now uses PBKDF2 with random salts for new hashes and upgrades legacy hashes after successful login. The UI no longer embeds the shared demo password and requires explicit sign-in; sessions expire after 12 hours and can be revoked. User-directory and demo-reset endpoints require administrator permission. Device API keys are stored as one-way hashes, shown once at issuance, and can now be rotated or revoked through permission-checked, audited endpoints. Tests verify that rotation invalidates the previous key and revocation blocks future device authentication. CI is extended to run on pull requests and to check Python tests, browser JavaScript syntax, and the PlatformIO ESP32 build before a main-branch deployment.
