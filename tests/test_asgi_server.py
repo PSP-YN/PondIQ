@@ -377,6 +377,86 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(cross_tenant_ingest.status_code, 404, cross_tenant_ingest.text)
 
 
+    def test_asgi_tenant_isolation_covers_alerts_devices_calibration_and_exports(self):
+        technician_token = self._login("technician")
+        admin_token = self._login("admin")
+        now = "2026-12-06T00:00:00Z"
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("farm-asgi-isolated", "ASGI Isolated Farm", "Test", "Test District",
+                 "Freshwater", now),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO ponds (
+                    id, farm_id, code, name, species, seed_batch_code,
+                    stocking_count, biomass_kg, volume_m3, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ("pond-asgi-isolated", "farm-asgi-isolated", "ISO-01",
+                 "Isolated Pond", "Carp", "ISO-BATCH", 1000, 100.0, 80.0, now),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO devices (
+                    id, pond_id, hardware_id, device_type, protocol,
+                    firmware_version, status, api_key, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ("dev-asgi-isolated", "pond-asgi-isolated", "ASGI-ISO-ESP32",
+                 "ESP32", "HTTP-JSON", "test", "ONLINE", "", now),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO alerts (
+                    pond_id, severity, title, message, status, do_at_trigger, triggered_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                ("pond-asgi-isolated", "Warning", "Isolated alert",
+                 "Tenant boundary regression", "OPEN", 4.0, now),
+            )
+        alert_id = self.pond_app.conn.execute(
+            "SELECT id FROM alerts WHERE pond_id = 'pond-asgi-isolated'"
+        ).fetchone()["id"]
+
+        auth_tech = {"Authorization": f"Bearer {technician_token}"}
+        auth_admin = {"Authorization": f"Bearer {admin_token}"}
+        response = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            json={"note": "must not cross farm"}, headers=auth_tech,
+        )
+        self.assertEqual(response.status_code, 404, response.text)
+
+        response = self._request(
+            "POST", "/api/calibrations",
+            json={"device_id": "dev-asgi-isolated", "reference_value": 8.0,
+                  "measured_value": 7.8, "parameter": "DO (mg/L)"},
+            headers=auth_tech,
+        )
+        self.assertEqual(response.status_code, 404, response.text)
+
+        for action in ("rotate-key", "revoke-key"):
+            response = self._request(
+                "POST", f"/api/devices/dev-asgi-isolated/{action}",
+                json={}, headers=auth_admin,
+            )
+            self.assertEqual(response.status_code, 404, response.text)
+
+        response = self._request(
+            "POST", "/api/devices",
+            json={"pond_id": "pond-asgi-isolated", "hardware_id": "ASGI-UNAUTHORIZED"},
+            headers=auth_admin,
+        )
+        self.assertEqual(response.status_code, 404, response.text)
+
+        response = self._request(
+            "GET", "/api/reports/export?format=json", headers=auth_admin,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(
+            "pond-asgi-isolated",
+            [pond["id"] for pond in response.json()["ponds"]],
+        )
+        response = self._request("GET", "/api/reports/export", headers=auth_admin)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("Isolated Pond", response.text)
+
     def test_demo_reset_refuses_multiple_farms_without_deleting_data(self):
         admin_token = self._login("admin")
         with self.pond_app.lock, self.pond_app.conn:
