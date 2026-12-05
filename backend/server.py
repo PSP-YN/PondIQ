@@ -1186,11 +1186,10 @@ class PondIQApp:
         """Neutralize spreadsheet formulas in untrusted textual CSV cells."""
         if not isinstance(value, str):
             return value
-        candidate = value.lstrip(" \\t\\r\\n")
-        if candidate.startswith(("=", "+", "-", "@")) or value.startswith(("\\t", "\\r", "\\n")):
+        candidate = value.lstrip(" \t\r\n")
+        if candidate.startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")):
             return "'" + value
         return value
-
     def export_report_csv(self, farm_id: Optional[str] = None) -> str:
         overview = self.get_overview(farm_id)
         buf = io.StringIO()
