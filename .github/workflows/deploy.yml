@@ -18,7 +18,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       PONDIQ_TEST_REDIS_URL: redis://localhost:6379/15
     services:
@@ -40,6 +40,10 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - name: Run Python unit & integration tests
         run: python -m unittest discover -s tests -v
+      - name: Install Chromium for browser-level simulator tests
+        run: python -m playwright install --with-deps chromium
+      - name: Run browser-level no-hardware simulator tests
+        run: python -m unittest tests.test_simulator_browser -v
       - name: Check shared browser JavaScript syntax
         run: node --check docs/assets/shared.js
       - name: Check operations application inline JavaScript syntax
