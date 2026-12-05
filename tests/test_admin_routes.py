@@ -54,6 +54,7 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         # The authenticated route must enforce the permission independently of login.
         # Use a valid account with a deliberately unassigned role to exercise 403.
         self.app.conn.execute("UPDATE users SET role = 'restricted' WHERE username = 'integrator'")
+        self.app.conn.execute("UPDATE farm_memberships SET role = 'restricted' WHERE user_id = 'usr-integrator' AND farm_id = 'farm-mysuru-01'")
         self.app.conn.commit()
         restricted = self.app.login("integrator", "pondiq123")
         self.assertNotIn("view_ponds", restricted["user"]["permissions"])
