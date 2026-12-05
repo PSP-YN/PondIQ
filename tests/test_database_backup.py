@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.backup import backup_database
+from backend.backup import backup_database, restore_database
 from backend.database import init_db
 
 
@@ -50,6 +50,52 @@ class TestDatabaseBackup(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), b"keep existing backup")
         with self.assertRaises(ValueError):
             backup_database(self.database, self.database)
+
+    def test_restore_creates_verified_database_and_preserves_rows(self):
+        backup = self.root / "backups" / "verified.sqlite3"
+        backup_database(self.database, backup)
+        destination = self.root / "restore" / "restored.sqlite3"
+
+        result = restore_database(backup, destination)
+
+        self.assertEqual(result, destination.resolve())
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        restored = sqlite3.connect(destination)
+        try:
+            self.assertEqual(restored.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(restored.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(
+                restored.execute("SELECT COUNT(*) FROM farms").fetchone()[0],
+                self.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0],
+            )
+        finally:
+            restored.close()
+
+    def test_restore_refuses_overwrite_unless_explicitly_requested(self):
+        backup = self.root / "backups" / "verified.sqlite3"
+        backup_database(self.database, backup)
+        destination = self.root / "existing.sqlite3"
+        destination.write_bytes(b"preserve this file")
+
+        with self.assertRaises(FileExistsError):
+            restore_database(backup, destination)
+        self.assertEqual(destination.read_bytes(), b"preserve this file")
+
+        restore_database(backup, destination, replace=True)
+        restored = sqlite3.connect(destination)
+        try:
+            self.assertEqual(restored.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        finally:
+            restored.close()
+
+    def test_restore_rejects_invalid_backup_without_publishing_destination(self):
+        backup = self.root / "invalid.sqlite3"
+        backup.write_bytes(b"not a sqlite database")
+        destination = self.root / "restore.sqlite3"
+
+        with self.assertRaises(sqlite3.DatabaseError):
+            restore_database(backup, destination)
+        self.assertFalse(destination.exists())
 
     def test_backup_rejects_missing_source(self):
         with self.assertRaises(FileNotFoundError):
