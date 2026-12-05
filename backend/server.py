@@ -1713,7 +1713,7 @@ def make_handler(app: PondIQApp):
                         return
                     payload["pond_id"] = resolved_pond_id
                     requested_device = payload.get("device_id")
-                    if requested_device and not app.device_belongs_to_pond(str(requested_device), requested_pond):
+                    if requested_device and not app.device_belongs_to_pond(str(requested_device), resolved_pond_id):
                         self._send_json(404, {"error": "Device not found for this pond"})
                         return
                 status, data = app.ingest_telemetry(payload, actor_name, actor_role)
