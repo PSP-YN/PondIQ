@@ -58,9 +58,9 @@ class PondIQApp:
                 """
                 SELECT 1 FROM ponds p
                 JOIN farm_memberships fm ON fm.farm_id = p.farm_id
-                WHERE p.id = ? AND fm.user_id = ?
+                WHERE (p.id = ? OR p.code = ?) AND fm.user_id = ?
                 """,
-                (pond_id, user["id"]),
+                (pond_id, pond_id, user["id"]),
             ).fetchone() is not None
 
     def user_can_access_alert(self, user: dict[str, Any], alert_id: int) -> bool:
@@ -1182,10 +1182,18 @@ def make_handler(app: PondIQApp):
                 device = app.authenticate_device(device_key)
                 user = self._current_user()
                 if device:
+                    # A device credential is bound to exactly one registered pond.
+                    # Never trust caller-supplied pond/device identifiers.
+                    if payload.get("pond_id") not in (None, device["pond_id"]):
+                        self._send_json(403, {"error": "Device credential cannot submit telemetry for another pond"})
+                        return
+                    if payload.get("device_id") not in (None, device["id"]):
+                        self._send_json(403, {"error": "Device credential cannot impersonate another device"})
+                        return
                     actor_name = device["hardware_id"]
                     actor_role = "integrator"
-                    payload.setdefault("pond_id", device["pond_id"])
-                    payload.setdefault("device_id", device["id"])
+                    payload["pond_id"] = device["pond_id"]
+                    payload["device_id"] = device["id"]
                 elif user and (
                     "ingest_telemetry" in user["permissions"]
                     or "command_aerator" in user["permissions"]
@@ -1196,6 +1204,9 @@ def make_handler(app: PondIQApp):
                 else:
                     self._send_json(401, {"error": "Valid user token with telemetry permission or X-Device-Key required"})
                     return
+                if not device and not app.user_can_access_pond(user, str(payload.get("pond_id") or "")):
+                    self._send_json(404, {"error": "Pond not found"})
+                    return
                 status, data = app.ingest_telemetry(payload, actor_name, actor_role)
                 self._send_json(status, data)
                 return
@@ -1203,6 +1214,11 @@ def make_handler(app: PondIQApp):
             if path == "/api/reset-demo":
                 user = self._require_permission("manage_users")
                 if not user:
+                    return
+                with app.lock:
+                    farm_count = app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+                if farm_count > 1:
+                    self._send_json(409, {"error": "Global demo reset is disabled when multiple farms exist"})
                     return
                 res = app.reset_demo()
                 self._send_json(200, res)
@@ -1212,6 +1228,9 @@ def make_handler(app: PondIQApp):
                 user = self._require_permission("calibrate_sensor")
                 if not user:
                     return
+                if not app.user_can_access_device(user, str(payload.get("device_id") or "")):
+                    self._send_json(404, {"error": "Device not found"})
+                    return
                 status, data = app.record_calibration(payload, user)
                 self._send_json(status, data)
                 return
@@ -1219,6 +1238,9 @@ def make_handler(app: PondIQApp):
             if path == "/api/devices":
                 user = self._require_permission("manage_devices")
                 if not user:
+                    return
+                if not app.user_can_access_pond(user, str(payload.get("pond_id") or "")):
+                    self._send_json(404, {"error": "Pond not found"})
                     return
                 status, data = app.register_device(payload, user)
                 self._send_json(status, data)
@@ -1239,6 +1261,9 @@ def make_handler(app: PondIQApp):
                 if not user:
                     return
                 device_id, action = parts[2], parts[3]
+                if not app.user_can_access_device(user, device_id):
+                    self._send_json(404, {"error": "Device not found"})
+                    return
                 if action == "rotate-key":
                     status, data = app.rotate_device_key(device_id, user)
                     self._send_json(status, data)
@@ -1255,6 +1280,9 @@ def make_handler(app: PondIQApp):
                     user = self._require_permission("command_aerator")
                     if not user:
                         return
+                    if not app.user_can_access_pond(user, pond_id):
+                        self._send_json(404, {"error": "Pond not found"})
+                        return
                     status, data = app.command_pond(pond_id, payload, user)
                     self._send_json(status, data)
                     return
@@ -1262,12 +1290,18 @@ def make_handler(app: PondIQApp):
                     user = self._require_permission("configure_pond")
                     if not user:
                         return
+                    if not app.user_can_access_pond(user, pond_id):
+                        self._send_json(404, {"error": "Pond not found"})
+                        return
                     status, data = app.configure_pond(pond_id, payload, user)
                     self._send_json(status, data)
                     return
                 if action == "fault":
                     user = self._require_permission("manage_faults")
                     if not user:
+                        return
+                    if not app.user_can_access_pond(user, pond_id):
+                        self._send_json(404, {"error": "Pond not found"})
                         return
                     status, data = app.set_pond_fault(pond_id, payload, user)
                     self._send_json(status, data)
@@ -1281,6 +1315,9 @@ def make_handler(app: PondIQApp):
                     self._send_json(400, {"error": "Invalid alert ID"})
                     return
                 action = parts[3]
+                if not app.user_can_access_alert(user, alert_id):
+                    self._send_json(404, {"error": "Alert not found"})
+                    return
                 if action == "acknowledge":
                     user = self._require_permission("ack_alert")
                     if not user:
