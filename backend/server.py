@@ -1023,6 +1023,9 @@ def make_handler(app: PondIQApp):
                 self._send_json(200, {"status": "ok", "service": "PondIQ", "time": utc_now_iso()})
                 return
             if path == "/api/overview":
+                user = self._require_permission("view_ponds")
+                if not user:
+                    return
                 self._send_json(200, app.get_overview())
                 return
             if path == "/api/users":
