@@ -88,7 +88,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             {"Authorization": f"Bearer {admin_tok}"},
         )
         self.assertEqual(status, 201)
-        device_key = dev_res["device"]["api_key"]
+        device_key = dev_res["api_key_once"]
 
         # 2. Device pushes critical DO telemetry via X-Device-Key -> triggers Aerator ON & Critical Alert
         status, tel_res = self._request(
