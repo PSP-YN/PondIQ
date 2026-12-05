@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from backend.backup import backup_database, restore_database
@@ -50,6 +51,34 @@ class TestDatabaseBackup(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), b"keep existing backup")
         with self.assertRaises(ValueError):
             backup_database(self.database, self.database)
+
+    def test_backup_no_overwrite_is_atomic_when_destination_appears_during_publish(self):
+        destination = self.root / "raced.sqlite3"
+        real_link = __import__("os").link
+
+        def create_destination_then_link(source, target):
+            Path(target).write_bytes(b"created concurrently")
+            return real_link(source, target)
+
+        with patch("backend.backup.os.link", side_effect=create_destination_then_link):
+            with self.assertRaises(FileExistsError):
+                backup_database(self.database, destination)
+        self.assertEqual(destination.read_bytes(), b"created concurrently")
+
+    def test_restore_no_overwrite_is_atomic_when_destination_appears_during_publish(self):
+        backup = self.root / "backups" / "verified.sqlite3"
+        backup_database(self.database, backup)
+        destination = self.root / "raced-restore.sqlite3"
+        real_link = __import__("os").link
+
+        def create_destination_then_link(source, target):
+            Path(target).write_bytes(b"created concurrently")
+            return real_link(source, target)
+
+        with patch("backend.backup.os.link", side_effect=create_destination_then_link):
+            with self.assertRaises(FileExistsError):
+                restore_database(backup, destination)
+        self.assertEqual(destination.read_bytes(), b"created concurrently")
 
     def test_restore_creates_verified_database_and_preserves_rows(self):
         backup = self.root / "backups" / "verified.sqlite3"
