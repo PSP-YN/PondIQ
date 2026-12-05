@@ -1307,7 +1307,7 @@ def make_handler(app: PondIQApp):
                     "path": urlparse(getattr(self, "path", "/")).path,
                     "status": str(code),
                     "response_bytes": str(size),
-                    "client_ip": self.client_address[0] if self.client_address else None,
+                    "client_ip": self._client_ip(),
                 }, separators=(",", ":"))
             )
 
