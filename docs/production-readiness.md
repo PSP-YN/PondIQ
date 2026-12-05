@@ -8,7 +8,7 @@
 |---|---|---|
 | Landing page | Static HTML/CSS on GitHub Pages | No live farm integration |
 | Operations application | Browser client using the Python HTTP API | Not a hardened multi-tenant commercial service |
-| Backend | Python HTTP server and SQLite persistence (WAL, full synchronous durability, bounded busy timeout) | Not a horizontally scalable deployment |
+| Backend | FastAPI ASGI application served by Uvicorn (single worker), SQLite persistence (WAL, full synchronous durability, bounded busy timeout) | Single-node only; no multi-worker/shared-state architecture or production field validation |
 | Seed data | Five illustrative ponds, devices, readings, users and alerts | Not measurements from a real hatchery |
 | Simulator | Synthetic pond dynamics, injected faults and simulated commands | No physical DO probe, relay, aerator, or cloud telemetry |
 | ESP32 firmware | Bench proof-of-concept using a potentiometer as a simulated DO input and LED as a relay indicator | No calibrated DO sensor or electrically isolated motor control |
@@ -53,7 +53,7 @@ This is still an initial tenant-enforcement layer, **not a completed enterprise 
 - Baseline request and transport hardening is implemented: JSON bodies are capped at 1 MiB with malformed/truncated payload rejection; responses include `nosniff`, frame denial, referrer and permissions policies; JSON responses are non-cacheable; wildcard CORS is removed for the same-origin UI/API; static-file path containment uses resolved-path checks. Backend-served HTML pages now receive a hash-based script Content Security Policy (no inline-script wildcard); style attributes remain allowed for the current UI. CSV text cells are neutralized against spreadsheet-formula injection. The GitHub Pages static host does not receive these backend response headers and needs a separately reviewed host-level CSP strategy. These controls do not replace a production reverse proxy, TLS, WAF, or an independent security assessment.
 - Login throttling is currently process-local (8 failed attempts per IP/username and 30 per IP per 15 minutes); forwarded client IPs are trusted only when the direct peer belongs to `PONDIQ_TRUSTED_PROXY_CIDRS`, but production still needs shared atomic storage and tested proxy-chain configuration. HTTP access logs now emit structured JSON with request IDs and omit query strings; expand this into security-event logging, monitoring/alerting, dependency scanning, and CSRF protections if cookie authentication is adopted. The user directory and demo reset endpoint require administrator permission. The operations app and simulator no longer auto-login; simulator telemetry streaming requires an explicit account with an appropriate permission.
 - Add farm-level tenant isolation to every query and mutation; role checks alone are not tenant isolation.
-- Do not expose the development HTTP server directly to the public internet. Put a production deployment behind a hardened application server and TLS-terminating reverse proxy.
+- The production container uses FastAPI/Uvicorn behind Caddy. Keep the ASGI service private behind the proxy; the standard-library server is retained for local development only.
 
 ## Delivery phases
 
