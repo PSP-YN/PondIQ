@@ -130,6 +130,11 @@ class LoginRateLimiter:
         if self.redis is not None:
             self.redis.close()
 
+    def ready(self) -> bool:
+        if self.redis is None:
+            return True
+        return bool(self._redis_call(self.redis.ping))
+
     def _redis_call(self, operation):
         try:
             return operation()
@@ -1534,8 +1539,9 @@ def make_handler(app: PondIQApp):
                 try:
                     with app.lock:
                         app.conn.execute("SELECT 1").fetchone()
+                    app.login_limiter.ready()
                     self._send_json(200, {"status": "ready", "service": "PondIQ", "time": utc_now_iso()})
-                except sqlite3.Error:
+                except (sqlite3.Error, RateLimitUnavailable):
                     self._send_json(503, {"status": "not_ready", "service": "PondIQ", "time": utc_now_iso()})
                 return
             if path == "/api/overview":
