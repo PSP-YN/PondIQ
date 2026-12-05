@@ -1,13 +1,19 @@
 import asyncio
+import contextlib
+import io
+import json
+import os
 import ipaddress
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 
 from backend.asgi import create_asgi_app
 from backend.server import PondIQApp, RateLimitUnavailable
+from backend.migrations import main as migration_cli_main
 
 
 class TestPondIQAsgiApplication(unittest.TestCase):
@@ -366,6 +372,36 @@ class TestPondIQAsgiApplication(unittest.TestCase):
             headers=isolated_headers,
         )
         self.assertEqual(cross_tenant_ingest.status_code, 404, cross_tenant_ingest.text)
+
+
+    def test_migration_cli_defaults_to_configured_database_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            configured_path = Path(temp_dir) / "production.db"
+            output = io.StringIO()
+            with patch.dict(os.environ, {"PONDIQ_DB_PATH": str(configured_path)}):
+                with contextlib.redirect_stdout(output):
+                    result = migration_cli_main(["status"])
+
+            self.assertEqual(result, 0)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["database"], str(configured_path.resolve()))
+            self.assertEqual(report["status"], "new_database")
+            self.assertFalse(configured_path.exists())
+
+    def test_migration_cli_explicit_database_overrides_environment(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            configured_path = Path(temp_dir) / "environment.db"
+            explicit_path = Path(temp_dir) / "explicit.db"
+            output = io.StringIO()
+            with patch.dict(os.environ, {"PONDIQ_DB_PATH": str(configured_path)}):
+                with contextlib.redirect_stdout(output):
+                    result = migration_cli_main(["dry-run", "--database", str(explicit_path)])
+
+            self.assertEqual(result, 0)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["database"], str(explicit_path.resolve()))
+            self.assertEqual(report["mode"], "read-only-dry-run")
+
 
 if __name__ == "__main__":
     unittest.main()
