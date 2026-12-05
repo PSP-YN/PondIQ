@@ -1221,9 +1221,9 @@ class PondIQApp:
                 p["current_temp"],
                 p["current_ph"],
                 p["current_tds"],
-                p["current_risk"],
-                p["mode"],
-                p["aerator_feedback"],
+                self._csv_safe_text(p["current_risk"]),
+                self._csv_safe_text(p["mode"]),
+                self._csv_safe_text(p["aerator_feedback"]),
                 p["runtime_hours"],
                 p["energy_kwh"],
             ])
