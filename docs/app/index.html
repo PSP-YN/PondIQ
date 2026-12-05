@@ -225,6 +225,10 @@
             <button class="btn w-full" type="submit" id="btn-login">Sign in</button>
             <button class="btn btn-sm w-full" type="button" id="btn-logout">Sign out</button>
             <p id="auth-status" class="xs muted" role="status" aria-live="polite">Not signed in</p>
+            <div id="farm-switcher" class="grid" style="gap:0.35rem;" hidden>
+              <label for="active-farm-select">Active hatchery</label>
+              <select id="active-farm-select" aria-label="Active hatchery"></select>
+            </div>
           </form>
           <div class="xs muted mt-2 mb-1">Select a demo role to prefill its username</div>
           <div class="grid" style="gap: 0.45rem;" id="role-list"></div>
@@ -269,6 +273,7 @@
       { id: "devices", label: "Devices & Calibration" },
       { id: "reports", label: "Reports & Audit" },
       { id: "integrator", label: "Edge API Sandbox" },
+      { id: "access", label: "Farm Access" },
     ];
 
     let appState = {
@@ -276,6 +281,7 @@
       role: "operator",
       token: null,
       user: null,
+      activeFarmId: null,
       activeTab: "ponds",
       selectedPondId: "pond-03",
       overview: null,
@@ -288,6 +294,7 @@
       const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
       if (appState.token && !headers["X-Device-Key"]) {
         headers["Authorization"] = `Bearer ${appState.token}`;
+        if (appState.activeFarmId) headers["X-Farm-ID"] = appState.activeFarmId;
       }
       const res = await fetch(url, { ...options, headers });
       const contentType = res.headers.get("Content-Type") || "";
@@ -324,7 +331,11 @@
         appState.token = res.token;
         appState.user = res.user;
         appState.deviceKeyOnce = null;
-        appState.role = res.user.role;
+        appState.activeFarmId = res.user.farm_roles?.[0]?.farm_id || res.user.farm_ids?.[0] || null;
+        const activeMembership = res.user.farm_roles?.find((m) => m.farm_id === appState.activeFarmId);
+        appState.role = activeMembership?.role || res.user.role || "operator";
+        appState.user.role = appState.role;
+        appState.user.permissions = ROLE_META.length ? (res.user.permissions || []) : [];
         if (appState.role === "integrator") appState.activeTab = "integrator";
         else if (appState.role === "technician") appState.activeTab = "devices";
         else if (appState.role === "owner") appState.activeTab = "reports";
@@ -354,6 +365,7 @@
       }
       appState.token = null;
       appState.user = null;
+      appState.activeFarmId = null;
       appState.role = "operator";
       appState.users = [];
       appState.deviceKeyOnce = null;
@@ -445,6 +457,27 @@
       document.getElementById("auth-status").textContent = appState.user
         ? `Signed in as ${appState.user.display_name}`
         : appState.authMessage;
+      const farmSwitcher = document.getElementById("farm-switcher");
+      const farmSelect = document.getElementById("active-farm-select");
+      if (farmSwitcher && farmSelect) {
+        const memberships = appState.user?.farm_roles || [];
+        farmSwitcher.hidden = memberships.length < 2;
+        farmSelect.innerHTML = memberships.map((m) =>
+          `<option value="${escapeHtml(m.farm_id)}" ${m.farm_id === appState.activeFarmId ? "selected" : ""}>${escapeHtml(m.farm_name)} · ${escapeHtml(m.role)}</option>`
+        ).join("");
+        farmSelect.onchange = async () => {
+          const selected = memberships.find((m) => m.farm_id === farmSelect.value);
+          if (!selected) return;
+          appState.activeFarmId = selected.farm_id;
+          appState.role = selected.role;
+          appState.user.role = selected.role;
+          appState.user.permissions = ROLE_META.length ? (await apiFetch("/api/auth/me")).user.permissions : [];
+          appState.overview = null;
+          await loadOverview();
+          renderSidebar();
+          renderTabs();
+        };
+      }
 
       const meta = ROLE_META.find((r) => r.key === appState.role);
       document.getElementById("role-badge").textContent = appState.role;
@@ -459,7 +492,9 @@
 
     function renderTabs() {
       const bar = document.getElementById("tab-bar");
-      bar.innerHTML = TABS.map(
+      const visibleTabs = TABS.filter((t) => t.id !== "access" || hasPerm("manage_users"));
+      if (!visibleTabs.some((t) => t.id === appState.activeTab)) appState.activeTab = "ponds";
+      bar.innerHTML = visibleTabs.map(
         (t) => `<button type="button" class="tab-btn ${appState.activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`
       ).join("");
       bar.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -500,6 +535,7 @@
       else if (appState.activeTab === "devices") renderDevicesTab(box);
       else if (appState.activeTab === "reports") renderReportsTab(box);
       else if (appState.activeTab === "integrator") renderIntegratorTab(box);
+      else if (appState.activeTab === "access") renderAccessTab(box);
     }
 
     function renderPondsTab(box) {
@@ -1199,6 +1235,82 @@
         } catch (err) {
           showToast(err.message, "error");
         }
+      });
+    }
+
+    function renderAccessTab(box) {
+      const users = appState.users || [];
+      const roles = ["owner", "manager", "operator", "technician", "admin", "integrator"];
+      box.innerHTML = `
+        <div class="split-2">
+          <div class="card">
+            <h3>Provision Farm User</h3>
+            <p class="xs muted mb-2">Creates a new login and grants access only to the active hatchery. Passwords must be at least 12 characters.</p>
+            <form id="farm-user-form" class="grid" style="gap:0.65rem;">
+              <div><label>Username</label><input name="username" minlength="3" maxlength="80" required autocomplete="off" /></div>
+              <div><label>Display name</label><input name="display_name" minlength="2" maxlength="120" required /></div>
+              <div><label>Temporary password</label><input name="password" type="password" minlength="12" maxlength="200" required autocomplete="new-password" /></div>
+              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${r}">${r}</option>`).join("")}</select></div>
+              <button class="btn btn-primary btn-sm" type="submit">Create user &amp; grant access</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>Membership controls</h3>
+            <p class="xs muted">Roles and permissions are assigned per farm. Removing a membership does not delete the user's account or access to other farms. The last farm administrator cannot be demoted or removed.</p>
+            <div class="xs muted">Active farm: <strong>${escapeHtml(appState.activeFarmId || "—")}</strong></div>
+            <div class="xs muted mt-1">Members: <strong>${users.length}</strong></div>
+          </div>
+        </div>
+        <div class="table-wrap mt-2">
+          <table>
+            <thead><tr><th>User</th><th>Username</th><th>Farm role</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${users.map((u) => `<tr>
+                <td><strong>${escapeHtml(u.display_name)}</strong></td>
+                <td class="mono">${escapeHtml(u.username)}</td>
+                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+                <td><span class="badge ${u.active ? "badge-normal" : "badge-warning"}">${u.active ? "Active" : "Disabled"}</span></td>
+                <td><button class="btn btn-danger btn-sm" type="button" data-member-remove="${escapeHtml(u.id)}" ${u.id === appState.user.id ? "disabled" : ""}>Remove access</button></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+      document.getElementById("farm-user-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.target).entries());
+        try {
+          await apiFetch("/api/users", { method: "POST", body: JSON.stringify(data) });
+          event.target.reset();
+          showToast("Farm user created.");
+          await loadOverview();
+          renderAccessTab(box);
+        } catch (error) { showToast(error.message, "error"); }
+      });
+      box.querySelectorAll("[data-member-role]").forEach((select) => {
+        select.addEventListener("change", async () => {
+          try {
+            await apiFetch("/api/memberships", {
+              method: "POST",
+              body: JSON.stringify({ user_id: select.dataset.memberRole, role: select.value }),
+            });
+            showToast("Farm role updated.");
+            await loadOverview();
+            renderAccessTab(box);
+          } catch (error) { showToast(error.message, "error"); await loadOverview(); }
+        });
+      });
+      box.querySelectorAll("[data-member-remove]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!confirm("Remove this user's access to the active farm? Their account and other farm memberships remain unchanged.")) return;
+          try {
+            await apiFetch(`/api/memberships/${encodeURIComponent(button.dataset.memberRemove)}`, {
+              method: "POST", body: "{}",
+            });
+            showToast("Farm access removed.");
+            await loadOverview();
+            renderAccessTab(box);
+          } catch (error) { showToast(error.message, "error"); }
+        });
       });
     }
 
