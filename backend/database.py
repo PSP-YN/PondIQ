@@ -333,6 +333,7 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
 
     conn.executescript(SCHEMA_SQL)
     with conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
