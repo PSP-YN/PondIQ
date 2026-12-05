@@ -123,6 +123,32 @@
   </header>
 
   <main class="container">
+    <section class="card mb-2" aria-labelledby="sim-auth-title">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+        <div>
+          <span class="eyebrow">Optional backend connection</span>
+          <h3 id="sim-auth-title" class="mt-1 mb-0">Sign in to stream simulator telemetry</h3>
+          <p class="xs muted mb-0">Standalone simulation works without an account. Backend writes require an authenticated operator or integrator session.</p>
+        </div>
+        <span id="sim-auth-status" class="badge badge-neutral">Not signed in</span>
+      </div>
+      <form id="sim-auth-form" class="grid grid-3" style="gap:0.7rem;align-items:end;">
+        <div>
+          <label for="sim-login-username">Username</label>
+          <input id="sim-login-username" name="username" autocomplete="username" required maxlength="80" />
+        </div>
+        <div>
+          <label for="sim-login-password">Password</label>
+          <input id="sim-login-password" name="password" type="password" autocomplete="current-password" required maxlength="200" />
+        </div>
+        <div class="flex gap-1">
+          <button id="sim-login-button" class="btn btn-sm" type="submit">Sign in</button>
+          <button id="sim-logout-button" class="btn btn-sm" type="button">Sign out</button>
+        </div>
+      </form>
+      <p id="sim-auth-feedback" class="xs muted mt-1 mb-0" role="status" aria-live="polite">No credentials are embedded in this page.</p>
+    </section>
+
     <!-- Top Simulation Control Bar -->
     <section class="card mb-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -330,6 +356,7 @@
       backendOnline: false,
       syncEnabled: false,
       apiToken: null,
+      apiUser: null,
       ponds: [],
     };
 
@@ -438,21 +465,75 @@
       renderAll();
     }
 
-    async function ensureOperatorToken() {
-      if (state.apiToken) return state.apiToken;
+    function updateSyncControls() {
+      const button = document.getElementById("btn-sync-toggle");
+      const canStream = state.backendOnline && Boolean(state.apiToken);
+      button.disabled = !canStream;
+      button.textContent = `Stream to SQLite Backend: ${state.syncEnabled ? "ON" : "OFF"}`;
+      button.className = `btn btn-sm w-full ${state.syncEnabled ? "btn-primary" : ""}`;
+      const badge = document.getElementById("sim-auth-status");
+      badge.textContent = state.apiUser ? `Signed in: ${state.apiUser.username}` : "Not signed in";
+      badge.className = state.apiUser ? "badge badge-normal" : "badge badge-neutral";
+    }
+
+    async function signInSimulator(event) {
+      event.preventDefault();
+      const button = document.getElementById("sim-login-button");
+      const username = document.getElementById("sim-login-username").value.trim();
+      const password = document.getElementById("sim-login-password").value;
+      button.disabled = true;
       try {
-        const res = await fetch("/api/auth/login", {
+        const response = await fetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: "integrator", password: "pondiq123" }),
+          body: JSON.stringify({ username, password }),
         });
-        if (!res.ok) return null;
-        const data = await res.json();
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Sign-in failed");
+        const allowed = (data.user.permissions || []).some((permission) =>
+          ["ingest_telemetry", "command_aerator", "manage_faults"].includes(permission)
+        );
+        if (!allowed) {
+          await fetch("/api/auth/logout", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${data.token}` },
+          });
+          throw new Error("This account does not have permission to send telemetry.");
+        }
         state.apiToken = data.token;
-        return state.apiToken;
-      } catch {
-        return null;
+        state.apiUser = data.user;
+        state.syncEnabled = false;
+        document.getElementById("sim-login-password").value = "";
+        document.getElementById("sim-auth-feedback").textContent =
+          "Authenticated. Enable backend streaming when you are ready to send synthetic simulator readings.";
+        updateSyncControls();
+      } catch (error) {
+        document.getElementById("sim-auth-feedback").textContent = error.message;
+        showToast(error.message, "error");
+      } finally {
+        button.disabled = false;
       }
+    }
+
+    async function signOutSimulator(silent = false) {
+      if (state.apiToken) {
+        try {
+          await fetch("/api/auth/logout", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${state.apiToken}` },
+          });
+        } catch {}
+      }
+      state.apiToken = null;
+      state.apiUser = null;
+      state.syncEnabled = false;
+      updateSyncControls();
+      document.getElementById("sim-auth-feedback").textContent = "Signed out. Simulation remains available in standalone mode.";
+      if (!silent) showToast("Simulator signed out.");
+    }
+
+    async function ensureOperatorToken() {
+      return state.apiToken;
     }
 
     async function pushTelemetryPacket(pond, silent = false) {
@@ -462,7 +543,7 @@
       }
       const token = await ensureOperatorToken();
       if (!token) {
-        if (!silent) showToast("Could not authenticate with backend API.", "error");
+        if (!silent) showToast("Sign in with an authorised operator or integrator account before streaming.", "warning");
         return;
       }
       try {
@@ -484,11 +565,16 @@
             source: "WEB_SIMULATOR",
           }),
         });
-        if (res.ok && !silent) {
-          showToast(`Pushed ${pond.code} telemetry packet to SQLite backend.`);
+        if (res.status === 401) {
+          await signOutSimulator(true);
+          document.getElementById("sim-auth-feedback").textContent = "Session expired. Sign in again before streaming.";
+          if (!silent) showToast("Session expired. Sign in again.", "warning");
+          return;
         }
+        if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
+        if (!silent) showToast(`Pushed synthetic ${pond.code} telemetry packet to SQLite backend.`);
       } catch (e) {
-        if (!silent) showToast("Failed to reach backend API.", "error");
+        if (!silent) showToast(e.message || "Failed to reach backend API.", "error");
       }
     }
 
@@ -608,6 +694,7 @@
         badge.textContent = "Backend Available";
         badge.className = "badge badge-normal";
       }
+      updateSyncControls();
     });
 
     let timer = setInterval(() => {
@@ -668,18 +755,22 @@
       showToast("Fleet reset to initial hatchery conditions.");
     });
 
-    document.getElementById("btn-sync-toggle").addEventListener("click", (e) => {
+    document.getElementById("btn-sync-toggle").addEventListener("click", () => {
       if (!state.backendOnline) {
         showToast("Start the Python backend server to stream telemetry to SQLite.", "warning");
         return;
       }
-      state.syncEnabled = !state.syncEnabled;
-      e.target.textContent = `Stream to SQLite Backend: ${state.syncEnabled ? "ON" : "OFF"}`;
-      e.target.className = `btn btn-sm w-full ${state.syncEnabled ? "btn-primary" : ""}`;
-      if (state.syncEnabled) {
-        pushTelemetryPacket(getSelectedPond(), false);
+      if (!state.apiToken) {
+        showToast("Sign in before enabling backend streaming.", "warning");
+        return;
       }
+      state.syncEnabled = !state.syncEnabled;
+      updateSyncControls();
+      if (state.syncEnabled) pushTelemetryPacket(getSelectedPond(), false);
     });
+
+    document.getElementById("sim-auth-form").addEventListener("submit", signInSimulator);
+    document.getElementById("sim-logout-button").addEventListener("click", () => signOutSimulator());
 
     // ESP32 Twin & Contextual Sliders
     document.getElementById("slider-do").addEventListener("input", (e) => {
