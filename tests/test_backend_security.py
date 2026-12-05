@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from backend.database import hash_device_api_key
 from backend.server import PondIQApp
 
 
@@ -20,6 +21,42 @@ class TestBackendSecretExposure(unittest.TestCase):
         self.assertTrue(overview["devices"])
         for device in overview["devices"]:
             self.assertNotIn("api_key", device)
+
+    def test_device_key_is_hashed_at_rest_and_returned_once(self):
+        admin = self.app.login("admin", "pondiq123")
+        status, result = self.app.register_device(
+            {"pond_id": "pond-01", "hardware_id": "PONDIQ-TEST-01"}, admin["user"]
+        )
+        self.assertEqual(status, 201)
+        raw_key = result["api_key_once"]
+        self.assertTrue(raw_key.startswith("pk_live_"))
+        self.assertNotIn("api_key", result["device"])
+        self.assertNotIn("api_key_hash", result["device"])
+
+        row = self.app.conn.execute(
+            "SELECT api_key, api_key_hash FROM devices WHERE hardware_id = ?",
+            ("PONDIQ-TEST-01",),
+        ).fetchone()
+        self.assertEqual(row["api_key"], "")
+        self.assertEqual(row["api_key_hash"], hash_device_api_key(raw_key))
+        authenticated = self.app.authenticate_device(raw_key)
+        self.assertIsNotNone(authenticated)
+        self.assertEqual(authenticated["hardware_id"], "PONDIQ-TEST-01")
+
+    def test_legacy_plaintext_device_key_is_migrated_on_authentication(self):
+        self.app.conn.execute(
+            "UPDATE devices SET api_key = ?, api_key_hash = NULL WHERE hardware_id = ?",
+            ("legacy-device-key", "PONDIQ-ESP32-01"),
+        )
+        self.app.conn.commit()
+        authenticated = self.app.authenticate_device("legacy-device-key")
+        self.assertIsNotNone(authenticated)
+        row = self.app.conn.execute(
+            "SELECT api_key, api_key_hash FROM devices WHERE hardware_id = ?",
+            ("PONDIQ-ESP32-01",),
+        ).fetchone()
+        self.assertEqual(row["api_key"], "")
+        self.assertEqual(row["api_key_hash"], hash_device_api_key("legacy-device-key"))
 
     def test_legacy_demo_password_is_upgraded_after_successful_login(self):
         legacy_hash = hashlib.sha256(
