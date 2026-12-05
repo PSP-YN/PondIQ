@@ -22,6 +22,7 @@ from backend.database import (
     ROLE_PERMISSIONS,
     append_audit,
     hash_password,
+    hash_device_api_key,
     verify_password,
     init_db,
     seed_demo_data,
@@ -69,10 +70,27 @@ class PondIQApp:
         if not api_key:
             return None
         with self.lock:
+            key_hash = hash_device_api_key(api_key)
             row = self.conn.execute(
+                "SELECT * FROM devices WHERE api_key_hash = ?", (key_hash,)
+            ).fetchone()
+            if row:
+                return dict(row)
+            # Compatibility migration for a device credential stored by an older version.
+            legacy = self.conn.execute(
                 "SELECT * FROM devices WHERE api_key = ?", (api_key,)
             ).fetchone()
-            return dict(row) if row else None
+            if not legacy:
+                return None
+            self.conn.execute(
+                "UPDATE devices SET api_key_hash = ?, api_key = '' WHERE id = ?",
+                (key_hash, legacy["id"]),
+            )
+            self.conn.commit()
+            migrated = self.conn.execute(
+                "SELECT * FROM devices WHERE id = ?", (legacy["id"],)
+            ).fetchone()
+            return dict(migrated) if migrated else None
 
     def login(self, username: str, password: str) -> Optional[dict[str, Any]]:
         with self.lock:
@@ -760,10 +778,10 @@ class PondIQApp:
             now = utc_now_iso()
             self.conn.execute(
                 """
-                INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol, firmware_version, status, last_heartbeat, api_key, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'ONLINE', ?, ?, ?)
+                INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol, firmware_version, status, last_heartbeat, api_key, api_key_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'ONLINE', ?, '', ?, ?)
                 """,
-                (dev_id, pond_id, hardware_id, device_type, protocol, firmware, now, api_key, now),
+                (dev_id, pond_id, hardware_id, device_type, protocol, firmware, now, hash_device_api_key(api_key), now),
             )
             append_audit(
                 self.conn,
@@ -777,7 +795,9 @@ class PondIQApp:
             )
             self.conn.commit()
             created = dict(self.conn.execute("SELECT * FROM devices WHERE id = ?", (dev_id,)).fetchone())
-            return 201, {"device": created}
+            created.pop("api_key", None)
+            created.pop("api_key_hash", None)
+            return 201, {"device": created, "api_key_once": api_key}
 
     def create_handover(
         self, payload: dict[str, Any], user: dict[str, Any]
