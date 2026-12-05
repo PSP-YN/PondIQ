@@ -196,6 +196,7 @@ class PondIQApp:
 
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         self.db_path = Path(db_path)
+        self.demo_reset_enabled = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
         self.lock = threading.RLock()
         redis_url = os.environ.get("PONDIQ_REDIS_URL", "").strip()
         if redis_url:
@@ -1365,6 +1366,8 @@ class PondIQApp:
         return buf.getvalue()
 
     def reset_demo(self) -> dict[str, Any]:
+        if not self.demo_reset_enabled:
+            raise PermissionError("Demo reset is disabled in production")
         with self.lock:
             for table in [
                 "audit_logs",
@@ -1719,6 +1722,9 @@ def make_handler(app: PondIQApp):
             if path == "/api/reset-demo":
                 user = self._require_permission("manage_users")
                 if not user:
+                    return
+                if not app.demo_reset_enabled:
+                    self._send_json(403, {"error": "Demo reset is disabled in production"})
                     return
                 with app.lock:
                     farm_count = app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
