@@ -1249,14 +1249,19 @@ def make_handler(app: PondIQApp):
             # Keep server output clean during tests and runs
             return
 
+        def end_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+            self.send_header("Permissions-Policy", "camera=(), geolocation=(), microphone=()")
+            super().end_headers()
+
         def _send_json(self, status: int, data: Any) -> None:
             body = json.dumps(data).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key, X-Farm-ID")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
 
@@ -1265,7 +1270,6 @@ def make_handler(app: PondIQApp):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
@@ -1333,10 +1337,8 @@ def make_handler(app: PondIQApp):
             return user
 
         def do_OPTIONS(self) -> None:
+            # Same-origin UI/API only; configure explicit origins if deployment changes.
             self.send_response(HTTPStatus.NO_CONTENT)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key, X-Farm-ID")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.end_headers()
 
         def do_GET(self) -> None:
@@ -1395,8 +1397,11 @@ def make_handler(app: PondIQApp):
             path = parsed.path
             try:
                 payload = self._read_json()
-            except Exception as exc:
-                self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+            except RequestBodyTooLarge as exc:
+                self._send_json(413, {"error": "Request body exceeds the 1 MiB limit"})
+                return
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                self._send_json(400, {"error": f"Invalid JSON request: {exc}"})
                 return
 
             if path == "/api/auth/login":
