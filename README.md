@@ -15,14 +15,14 @@ PondIQ is an engineering prototype exploring a freshwater hatchery operations an
 
 ## Quick Start
 
-### 1. Run the Full-Stack Server (Recommended)
+### 1. Run the local development demo
 ```bash
 python -m backend.server --port 8080
 ```
 Then open:
 - Landing Page: `http://127.0.0.1:8080/`
 - Interactive Simulator: `http://127.0.0.1:8080/simulator/`
-- Live Operations Platform: `http://127.0.0.1:8080/app/`
+- Operations App: `http://127.0.0.1:8080/app/`
 
 ### 2. Run Automated Tests
 ```bash
@@ -48,7 +48,7 @@ The operations app and simulator backend streaming require explicit username/pas
 
 ## Engineering readiness
 
-See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria.
+See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
 
 
 ## Documentation and startup plan
