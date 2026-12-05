@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import hashlib
 import io
@@ -10,6 +11,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -40,6 +42,29 @@ MAX_REQUEST_BODY_BYTES = 1024 * 1024
 class RequestBodyTooLarge(ValueError):
     pass
 
+
+def build_content_security_policy(html_content: str) -> str:
+    """Allow only same-origin scripts and hashes of this document's inline scripts."""
+    script_hashes = []
+    for attributes, body in re.findall(r"<script\\b([^>]*)>([\\s\\S]*?)</script>", html_content, re.IGNORECASE):
+        if re.search(r"\\bsrc\\s*=", attributes, re.IGNORECASE) or not body.strip():
+            continue
+        digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
+        script_hashes.append("'sha256-" + digest + "'")
+    script_sources = " ".join(["'self'", *script_hashes])
+    return (
+        "default-src 'self'; "
+        + "script-src " + script_sources + "; "
+        + "style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data:; "
+        + "font-src 'self' data:; "
+        + "connect-src 'self'; "
+        + "media-src 'self'; "
+        + "object-src 'none'; "
+        + "base-uri 'self'; "
+        + "frame-ancestors 'none'; "
+        + "form-action 'self'"
+    )
 
 class LoginRateLimiter:
     """Process-local sliding-window limiter for password-login attempts.
@@ -1259,6 +1284,7 @@ def make_handler(app: PondIQApp):
 
         def handle_one_request(self) -> None:
             self.request_id = secrets.token_hex(16)
+            self.response_csp = None
             super().handle_one_request()
 
         def log_message(self, format: str, *args: Any) -> None:
@@ -1280,6 +1306,8 @@ def make_handler(app: PondIQApp):
 
         def end_headers(self) -> None:
             self.send_header("X-Request-ID", getattr(self, "request_id", "unknown"))
+            if getattr(self, "response_csp", None):
+                self.send_header("Content-Security-Policy", self.response_csp)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -1705,6 +1733,8 @@ def make_handler(app: PondIQApp):
 
             mime, _ = mimetypes.guess_type(str(target))
             content = target.read_bytes()
+            if (mime or "").startswith("text/html"):
+                self.response_csp = build_content_security_policy(content.decode("utf-8", errors="replace"))
             self.send_response(200)
             self.send_header("Content-Type", mime or "application/octet-stream")
             self.send_header("Content-Length", str(len(content)))
