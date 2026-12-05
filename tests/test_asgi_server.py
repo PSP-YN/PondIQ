@@ -106,5 +106,142 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(response.json()["error"], "Unknown endpoint /api/not-a-route")
 
 
+    def test_device_telemetry_alert_recovery_and_handover_route_parity(self):
+        admin_token = self._login("admin")
+        operator_token = self._login("operator")
+        manager_token = self._login("manager")
+        technician_token = self._login("technician")
+
+        status = self._request(
+            "POST", "/api/devices",
+            json={"pond_id": "pond-01", "hardware_id": "ASGI-ESP32-TEST01"},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(status.status_code, 201, status.text)
+        device_id = status.json()["device"]["id"]
+        device_key = status.json()["api_key_once"]
+
+        critical = self._request(
+            "POST", "/api/telemetry",
+            json={"do_mg_l": 2.4, "temp_c": 28.5, "ph": 7.2, "tds_ppm": 350},
+            headers={"X-Device-Key": device_key},
+        )
+        self.assertEqual(critical.status_code, 200, critical.text)
+        self.assertEqual(critical.json()["pond"]["aerator_feedback"], "UNVERIFIED")
+        alert_id = critical.json()["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+
+        acknowledged = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            json={"note": "Operator inspected pond"},
+            headers={"Authorization": f"Bearer {operator_token}"},
+        )
+        self.assertEqual(acknowledged.status_code, 200, acknowledged.text)
+
+        recovered = self._request(
+            "POST", "/api/telemetry",
+            json={"do_mg_l": 5.6, "temp_c": 28.0, "ph": 7.3, "tds_ppm": 348},
+            headers={"X-Device-Key": device_key},
+        )
+        self.assertEqual(recovered.status_code, 200, recovered.text)
+
+        verified = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify",
+            json={"note": "Recovery verified against current reading"},
+            headers={"Authorization": f"Bearer {operator_token}"},
+        )
+        self.assertEqual(verified.status_code, 200, verified.text)
+        self.assertEqual(verified.json()["alert"]["status"], "RESOLVED")
+
+        calibration = self._request(
+            "POST", "/api/calibrations",
+            json={
+                "device_id": device_id,
+                "parameter": "DO (mg/L)",
+                "reference_value": 8.2,
+                "measured_value": 8.05,
+                "notes": "ASGI route contract test",
+            },
+            headers={"Authorization": f"Bearer {technician_token}"},
+        )
+        self.assertEqual(calibration.status_code, 201, calibration.text)
+
+        handover = self._request(
+            "POST", "/api/handovers",
+            json={
+                "shift_name": "Day to Night",
+                "incoming_user": "Night operator",
+                "priority_ponds": "P-01",
+                "summary": "ASGI route contract test",
+            },
+            headers={"Authorization": f"Bearer {manager_token}"},
+        )
+        self.assertEqual(handover.status_code, 201, handover.text)
+
+        overview = self._request(
+            "GET", "/api/overview",
+            headers={"Authorization": f"Bearer {manager_token}"},
+        )
+        self.assertEqual(overview.status_code, 200, overview.text)
+        events = {event["event_type"] for event in overview.json()["audit_logs"]}
+        self.assertIn("ALERT_TRIGGERED", events)
+        self.assertIn("RECOVERY_VERIFIED", events)
+        self.assertIn("CALIBRATION", events)
+        self.assertIn("SHIFT_HANDOVER", events)
+
+    def test_membership_and_device_key_lifecycle_routes(self):
+        admin_token = self._login("admin")
+        created = self._request(
+            "POST", "/api/users",
+            json={
+                "username": "asgi_member",
+                "display_name": "ASGI Member",
+                "password": "a-strong-test-password",
+                "role": "operator",
+            },
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        user_id = created.json()["user"]["id"]
+
+        changed = self._request(
+            "POST", "/api/memberships",
+            json={"user_id": user_id, "role": "manager"},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(changed.status_code, 200, changed.text)
+
+        removed = self._request(
+            "POST", f"/api/memberships/{user_id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(removed.status_code, 200, removed.text)
+
+        registered = self._request(
+            "POST", "/api/devices",
+            json={"pond_id": "pond-01", "hardware_id": "ASGI-KEY-TEST01"},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(registered.status_code, 201, registered.text)
+        device_id = registered.json()["device"]["id"]
+        first_key = registered.json()["api_key_once"]
+
+        rotated = self._request(
+            "POST", f"/api/devices/{device_id}/rotate-key",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(rotated.status_code, 200, rotated.text)
+        second_key = rotated.json()["api_key_once"]
+        self.assertNotEqual(first_key, second_key)
+        self.assertIsNone(self.pond_app.authenticate_device(first_key))
+        self.assertIsNotNone(self.pond_app.authenticate_device(second_key))
+
+        revoked = self._request(
+            "POST", f"/api/devices/{device_id}/revoke-key",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertIsNone(self.pond_app.authenticate_device(second_key))
+
 if __name__ == "__main__":
     unittest.main()
