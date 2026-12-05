@@ -297,6 +297,29 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertEqual(status, 404)
 
+    def test_telemetry_only_integrator_cannot_override_legacy_api_control_policy(self):
+        token = self._login("integrator")
+        status, _ = self._request(
+            "POST",
+            "/api/telemetry",
+            {
+                "pond_id": "P-01",
+                "device_id": "dev-esp32-01",
+                "do_mg_l": 7.0,
+                "mode": "MANUAL",
+                "manual_aerator_on": True,
+                "fault_injected": True,
+            },
+            {"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+        pond = self.app.conn.execute(
+            "SELECT mode, aerator_commanded, fault_active FROM ponds WHERE id = 'pond-01'"
+        ).fetchone()
+        self.assertEqual(pond["mode"], "AUTO")
+        self.assertEqual(pond["aerator_commanded"], 0)
+        self.assertEqual(pond["fault_active"], 0)
+
     def test_command_state_is_not_reported_as_physical_feedback(self):
         manager_tok = self._login("manager")
         status, result = self._request(
