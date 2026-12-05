@@ -3,6 +3,7 @@ import socket
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -333,6 +334,19 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         with urlopen(preflight, timeout=3) as response:
             self.assertEqual(response.status, 204)
             self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+
+    def test_static_file_server_blocks_sibling_prefix_traversal(self):
+        from backend import server as server_module
+        root = Path(self.temp_dir.name) / "docs"
+        sibling = Path(self.temp_dir.name) / "docs-private"
+        root.mkdir()
+        sibling.mkdir()
+        (sibling / "secret.txt").write_text("private", encoding="utf-8")
+        with patch.object(server_module, "DOCS_DIR", root):
+            request = Request(self.base_url + "/../docs-private/secret.txt")
+            with self.assertRaises(HTTPError) as caught:
+                urlopen(request, timeout=3)
+            self.assertEqual(caught.exception.code, 403)
 
 if __name__ == "__main__":
     unittest.main()
