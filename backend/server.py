@@ -6,6 +6,7 @@ import argparse
 import base64
 import csv
 import hashlib
+import ipaddress
 import io
 import json
 import logging
@@ -117,6 +118,12 @@ class PondIQApp:
         self.db_path = Path(db_path)
         self.lock = threading.RLock()
         self.login_limiter = LoginRateLimiter()
+        configured_proxies = os.environ.get("PONDIQ_TRUSTED_PROXY_CIDRS", "")
+        self.trusted_proxy_networks = tuple(
+            ipaddress.ip_network(value.strip(), strict=False)
+            for value in configured_proxies.split(",")
+            if value.strip()
+        )
         self.conn = init_db(self.db_path, seed=seed)
 
     def close(self) -> None:
@@ -1351,6 +1358,28 @@ def make_handler(app: PondIQApp):
                 raise ValueError("JSON request body must be an object")
             return payload
 
+        def _client_ip(self) -> str:
+            remote = self.client_address[0] if self.client_address else "unknown"
+            try:
+                remote_ip = ipaddress.ip_address(remote)
+            except ValueError:
+                return "unknown"
+            if not any(remote_ip in network for network in app.trusted_proxy_networks):
+                return str(remote_ip)
+
+            forwarded = self.headers.get("X-Forwarded-For", "")
+            if not forwarded:
+                return str(remote_ip)
+            try:
+                chain = [ipaddress.ip_address(item.strip()) for item in forwarded.split(",")]
+            except ValueError:
+                return str(remote_ip)
+            for candidate in reversed(chain + [remote_ip]):
+                if any(candidate in network for network in app.trusted_proxy_networks):
+                    continue
+                return str(candidate)
+            return str(remote_ip)
+
         def _current_user(self) -> Optional[dict[str, Any]]:
             auth = self.headers.get("Authorization", "")
             if not auth.startswith("Bearer "):
@@ -1476,7 +1505,7 @@ def make_handler(app: PondIQApp):
             if path == "/api/auth/login":
                 username = str(payload.get("username") or "")
                 password = str(payload.get("password") or "")
-                client_ip = self.client_address[0] if self.client_address else "unknown"
+                client_ip = self._client_ip()
                 allowed, retry_after = app.login_limiter.check(client_ip, username)
                 if not allowed:
                     body = json.dumps({"error": "Too many login attempts. Try again later.", "retry_after_seconds": retry_after}).encode("utf-8")
