@@ -67,21 +67,80 @@ def build_content_security_policy(html_content: str) -> str:
         + "form-action 'self'"
     )
 
-class LoginRateLimiter:
-    """Process-local sliding-window limiter for password-login attempts.
+class RateLimitUnavailable(RuntimeError):
+    """Raised when the configured shared login limiter cannot be reached."""
 
-    Production deployments with multiple workers/instances must use a shared
-    store (for example Redis) so limits cannot be bypassed across processes.
+
+class LoginRateLimiter:
+    """Sliding-window login limiter with an optional shared Redis backend."""
+
+    _CHECK_SCRIPT = """
+    local now = redis.call('TIME')
+    local now_ms = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
+    local window_ms = tonumber(ARGV[1])
+    local retry_after = 0
+    for i = 1, 2 do
+        redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now_ms - window_ms)
+        if redis.call('ZCARD', KEYS[i]) >= tonumber(ARGV[i + 1]) then
+            local oldest = redis.call('ZRANGE', KEYS[i], 0, 0, 'WITHSCORES')
+            if oldest[2] then
+                local remaining = math.ceil((tonumber(oldest[2]) + window_ms - now_ms) / 1000)
+                if remaining > retry_after then retry_after = remaining end
+            end
+        end
+    end
+    return retry_after
     """
 
-    def __init__(self, window_seconds: int = 900, ip_limit: int = 30, identity_limit: int = 8) -> None:
+    _RECORD_SCRIPT = """
+    local now = redis.call('TIME')
+    local now_ms = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
+    local window_ms = tonumber(ARGV[1])
+    local member = tostring(now_ms) .. ':' .. ARGV[2]
+    for i = 1, 2 do
+        redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now_ms - window_ms)
+        redis.call('ZADD', KEYS[i], now_ms, member .. ':' .. tostring(i))
+        redis.call('PEXPIRE', KEYS[i], window_ms * 2)
+    end
+    return 1
+    """
+
+    def __init__(
+        self,
+        window_seconds: int = 900,
+        ip_limit: int = 30,
+        identity_limit: int = 8,
+        redis_client: Any = None,
+    ) -> None:
         self.window_seconds = window_seconds
         self.ip_limit = ip_limit
         self.identity_limit = identity_limit
+        self.redis = redis_client
         self.lock = threading.Lock()
         self.attempts: dict[str, list[float]] = {}
 
+    @staticmethod
+    def _redis_keys(ip_address: str, username: str) -> tuple[str, str]:
+        ip_hash = hashlib.sha256(ip_address.encode("utf-8")).hexdigest()
+        identity = f"{ip_address}\\0{username.strip().lower()[:80]}"
+        identity_hash = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        return f"pondiq:login:ip:{ip_hash}", f"pondiq:login:identity:{identity_hash}"
+
+    def _redis_call(self, operation):
+        try:
+            return operation()
+        except Exception as exc:
+            raise RateLimitUnavailable("Shared login rate-limit backend is unavailable") from exc
+
     def check(self, ip_address: str, username: str) -> tuple[bool, int]:
+        if self.redis is not None:
+            keys = self._redis_keys(ip_address, username)
+            retry_after = int(self._redis_call(lambda: self.redis.eval(
+                self._CHECK_SCRIPT, 2, *keys, self.window_seconds * 1000,
+                self.ip_limit, self.identity_limit,
+            )))
+            return retry_after == 0, retry_after
+
         now = time.monotonic()
         keys = (f"ip:{ip_address}", f"identity:{ip_address}:{username.strip().lower()[:80]}")
         with self.lock:
@@ -99,6 +158,13 @@ class LoginRateLimiter:
             return retry_after == 0, retry_after
 
     def record_failure(self, ip_address: str, username: str) -> None:
+        if self.redis is not None:
+            keys = self._redis_keys(ip_address, username)
+            self._redis_call(lambda: self.redis.eval(
+                self._RECORD_SCRIPT, 2, *keys, self.window_seconds * 1000, secrets.token_hex(12)
+            ))
+            return
+
         now = time.monotonic()
         keys = (f"ip:{ip_address}", f"identity:{ip_address}:{username.strip().lower()[:80]}")
         with self.lock:
@@ -106,6 +172,11 @@ class LoginRateLimiter:
                 self.attempts.setdefault(key, []).append(now)
 
     def clear_identity(self, ip_address: str, username: str) -> None:
+        if self.redis is not None:
+            identity_key = self._redis_keys(ip_address, username)[1]
+            self._redis_call(lambda: self.redis.delete(identity_key))
+            return
+
         key = f"identity:{ip_address}:{username.strip().lower()[:80]}"
         with self.lock:
             self.attempts.pop(key, None)
@@ -117,7 +188,26 @@ class PondIQApp:
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         self.db_path = Path(db_path)
         self.lock = threading.RLock()
-        self.login_limiter = LoginRateLimiter()
+        redis_url = os.environ.get("PONDIQ_REDIS_URL", "").strip()
+        if redis_url:
+            from redis import Redis
+
+            redis_client = Redis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_connect_timeout=2,
+                socket_timeout=2,
+                health_check_interval=30,
+            )
+            try:
+                redis_client.ping()
+            except Exception as exc:
+                raise RuntimeError("Configured Redis login limiter is unavailable") from exc
+            self.login_limiter = LoginRateLimiter(redis_client=redis_client)
+        elif os.environ.get("PONDIQ_ENV", "development").strip().lower() == "production":
+            raise RuntimeError("PONDIQ_REDIS_URL is required in production")
+        else:
+            self.login_limiter = LoginRateLimiter()
         configured_proxies = os.environ.get("PONDIQ_TRUSTED_PROXY_CIDRS", "")
         self.trusted_proxy_networks = tuple(
             ipaddress.ip_network(value.strip(), strict=False)
