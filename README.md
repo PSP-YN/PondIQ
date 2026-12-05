@@ -30,7 +30,7 @@ python -m unittest discover -s tests -v
 ```
 
 ### 3. Demo Role Credentials
-All demo accounts use password `pondiq123` (and the Operations App includes a one-click role switcher):
+All demo accounts use password `pondiq123` (role shortcuts only prefill the username; sign-in remains explicit):
 - `operator` (Pond Operator)
 - `manager` (Hatchery Manager)
 - `owner` (Farm Owner)
