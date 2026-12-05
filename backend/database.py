@@ -19,7 +19,6 @@ from backend.control_logic import (
 )
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "pondiq.db"
-SCHEMA_VERSION = 1
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": {
@@ -402,10 +401,25 @@ def _migration_1_baseline(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
 
 
+def _migration_2_unverified_actuator_feedback(conn: sqlite3.Connection) -> None:
+    """Remove legacy claims of physical confirmation without independent feedback."""
+    for table, column in (
+        ("ponds", "aerator_feedback"),
+        ("readings", "aerator_feedback"),
+        ("commands", "feedback_state"),
+    ):
+        conn.execute(
+            f"UPDATE {table} SET {column} = 'UNVERIFIED' "
+            f"WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
+        )
+    conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (1, "Baseline schema and legacy data upgrades", _migration_1_baseline),
+    (2, "Downgrade unverified actuator feedback claims", _migration_2_unverified_actuator_feedback),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
