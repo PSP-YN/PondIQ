@@ -53,16 +53,87 @@ def backup_database(source_path: Path | str, destination_path: Path | str) -> Pa
     return destination
 
 
+
+def restore_database(
+    backup_path: Path | str,
+    destination_path: Path | str,
+    *,
+    replace: bool = False,
+) -> Path:
+    """Restore a verified backup to a new database file using atomic publication.
+
+    The destination must not be an open/active database. Existing files are
+    preserved unless the caller explicitly opts in with replace=True.
+    """
+    source = Path(backup_path).expanduser().resolve()
+    destination = Path(destination_path).expanduser().resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"Backup does not exist: {source}")
+    if source == destination:
+        raise ValueError("Restore destination must differ from the backup")
+    if destination.exists() and not replace:
+        raise FileExistsError(f"Refusing to overwrite existing database: {destination}")
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.restore")
+    source_conn = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=10)
+    target_conn = sqlite3.connect(temporary, timeout=10)
+    try:
+        source_integrity = source_conn.execute("PRAGMA integrity_check").fetchone()[0]
+        if source_integrity != "ok":
+            raise sqlite3.DatabaseError(f"Source backup integrity check failed: {source_integrity}")
+        source_fk_errors = source_conn.execute("PRAGMA foreign_key_check").fetchall()
+        if source_fk_errors:
+            raise sqlite3.DatabaseError(
+                f"Source backup contains {len(source_fk_errors)} foreign-key violation(s)"
+            )
+        source_conn.backup(target_conn)
+        target_integrity = target_conn.execute("PRAGMA integrity_check").fetchone()[0]
+        if target_integrity != "ok":
+            raise sqlite3.DatabaseError(f"Restored database integrity check failed: {target_integrity}")
+        target_fk_errors = target_conn.execute("PRAGMA foreign_key_check").fetchall()
+        if target_fk_errors:
+            raise sqlite3.DatabaseError(
+                f"Restored database contains {len(target_fk_errors)} foreign-key violation(s)"
+            )
+        target_conn.commit()
+    except Exception:
+        target_conn.close()
+        source_conn.close()
+        temporary.unlink(missing_ok=True)
+        raise
+    else:
+        target_conn.close()
+        source_conn.close()
+
+    os.chmod(temporary, 0o600)
+    if destination.exists() and not replace:
+        temporary.unlink(missing_ok=True)
+        raise FileExistsError(f"Refusing to overwrite existing database: {destination}")
+    os.replace(temporary, destination)
+    return destination
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Create a verified PondIQ SQLite backup")
     parser.add_argument("--source", default=str(DEFAULT_DB_PATH), help="SQLite database file")
-    parser.add_argument("--destination-dir", required=True, help="Directory for the new backup")
+    subparsers = parser.add_subparsers(dest="operation", required=True)
+    backup_parser = subparsers.add_parser("create", help="Create an integrity-checked backup")
+    backup_parser.add_argument("--source", default=str(DEFAULT_DB_PATH), help="SQLite database file")
+    backup_parser.add_argument("--destination-dir", required=True, help="Directory for the new backup")
+    restore_parser = subparsers.add_parser("restore", help="Restore a backup to a separate database file")
+    restore_parser.add_argument("--backup", required=True, help="Verified backup file")
+    restore_parser.add_argument("--destination", required=True, help="New or inactive destination database file")
+    restore_parser.add_argument("--replace", action="store_true", help="Explicitly replace an existing destination")
     args = parser.parse_args()
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    destination = Path(args.destination_dir) / f"pondiq-{timestamp}.sqlite3"
-    result = backup_database(args.source, destination)
-    print(f"Verified backup created: {result}")
+    if args.operation == "create":
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        destination = Path(args.destination_dir) / f"pondiq-{timestamp}.sqlite3"
+        result = backup_database(args.source, destination)
+        print(f"Verified backup created: {result}")
+    else:
+        result = restore_database(args.backup, args.destination, replace=args.replace)
+        print(f"Verified restore created: {result}")
 
 
 if __name__ == "__main__":
