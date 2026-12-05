@@ -781,7 +781,7 @@
         <div class="table-wrap mb-2">
           <table>
             <thead>
-              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Status</th><th>Device API Key</th><th>Heartbeat</th></tr>
+              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Status</th><th>Credential</th><th>Heartbeat</th></tr>
             </thead>
             <tbody>
               ${devices
@@ -791,7 +791,7 @@
                     <td>${d.pond_code} · ${d.pond_name}</td>
                     <td class="xs muted">${d.protocol}</td>
                     <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
-                    <td class="mono xs">${d.api_key}</td>
+                    <td class="xs muted">Secret not exposed</td>
                     <td class="xs muted">${formatTimeShort(d.last_heartbeat)}</td>
                   </tr>`
                 )
