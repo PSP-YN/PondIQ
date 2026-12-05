@@ -1,4 +1,5 @@
 import json
+import socket
 import tempfile
 import threading
 import unittest
@@ -304,12 +305,17 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
 
 
     def test_request_body_size_limit_returns_413(self):
-        body = b"{" + (b" " * (1024 * 1024)) + b"}"
-        request = Request(self.base_url + "/api/auth/login", data=body, headers={"Content-Type": "application/json"}, method="POST")
-        with self.assertRaises(HTTPError) as caught:
-            urlopen(request, timeout=3)
-        self.assertEqual(caught.exception.code, 413)
-        self.assertIn("1 MiB", caught.exception.read().decode("utf-8"))
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as client:
+            client.sendall((
+                "POST /api/auth/login HTTP/1.1\r\n"
+                "Host: localhost\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: 1048577\r\n"
+                "Connection: close\r\n\r\n"
+            ).encode("ascii"))
+            response = client.recv(4096)
+        self.assertIn(b"413", response.split(b"\r\n", 1)[0])
+        self.assertIn(b"1 MiB", response)
 
     def test_json_api_responses_include_baseline_security_headers(self):
         with urlopen(self.base_url + "/api/health", timeout=3) as response:
