@@ -54,7 +54,7 @@ The engineering branch CI run #178 passed the Python tests, three JavaScript syn
 
 - No real hatchery pilot or independently measured field data.
 - No installed or calibrated dissolved-oxygen probe in the current demonstration.
-- No physical aerator actuation, independent relay feedback, or certified safety system.
+- No physical aerator actuation, independent relay feedback, or certified safety system. Software commands are explicitly labelled `UNVERIFIED`.
 - No measured electricity savings, stock survival improvement, mortality reduction, or labour savings.
 - No validated predictive model or production AI capability.
 - No paying customers, signed contracts, recurring revenue, or customer retention evidence.
