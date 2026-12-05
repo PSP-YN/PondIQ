@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import mimetypes
@@ -172,7 +173,7 @@ class PondIQApp:
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token = ? AND s.expires_at > ? AND u.active = 1
                 """,
-                (token, utc_now_iso()),
+                (hashlib.sha256(token.encode("utf-8")).hexdigest(), utc_now_iso()),
             ).fetchone()
             if not row:
                 return None
@@ -240,7 +241,7 @@ class PondIQApp:
             token = secrets.token_urlsafe(24)
             self.conn.execute(
                 "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-                (token, row["id"], utc_now_iso(), utc_now_iso(720)),
+                (hashlib.sha256(token.encode("utf-8")).hexdigest(), row["id"], utc_now_iso(), utc_now_iso(720)),
             )
             self.conn.commit()
             memberships = self.conn.execute(
@@ -271,7 +272,7 @@ class PondIQApp:
         if not token:
             return False
         with self.lock:
-            cursor = self.conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            cursor = self.conn.execute("DELETE FROM sessions WHERE token = ?", (hashlib.sha256(token.encode("utf-8")).hexdigest(),))
             self.conn.commit()
             return cursor.rowcount > 0
 
@@ -306,7 +307,7 @@ class PondIQApp:
             return 400, {"error": "Password must be at least 12 characters"}
         if role not in ROLE_PERMISSIONS:
             return 400, {"error": "Unsupported farm role"}
-        with self.lock:
+        with self.lock, self.conn:
             if not self.conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone():
                 return 404, {"error": "Farm not found"}
             if self.conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
@@ -341,7 +342,7 @@ class PondIQApp:
     ) -> tuple[int, dict[str, Any]]:
         if role not in ROLE_PERMISSIONS:
             return 400, {"error": "Unsupported farm role"}
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
                 (farm_id, user_id),
@@ -374,7 +375,7 @@ class PondIQApp:
     def remove_farm_membership(
         self, farm_id: str, user_id: str, actor: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
                 (farm_id, user_id),
