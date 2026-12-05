@@ -127,7 +127,19 @@ class PondIQApp:
                 return None
             user = dict(row)
             user["permissions"] = sorted(ROLE_PERMISSIONS.get(user["role"], set()))
-            user["farm_ids"] = self.farm_ids_for_user(user["id"])
+            memberships = self.conn.execute(
+                """
+                SELECT fm.farm_id, fm.role, f.name AS farm_name, f.district
+                FROM farm_memberships fm JOIN farms f ON f.id = fm.farm_id
+                WHERE fm.user_id = ? ORDER BY f.name
+                """,
+                (user["id"],),
+            ).fetchall()
+            user["farm_roles"] = [
+                {"farm_id": m["farm_id"], "farm_name": m["farm_name"], "district": m["district"], "role": m["role"]}
+                for m in memberships
+            ]
+            user["farm_ids"] = [m["farm_id"] for m in memberships]
             return user
 
     def authenticate_device(self, api_key: Optional[str]) -> Optional[dict[str, Any]]:
