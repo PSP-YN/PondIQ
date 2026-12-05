@@ -118,3 +118,6 @@ The operations worklist now sorts ponds by fault/critical/warning/normal risk, t
 The backend now enforces a 1 MiB maximum JSON request body, rejects malformed lengths, truncated bodies, and non-object JSON payloads, and returns HTTP 413 for oversized requests. JSON responses are marked `Cache-Control: no-store`. Responses include baseline browser security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a restrictive `Permissions-Policy`).
 
 The prototype serves its UI and API from the same origin and no longer advertises wildcard CORS access. Same-origin browser requests continue to work. A future separately hosted client must receive a deployment-specific explicit origin allowlist; do not restore `Access-Control-Allow-Origin: *`. These controls do not replace TLS, a production reverse proxy, a reviewed Content Security Policy, WAF/rate limiting, or a security assessment.
+
+
+Static file serving also uses path-aware containment checks to prevent traversal into sibling directories whose names share the documentation directory prefix. This is covered by a regression test. The built-in HTTP server remains a prototype server and still requires a production-grade reverse proxy/server, TLS, and security review before external exposure.
