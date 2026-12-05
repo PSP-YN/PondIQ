@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -83,8 +84,32 @@ def utc_now_iso(offset_minutes: int = 0) -> str:
     return dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def hash_password(password: str, salt: str = "pondiq-hatchery-salt") -> str:
-    return hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
+def hash_password(password: str) -> str:
+    """Hash a password with PBKDF2-HMAC-SHA256 and a unique random salt."""
+    iterations = 310_000
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return "pbkdf2_sha256${}".format("{}${}${}".format(iterations, salt.hex(), digest.hex()))
+
+
+def verify_password(password: str, encoded_hash: str) -> bool:
+    """Verify current PBKDF2 hashes and legacy demo hashes during migration."""
+    if encoded_hash.startswith("pbkdf2_sha256$"):
+        try:
+            _, iterations_text, salt_hex, digest_hex = encoded_hash.split("$", 3)
+            iterations = int(iterations_text)
+            if iterations < 100_000 or iterations > 2_000_000:
+                return False
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(digest_hex)
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+            return hmac.compare_digest(actual, expected)
+        except (ValueError, TypeError):
+            return False
+
+    # Legacy format used a fixed demo salt. Accept only to migrate existing local databases.
+    legacy = hashlib.sha256(f"pondiq-hatchery-salt:{password}".encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy, encoded_hash)
 
 
 def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
