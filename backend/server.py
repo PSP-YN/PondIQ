@@ -199,7 +199,8 @@ class PondIQApp:
         with self.lock:
             rows = self.conn.execute(
                 """
-                SELECT u.id, u.username, u.display_name, u.role, u.active, u.created_at
+                SELECT u.id, u.username, u.display_name, fm.role, u.active,
+                       u.created_at, fm.created_at AS joined_at
                 FROM users u
                 JOIN farm_memberships fm ON fm.user_id = u.id
                 WHERE fm.farm_id = ?
@@ -211,6 +212,108 @@ class PondIQApp:
             for u in users:
                 u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
             return users
+
+    def create_farm_user(
+        self, farm_id: str, username: str, display_name: str, password: str, role: str, actor: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        username = username.strip().lower()
+        display_name = display_name.strip()
+        if len(username) < 3 or len(username) > 80 or not username.replace("_", "").replace("-", "").isalnum():
+            return 400, {"error": "Username must be 3–80 characters using letters, numbers, hyphens, or underscores"}
+        if len(display_name) < 2 or len(display_name) > 120:
+            return 400, {"error": "Display name must be 2–120 characters"}
+        if len(password) < 12 or len(password) > 200:
+            return 400, {"error": "Password must be at least 12 characters"}
+        if role not in ROLE_PERMISSIONS:
+            return 400, {"error": "Unsupported farm role"}
+        with self.lock:
+            if not self.conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone():
+                return 404, {"error": "Farm not found"}
+            if self.conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                return 409, {"error": "Username already exists"}
+            user_id = "usr-" + secrets.token_hex(12)
+            now = utc_now_iso()
+            self.conn.execute(
+                """
+                INSERT INTO users (id, username, display_name, role, password_hash, active, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?)
+                """,
+                (user_id, username, display_name, role, hash_password(password), now),
+            )
+            self.conn.execute(
+                "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, farm_id, role, now),
+            )
+            append_audit(
+                self.conn, "MEMBERSHIP_CREATED", None, actor["display_name"], actor["role"],
+                f"Created {role} account {username} for farm {farm_id}",
+                {"user_id": user_id, "farm_id": farm_id, "role": role},
+                farm_id=farm_id,
+            )
+            self.conn.commit()
+            return 201, {"user": {"id": user_id, "username": username, "display_name": display_name, "role": role, "active": 1}}
+
+    def update_farm_membership(
+        self, farm_id: str, user_id: str, role: str, actor: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        if role not in ROLE_PERMISSIONS:
+            return 400, {"error": "Unsupported farm role"}
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+                (farm_id, user_id),
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Farm membership not found"}
+            if row["role"] == "admin" and role != "admin":
+                admins = self.conn.execute(
+                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = 'admin'",
+                    (farm_id,),
+                ).fetchone()[0]
+                if admins <= 1:
+                    return 409, {"error": "The last farm administrator cannot be demoted"}
+            self.conn.execute(
+                "UPDATE farm_memberships SET role = ? WHERE farm_id = ? AND user_id = ?",
+                (role, farm_id, user_id),
+            )
+            append_audit(
+                self.conn, "MEMBERSHIP_ROLE_CHANGED", None, actor["display_name"], actor["role"],
+                f"Changed farm membership role to {role}",
+                {"user_id": user_id, "farm_id": farm_id, "role": role},
+                farm_id=farm_id,
+            )
+            self.conn.commit()
+            return 200, {"ok": True, "user_id": user_id, "role": role}
+
+    def remove_farm_membership(
+        self, farm_id: str, user_id: str, actor: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+                (farm_id, user_id),
+            ).fetchone()
+            if not row:
+                return 404, {"error": "Farm membership not found"}
+            if row["role"] == "admin":
+                admins = self.conn.execute(
+                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = 'admin'",
+                    (farm_id,),
+                ).fetchone()[0]
+                if admins <= 1:
+                    return 409, {"error": "The last farm administrator cannot be removed"}
+            self.conn.execute(
+                "DELETE FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+                (farm_id, user_id),
+            )
+            append_audit(
+                self.conn, "MEMBERSHIP_REMOVED", None, actor["display_name"], actor["role"],
+                f"Removed user {user_id} from farm {farm_id}",
+                {"user_id": user_id, "farm_id": farm_id},
+                farm_id=farm_id,
+            )
+            self.conn.commit()
+            return 200, {"ok": True}
 
     def get_overview(self, farm_id: Optional[str] = None) -> dict[str, Any]:
         with self.lock:
