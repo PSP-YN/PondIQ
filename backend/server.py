@@ -46,8 +46,8 @@ class RequestBodyTooLarge(ValueError):
 def build_content_security_policy(html_content: str) -> str:
     """Allow only same-origin scripts and hashes of this document's inline scripts."""
     script_hashes = []
-    for attributes, body in re.findall(r"<script\\b([^>]*)>([\\s\\S]*?)</script>", html_content, re.IGNORECASE):
-        if re.search(r"\\bsrc\\s*=", attributes, re.IGNORECASE) or not body.strip():
+    for attributes, body in re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html_content, re.IGNORECASE):
+        if re.search(r"\bsrc\s*=", attributes, re.IGNORECASE) or not body.strip():
             continue
         digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
         script_hashes.append("'sha256-" + digest + "'")
