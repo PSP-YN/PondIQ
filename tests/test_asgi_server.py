@@ -542,5 +542,68 @@ class TestPondIQAsgiApplication(unittest.TestCase):
             self.assertEqual(report["mode"], "read-only-dry-run")
 
 
+    def test_configured_cors_allows_only_the_exact_frontend_origin(self):
+        with patch.dict(os.environ, {
+            "PONDIQ_ENV": "development",
+            "PONDIQ_ALLOWED_ORIGINS": "https://pondiq.vercel.app",
+        }):
+            app = create_asgi_app(self.pond_app)
+
+        async def send(origin):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                return await client.get("/api/health", headers={"Origin": origin})
+
+        allowed = asyncio.run(send("https://pondiq.vercel.app"))
+        rejected = asyncio.run(send("https://unlisted.example"))
+
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(
+            allowed.headers.get("Access-Control-Allow-Origin"),
+            "https://pondiq.vercel.app",
+        )
+        self.assertFalse(allowed.headers.get("Access-Control-Allow-Credentials"))
+        self.assertEqual(rejected.status_code, 200)
+        self.assertIsNone(rejected.headers.get("Access-Control-Allow-Origin"))
+
+    def test_configured_cors_preflight_accepts_browser_api_headers(self):
+        with patch.dict(os.environ, {
+            "PONDIQ_ENV": "development",
+            "PONDIQ_ALLOWED_ORIGINS": "https://pondiq.vercel.app",
+        }):
+            app = create_asgi_app(self.pond_app)
+
+        async def send():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                return await client.options(
+                    "/api/auth/login",
+                    headers={
+                        "Origin": "https://pondiq.vercel.app",
+                        "Access-Control-Request-Method": "POST",
+                        "Access-Control-Request-Headers": "authorization,content-type,x-farm-id",
+                    },
+                )
+
+        response = asyncio.run(send())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.headers.get("Access-Control-Allow-Origin"),
+            "https://pondiq.vercel.app",
+        )
+        self.assertIn("POST", response.headers.get("Access-Control-Allow-Methods", ""))
+        allowed_headers = response.headers.get("Access-Control-Allow-Headers", "").lower()
+        self.assertIn("authorization", allowed_headers)
+        self.assertIn("x-farm-id", allowed_headers)
+
+    def test_configured_cors_rejects_wildcard_origin(self):
+        with patch.dict(os.environ, {
+            "PONDIQ_ENV": "development",
+            "PONDIQ_ALLOWED_ORIGINS": "*",
+        }):
+            with self.assertRaisesRegex(RuntimeError, "explicit origins"):
+                create_asgi_app(self.pond_app)
+
+
 if __name__ == "__main__":
     unittest.main()
