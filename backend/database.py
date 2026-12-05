@@ -787,6 +787,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
         "Initialized Kabini Freshwater Seed & Hatchery Unit with 5 ponds and edge controllers",
         details={"ponds": 5, "farm_id": "farm-mysuru-01"},
         created_at=utc_now_iso(-30),
+        farm_id="farm-mysuru-01",
     )
     append_audit(
         conn,
