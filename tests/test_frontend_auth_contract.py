@@ -24,6 +24,15 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn("only fills the username", html)
         self.assertNotIn("async function switchRole", html)
 
+    def test_operations_dashboard_exposes_data_boundary_and_triage_order(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Prototype data boundary", html)
+        self.assertIn("Pond priority queue", html)
+        self.assertIn("Fault: 0, Critical: 1, Warning: 2, Normal: 3", html)
+        self.assertIn("hardware feedback unverified", html)
+        self.assertIn("Source:", html)
+        self.assertIn('tabindex="0" role="button"', html)
+
 
 if __name__ == "__main__":
     unittest.main()
