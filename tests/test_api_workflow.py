@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -267,6 +268,40 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(pond_row[1], "'=HYPERLINK(\"https://attacker.invalid\")")
         self.assertEqual(pond_row[2], "'+cmd|' /C calc'!A0")
         self.assertEqual(pond_row[3], "'\t@SUM(1,1)")
+
+    def test_membership_creation_rolls_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.create_farm_user(
+                    "farm-mysuru-01", "rollback_user", "Rollback User",
+                    "long-enough-password", "operator", admin,
+                )
+        self.assertIsNone(
+            self.app.conn.execute("SELECT id FROM users WHERE username = ?", ("rollback_user",)).fetchone()
+        )
+
+    def test_membership_role_change_rolls_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.update_farm_membership("farm-mysuru-01", "usr-operator-01", "manager", admin)
+        role = self.app.conn.execute(
+            "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+            ("farm-mysuru-01", "usr-operator-01"),
+        ).fetchone()["role"]
+        self.assertEqual(role, "operator")
+
+    def test_membership_removal_rolls_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.remove_farm_membership("farm-mysuru-01", "usr-operator-01", admin)
+        membership = self.app.conn.execute(
+            "SELECT 1 FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
+            ("farm-mysuru-01", "usr-operator-01"),
+        ).fetchone()
+        self.assertIsNotNone(membership)
 
     def test_audit_events_require_valid_farm_ownership(self):
         pond = self.app.conn.execute("SELECT id, farm_id FROM ponds LIMIT 1").fetchone()
