@@ -26,11 +26,15 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.app.close()
         self.temp_dir.cleanup()
 
-    def request_json(self, path, method="GET", payload=None, token=None):
+    def request_json(self, path, method="GET", payload=None, token=None, farm_id=None, device_key=None):
         data = json.dumps(payload or {}).encode("utf-8") if method != "GET" else None
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if farm_id:
+            headers["X-Farm-ID"] = farm_id
+        if device_key:
+            headers["X-Device-Key"] = device_key
         request = Request(self.base_url + path, data=data, headers=headers, method=method)
         try:
             with urlopen(request, timeout=3) as response:
@@ -55,6 +59,84 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertNotIn("view_ponds", restricted["user"]["permissions"])
         status, _ = self.request_json("/api/overview", token=restricted["token"])
         self.assertEqual(status, 403)
+
+    def test_farm_membership_scopes_overview_and_pond_mutations(self):
+        operator = self.app.login("operator", "pondiq123")
+        self.assertEqual(operator["user"]["farm_ids"], ["farm-mysuru-01"])
+
+        self.app.conn.execute(
+            """
+            INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+            VALUES ('farm-other', 'Other Hatchery', 'Other location', 'Other district', 'Freshwater', '2026-12-05T00:00:00Z')
+            """
+        )
+        self.app.conn.execute(
+            """
+            INSERT INTO ponds (
+                id, farm_id, code, name, species, seed_batch_code, stocking_count,
+                biomass_kg, volume_m3, updated_at
+            ) VALUES (
+                'pond-other', 'farm-other', 'X-01', 'Other pond', 'Carp', 'OTHER-01',
+                1000, 100.0, 80.0, '2026-12-05T00:00:00Z'
+            )
+            """
+        )
+        self.app.conn.commit()
+
+        status, overview = self.request_json("/api/overview", token=operator["token"])
+        self.assertEqual(status, 200)
+        self.assertNotIn("pond-other", [pond["id"] for pond in overview["ponds"]])
+
+        status, _ = self.request_json(
+            "/api/ponds/pond-other/command",
+            method="POST",
+            payload={"mode": "MANUAL", "target_state": True},
+            token=operator["token"],
+        )
+        self.assertEqual(status, 404)
+
+        # An explicit tenant header cannot select a farm outside the user's memberships.
+        status, _ = self.request_json(
+            "/api/overview",
+            token=operator["token"],
+            farm_id="farm-other",
+        )
+        self.assertEqual(status, 401)
+
+    def test_device_key_cannot_spoof_another_pond(self):
+        from backend.database import hash_device_api_key
+
+        self.app.conn.execute(
+            "UPDATE devices SET api_key_hash = ?, api_key = '' WHERE id = ?",
+            (hash_device_api_key("device-test-secret"), "dev-esp32-01"),
+        )
+        self.app.conn.execute(
+            """
+            INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+            VALUES ('farm-other', 'Other Hatchery', 'Other location', 'Other district', 'Freshwater', '2026-12-05T00:00:00Z')
+            """
+        )
+        self.app.conn.execute(
+            """
+            INSERT INTO ponds (
+                id, farm_id, code, name, species, seed_batch_code, stocking_count,
+                biomass_kg, volume_m3, updated_at
+            ) VALUES (
+                'pond-other', 'farm-other', 'X-01', 'Other pond', 'Carp', 'OTHER-01',
+                1000, 100.0, 80.0, '2026-12-05T00:00:00Z'
+            )
+            """
+        )
+        self.app.conn.commit()
+
+        status, data = self.request_json(
+            "/api/telemetry",
+            method="POST",
+            payload={"pond_id": "pond-other", "do_mg_l": 3.2},
+            device_key="device-test-secret",
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("another pond", data["error"])
 
     def test_user_directory_requires_admin_permission(self):
         status, _ = self.request_json("/api/users")
