@@ -403,6 +403,8 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     def reset_demo(request: Request):
         pond_app = get_app(request)
         _require_permission(request, pond_app, "manage_users")
+        if not pond_app.demo_reset_enabled:
+            raise APIError(403, {"error": "Demo reset is disabled in production"})
         with pond_app.lock:
             farm_count = pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
         if farm_count > 1:
