@@ -153,7 +153,9 @@ class PondIQApp:
             devices = self._rows_to_dicts(
                 self.conn.execute(
                     """
-                    SELECT d.*, p.code AS pond_code, p.name AS pond_name
+                    SELECT d.id, d.pond_id, d.hardware_id, d.device_type, d.protocol,
+                           d.firmware_version, d.status, d.last_heartbeat, d.created_at,
+                           p.code AS pond_code, p.name AS pond_name
                     FROM devices d
                     JOIN ponds p ON p.id = d.pond_id
                     ORDER BY d.hardware_id ASC
