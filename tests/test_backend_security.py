@@ -1,3 +1,4 @@
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,10 +22,14 @@ class TestBackendSecretExposure(unittest.TestCase):
             self.assertNotIn("api_key", device)
 
     def test_legacy_demo_password_is_upgraded_after_successful_login(self):
-        legacy_hash = self.app.conn.execute(
-            "SELECT password_hash FROM users WHERE username = ?", ("operator",)
-        ).fetchone()["password_hash"]
-        self.assertFalse(legacy_hash.startswith("pbkdf2_sha256$"))
+        legacy_hash = hashlib.sha256(
+            b"pondiq-hatchery-salt:pondiq123"
+        ).hexdigest()
+        self.app.conn.execute(
+            "UPDATE users SET password_hash = ? WHERE username = ?",
+            (legacy_hash, "operator"),
+        )
+        self.app.conn.commit()
 
         result = self.app.login("operator", "pondiq123")
         self.assertIsNotNone(result)
