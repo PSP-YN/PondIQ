@@ -70,7 +70,7 @@ The local safety controller must remain able to operate safely without cloud con
 - Add concurrency tests and transaction boundaries for membership changes, alerts, and commands.
 
 ### Production service
-- A first single-node production serving profile now runs FastAPI/Uvicorn behind Caddy TLS termination. It intentionally uses one worker because the current application owns one shared SQLite connection and process-local login limiter. The development HTTP server remains for local use.
+- A first single-node production serving profile now runs FastAPI/Uvicorn behind Caddy TLS termination. It intentionally uses one worker because the current application owns one shared SQLite connection; login throttling is shared through Redis. The development HTTP server remains for local use.
 - Before multi-worker or multi-instance deployment, redesign database connection/session lifecycle, add migration coordination, and load-test concurrency.
 - Use managed PostgreSQL for multi-instance transactional workloads; add a time-series extension only if measured query needs justify it.
 - Redis-backed sorted-set login throttling is now implemented and shared across instances; the Compose profile isolates Redis on a backend-only network and fails closed if it becomes unavailable. Retain this shared backend when scaling.
