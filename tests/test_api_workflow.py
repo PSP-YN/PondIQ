@@ -285,10 +285,10 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         admin = self.app.login("admin", "pondiq123")["user"]
         with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
             with self.assertRaises(RuntimeError):
-                self.app.update_farm_membership("farm-mysuru-01", "usr-operator-01", "manager", admin)
+                self.app.update_farm_membership("farm-mysuru-01", "usr-operator", "manager", admin)
         role = self.app.conn.execute(
             "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
-            ("farm-mysuru-01", "usr-operator-01"),
+            ("farm-mysuru-01", "usr-operator"),
         ).fetchone()["role"]
         self.assertEqual(role, "operator")
 
@@ -296,10 +296,10 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         admin = self.app.login("admin", "pondiq123")["user"]
         with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
             with self.assertRaises(RuntimeError):
-                self.app.remove_farm_membership("farm-mysuru-01", "usr-operator-01", admin)
+                self.app.remove_farm_membership("farm-mysuru-01", "usr-operator", admin)
         membership = self.app.conn.execute(
             "SELECT 1 FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
-            ("farm-mysuru-01", "usr-operator-01"),
+            ("farm-mysuru-01", "usr-operator"),
         ).fetchone()
         self.assertIsNotNone(membership)
 
