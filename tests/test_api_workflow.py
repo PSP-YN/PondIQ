@@ -181,8 +181,8 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertEqual(status, 201)
 
-        # 9. Verify full audit trail exists in overview
-        status, ov = self._request("GET", "/api/overview")
+        # 9. Verify full audit trail exists in overview (authenticated operator session)
+        status, ov = self._request("GET", "/api/overview", headers={"Authorization": f"Bearer {mgr_tok}"})
         self.assertEqual(status, 200)
         event_types = {log["event_type"] for log in ov["audit_logs"]}
         for expected in [
