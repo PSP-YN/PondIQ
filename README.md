@@ -38,9 +38,13 @@ All demo accounts use password `pondiq123` (and the Operations App includes a on
 - `admin` (System Administrator)
 - `integrator` (Equipment Integrator)
 
-> **Demo-only security warning:** The seeded accounts and shared password are public demonstration credentials. Do not reuse them or expose this demo backend to the internet. The current authentication and device-key handling are not production hardened.
+> **Demo-only security warning:** Seeded accounts share a demonstration password that is visible in the public source. The operations UI now requires explicit sign-in and no longer embeds that password. Use these credentials only with a local demo instance; do not expose this backend to the internet. Session tokens expire after 12 hours, and user-directory access plus demo reset are restricted to administrators. Device API keys are still stored in readable form at rest, so the backend is not production hardened.
 
 > **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment. The browser simulator uses synthetic readings; the ESP32 proof-of-concept uses a potentiometer and LED, not a real DO probe or aerator.
+
+## Authentication and demo roles
+
+The operations app requires an explicit username/password sign-in. The role shortcuts only prefill the username field; they do not sign in automatically. Seeded demo usernames are `owner`, `manager`, `operator`, `technician`, `admin`, and `integrator`. The shared demo password is intentionally treated as public sample data and must never be reused outside a local demonstration. Sign out revokes the current session; sessions expire after 12 hours. Only administrators can access the user directory or reset seeded demo data.
 
 ## Engineering readiness
 
