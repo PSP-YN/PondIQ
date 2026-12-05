@@ -34,6 +34,10 @@ jobs:
         run: |
           python tools/extract_inline_js.py docs/app/index.html /tmp/pondiq-app-inline.js
           node --check /tmp/pondiq-app-inline.js
+      - name: Check simulator inline JavaScript syntax
+        run: |
+          python tools/extract_inline_js.py docs/simulator/index.html /tmp/pondiq-simulator-inline.js
+          node --check /tmp/pondiq-simulator-inline.js
       - name: Build ESP32 firmware
         run: |
           python -m pip install --upgrade platformio
