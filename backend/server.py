@@ -75,6 +75,13 @@ class PondIQApp:
                 (alert_id, user["id"]),
             ).fetchone() is not None
 
+    def device_belongs_to_pond(self, device_id: str, pond_id: str) -> bool:
+        with self.lock:
+            return self.conn.execute(
+                "SELECT 1 FROM devices WHERE id = ? AND pond_id = ?",
+                (device_id, pond_id),
+            ).fetchone() is not None
+
     def user_can_access_device(self, user: dict[str, Any], device_id: str) -> bool:
         with self.lock:
             return self.conn.execute(
@@ -1036,7 +1043,7 @@ def make_handler(app: PondIQApp):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key, X-Farm-ID")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.end_headers()
             self.wfile.write(body)
@@ -1094,7 +1101,7 @@ def make_handler(app: PondIQApp):
         def do_OPTIONS(self) -> None:
             self.send_response(HTTPStatus.NO_CONTENT)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Key, X-Farm-ID")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.end_headers()
 
@@ -1204,9 +1211,15 @@ def make_handler(app: PondIQApp):
                 else:
                     self._send_json(401, {"error": "Valid user token with telemetry permission or X-Device-Key required"})
                     return
-                if not device and not app.user_can_access_pond(user, str(payload.get("pond_id") or "")):
-                    self._send_json(404, {"error": "Pond not found"})
-                    return
+                if not device:
+                    requested_pond = str(payload.get("pond_id") or "")
+                    if not app.user_can_access_pond(user, requested_pond):
+                        self._send_json(404, {"error": "Pond not found"})
+                        return
+                    requested_device = payload.get("device_id")
+                    if requested_device and not app.device_belongs_to_pond(str(requested_device), requested_pond):
+                        self._send_json(404, {"error": "Device not found for this pond"})
+                        return
                 status, data = app.ingest_telemetry(payload, actor_name, actor_role)
                 self._send_json(status, data)
                 return
