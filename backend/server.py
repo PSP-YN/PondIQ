@@ -1397,7 +1397,10 @@ def make_handler(app: PondIQApp):
             path = parsed.path
             try:
                 payload = self._read_json()
-            except RequestBodyTooLarge as exc:
+            except RequestBodyTooLarge:
+                # The oversized body has not been consumed; close the connection
+                # so unread bytes cannot be interpreted as a subsequent request.
+                self.close_connection = True
                 self._send_json(413, {"error": "Request body exceeds the 1 MiB limit"})
                 return
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
