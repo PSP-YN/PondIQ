@@ -26,7 +26,7 @@ def backup_database(source_path: Path | str, destination_path: Path | str) -> Pa
         raise FileExistsError(f"Refusing to overwrite an existing backup: {destination}")
 
     temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
-    source_conn = sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=10)
+    source_conn = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=10)
     target_conn = sqlite3.connect(temporary, timeout=10)
     try:
         source_conn.backup(target_conn)
