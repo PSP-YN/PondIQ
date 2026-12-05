@@ -62,8 +62,9 @@ The local safety controller must remain able to operate safely without cloud con
 
 ### Near term
 - Extract a documented API contract (OpenAPI or equivalent).
-- Add schema validation, request size limits, consistent error envelopes, pagination, and idempotency keys.
+- Add schema validation, consistent error envelopes, pagination, and idempotency keys. The prototype now rejects malformed/non-object JSON and caps request bodies at 1 MiB; this is a baseline, not a substitute for per-route schema validation.
 - Add structured JSON logs with request, farm, user/device, and correlation identifiers; never log secrets.
+- Keep browser/API access same-origin by default; if a separately hosted client is introduced, use an explicit CORS origin allowlist rather than wildcard access.
 - Add database migration versioning and tested backup/restore.
 - Complete tenant scoping for every query, mutation, export, background job, and audit event.
 - Add concurrency tests and transaction boundaries for membership changes, alerts, and commands.
