@@ -23,6 +23,10 @@
 4. Manual control must be authenticated, permission-checked, confirmed, time-stamped, and auditable. Physical equipment feedback must be measured independently of a software command.
 5. The browser simulator and seeded readings are synthetic. Never present them as real telemetry or pilot evidence.
 
+## Tenant isolation — not yet implemented
+
+The current data model and application queries are still single-farm/demo scoped. Users do not yet have explicit farm memberships, and the backend does not yet enforce a tenant boundary across every pond, alert, device, calibration, report, handover, and audit query or mutation. Do not deploy this backend for multiple independent hatcheries or treat role-based permissions as tenant isolation. The unauthenticated `GET /api/overview` exposure has been closed: overview now requires a valid session with `view_ponds`; a regression test covers unauthenticated rejection and authenticated access.
+
 ## Security blockers before any internet-facing deployment
 
 - Seed accounts share a published demonstration password. Disable demo accounts or force unique credentials before external use.
