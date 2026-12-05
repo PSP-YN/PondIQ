@@ -10,7 +10,7 @@ This document defines a staged architecture from the current prototype to a main
 | Operations UI | Browser application | Needs browser E2E, accessibility, localisation coverage |
 | API | FastAPI ASGI application served by Uvicorn in the container; standard-library HTTP server retained for local development | Single worker and SQLite; no horizontal scaling or independent security certification |
 | Persistence | SQLite | Single-node prototype, migration/backup maturity incomplete |
-| Identity | Password hashes, expiring/revocable sessions | Recovery, MFA, token storage, distributed throttling incomplete |
+| Identity | Password hashes, expiring/revocable sessions, Redis-backed shared login throttling | Recovery, MFA, browser token-storage hardening incomplete |
 | Tenancy | Farm membership and active-farm role resolution | Broad adversarial and cross-tenant testing still required |
 | Device identity | High-entropy API keys, hashed verifiers, rotation/revocation | Provisioning ceremony, secure element/rotation policy, fleet lifecycle incomplete |
 | Edge | ESP32 bench sketch | Potentiometer and LED; no real probe or motor control |
@@ -71,9 +71,9 @@ The local safety controller must remain able to operate safely without cloud con
 
 ### Production service
 - A first single-node production serving profile now runs FastAPI/Uvicorn behind Caddy TLS termination. It intentionally uses one worker because the current application owns one shared SQLite connection and process-local login limiter. The development HTTP server remains for local use.
-- Before multi-worker or multi-instance deployment, redesign database connection/session lifecycle, move rate limiting to shared atomic storage, add migration coordination, and load-test concurrency.
+- Before multi-worker or multi-instance deployment, redesign database connection/session lifecycle, add migration coordination, and load-test concurrency.
 - Use managed PostgreSQL for multi-instance transactional workloads; add a time-series extension only if measured query needs justify it.
-- Use a shared atomic rate-limit store (for example Redis) across instances.
+- Redis-backed sorted-set login throttling is now implemented and shared across instances; the Compose profile isolates Redis on a backend-only network and fails closed if it becomes unavailable. Retain this shared backend when scaling.
 - Add secret manager/KMS, key rotation, encrypted backups, and environment separation.
 - Add worker queue/outbox pattern for notifications and reliable asynchronous processing.
 - Use a supported identity provider or complete secure account lifecycle: verified invitations, password reset, MFA, session revocation, recovery codes, and admin controls.
