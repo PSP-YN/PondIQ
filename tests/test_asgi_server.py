@@ -411,7 +411,7 @@ class TestPondIQAsgiApplication(unittest.TestCase):
 
             def initialize():
                 start.wait(timeout=5)
-                connection = init_db(database_path, seed=False)
+                connection = init_db(database_path, seed=True)
                 try:
                     return int(connection.execute("PRAGMA user_version").fetchone()[0])
                 finally:
@@ -427,6 +427,8 @@ class TestPondIQAsgiApplication(unittest.TestCase):
                     "SELECT version FROM schema_migrations ORDER BY version"
                 ).fetchall()
                 self.assertEqual([row["version"] for row in applied], list(range(1, SCHEMA_VERSION + 1)))
+                self.assertEqual(verify.execute("SELECT COUNT(*) FROM farms").fetchone()[0], 1)
+                self.assertEqual(verify.execute("SELECT COUNT(*) FROM users").fetchone()[0], 6)
             finally:
                 verify.close()
 
