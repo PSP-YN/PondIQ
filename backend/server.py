@@ -58,9 +58,9 @@ class PondIQApp:
                 """
                 SELECT 1 FROM ponds p
                 JOIN farm_memberships fm ON fm.farm_id = p.farm_id
-                WHERE (p.id = ? OR p.code = ?) AND fm.user_id = ?
+                WHERE (p.id = ? OR p.code = ?) AND fm.user_id = ? AND fm.farm_id = ?
                 """,
-                (pond_id, pond_id, user["id"]),
+                (pond_id, pond_id, user["id"], user["farm_id"]),
             ).fetchone() is not None
 
     def user_can_access_alert(self, user: dict[str, Any], alert_id: int) -> bool:
@@ -70,10 +70,23 @@ class PondIQApp:
                 SELECT 1 FROM alerts a
                 JOIN ponds p ON p.id = a.pond_id
                 JOIN farm_memberships fm ON fm.farm_id = p.farm_id
-                WHERE a.id = ? AND fm.user_id = ?
+                WHERE a.id = ? AND fm.user_id = ? AND fm.farm_id = ?
                 """,
-                (alert_id, user["id"]),
+                (alert_id, user["id"], user["farm_id"]),
             ).fetchone() is not None
+
+    def resolve_pond_for_user(self, user: dict[str, Any], pond_ref: str) -> Optional[str]:
+        with self.lock:
+            row = self.conn.execute(
+                """
+                SELECT p.id FROM ponds p
+                JOIN farm_memberships fm ON fm.farm_id = p.farm_id
+                WHERE (p.id = ? OR p.code = ?)
+                  AND fm.user_id = ? AND fm.farm_id = ?
+                """,
+                (pond_ref, pond_ref, user["id"], user["farm_id"]),
+            ).fetchone()
+            return row["id"] if row else None
 
     def device_belongs_to_pond(self, device_id: str, pond_id: str) -> bool:
         with self.lock:
@@ -89,9 +102,9 @@ class PondIQApp:
                 SELECT 1 FROM devices d
                 JOIN ponds p ON p.id = d.pond_id
                 JOIN farm_memberships fm ON fm.farm_id = p.farm_id
-                WHERE d.id = ? AND fm.user_id = ?
+                WHERE d.id = ? AND fm.user_id = ? AND fm.farm_id = ?
                 """,
-                (device_id, user["id"]),
+                (device_id, user["id"], user["farm_id"]),
             ).fetchone() is not None
 
     def _rows_to_dicts(self, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
@@ -1222,9 +1235,11 @@ def make_handler(app: PondIQApp):
                     return
                 if not device:
                     requested_pond = str(payload.get("pond_id") or "")
-                    if not app.user_can_access_pond(user, requested_pond):
+                    resolved_pond_id = app.resolve_pond_for_user(user, requested_pond)
+                    if not resolved_pond_id:
                         self._send_json(404, {"error": "Pond not found"})
                         return
+                    payload["pond_id"] = resolved_pond_id
                     requested_device = payload.get("device_id")
                     if requested_device and not app.device_belongs_to_pond(str(requested_device), requested_pond):
                         self._send_json(404, {"error": "Device not found for this pond"})
