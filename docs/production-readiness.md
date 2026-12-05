@@ -111,3 +111,10 @@ The operations worklist now sorts ponds by fault/critical/warning/normal risk, t
 - Blocked attempts receive HTTP 429 and a `Retry-After` header. A successful login clears that IP/username failure bucket; the broader IP bucket expires naturally.
 - The current limiter is process-local and in-memory. It is suitable as a bounded single-process safeguard, not a distributed production control: multiple workers or instances can each maintain independent counters, and counters reset on restart. A production deployment must move counters to a shared atomic store (for example Redis), define trusted reverse-proxy handling for client IPs, and test IPv6/proxy behavior before exposure to the public internet.
 - This does not replace MFA, verified account recovery, credential-stuffing detection, edge/WAF controls, or security monitoring.
+
+
+## Request-boundary hardening (engineering branch)
+
+The backend now enforces a 1 MiB maximum JSON request body, rejects malformed lengths, truncated bodies, and non-object JSON payloads, and returns HTTP 413 for oversized requests. JSON responses are marked `Cache-Control: no-store`. Responses include baseline browser security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a restrictive `Permissions-Policy`).
+
+The prototype serves its UI and API from the same origin and no longer advertises wildcard CORS access. Same-origin browser requests continue to work. A future separately hosted client must receive a deployment-specific explicit origin allowlist; do not restore `Access-Control-Allow-Origin: *`. These controls do not replace TLS, a production reverse proxy, a reviewed Content Security Policy, WAF/rate limiting, or a security assessment.
