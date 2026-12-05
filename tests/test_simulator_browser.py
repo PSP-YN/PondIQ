@@ -134,6 +134,29 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertIn("Simulated command state:", self.page.locator("#esp-led-text").inner_text())
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
+    def test_operations_app_distinguishes_ready_backend_from_unauthenticated_session(self):
+        health_requests = []
+        overview_requests = []
+        self.page.route(
+            "**/api/health/ready",
+            lambda route: (health_requests.append(route.request.url), route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"status": "ready", "service": "PondIQ"}),
+            )),
+        )
+        self.page.on(
+            "request",
+            lambda request: overview_requests.append(request.url)
+            if request.url.endswith("/api/overview") else None,
+        )
+        self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
+        self.assertEqual(len(health_requests), 1)
+        self.assertEqual(overview_requests, [], "Unauthenticated startup must not request protected overview data")
+        self.assertEqual(self.page.locator("#conn-badge").inner_text(), "API Ready · Sign in")
+        self.assertFalse(self.page.locator("#offline-banner").is_visible())
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
     def test_operations_app_renders_explicit_sign_in_without_demo_password(self):
         self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
         self.page.locator("#login-form").wait_for()
