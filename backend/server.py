@@ -1653,7 +1653,7 @@ def make_handler(app: PondIQApp):
                 target = DOCS_DIR / "index.html"
             else:
                 candidate = (DOCS_DIR / clean).resolve()
-                if not str(candidate).startswith(str(DOCS_DIR.resolve())):
+                if not candidate.is_relative_to(DOCS_DIR.resolve()):
                     self._send_text(403, "Forbidden")
                     return
                 if candidate.is_dir():
