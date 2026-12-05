@@ -374,6 +374,31 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(cross_tenant_ingest.status_code, 404, cross_tenant_ingest.text)
 
 
+    def test_demo_reset_refuses_multiple_farms_without_deleting_data(self):
+        admin_token = self._login("admin")
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("farm-preserve-test", "Preserve Test Farm", "Test", "Test District",
+                 "Freshwater", "2026-12-06T00:00:00Z"),
+            )
+
+        before = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        response = self._request(
+            "POST", "/api/reset-demo",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        after = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(before, 2)
+        self.assertEqual(after, before)
+        self.assertIsNotNone(
+            self.pond_app.conn.execute(
+                "SELECT 1 FROM farms WHERE id = 'farm-preserve-test'"
+            ).fetchone()
+        )
+
     def test_migration_cli_defaults_to_configured_database_path(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             configured_path = Path(temp_dir) / "production.db"
