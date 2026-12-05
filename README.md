@@ -44,7 +44,7 @@ All demo accounts use password `pondiq123` (and the Operations App includes a on
 
 ## Authentication and demo roles
 
-The operations app requires an explicit username/password sign-in. The role shortcuts only prefill the username field; they do not sign in automatically. Seeded demo usernames are `owner`, `manager`, `operator`, `technician`, `admin`, and `integrator`. The shared demo password is intentionally treated as public sample data and must never be reused outside a local demonstration. Sign out revokes the current session; sessions expire after 12 hours. Only administrators can access the user directory or reset seeded demo data.
+The operations app and simulator backend streaming require explicit username/password sign-in. Role shortcuts only prefill the username field; they do not sign in automatically. The simulator remains usable without signing in, but it cannot stream telemetry until an authorised session is established. Seeded demo usernames are `owner`, `manager`, `operator`, `technician`, `admin`, and `integrator`. The shared demo password is intentionally treated as public sample data and must never be reused outside a local demonstration. Sign out revokes the current session; sessions expire after 12 hours. Only administrators can access the user directory or reset seeded demo data.
 
 ## Engineering readiness
 
