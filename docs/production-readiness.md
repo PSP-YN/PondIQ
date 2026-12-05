@@ -26,9 +26,9 @@
 ## Security blockers before any internet-facing deployment
 
 - Seed accounts share a published demonstration password. Disable demo accounts or force unique credentials before external use.
-- The current password hashing helper uses a fixed demonstration salt and SHA-256. Replace it with a password-hashing scheme designed for passwords (Argon2id, scrypt, or PBKDF2 with per-user random salts and appropriate work factors), including a safe migration path.
+- New password hashes now use PBKDF2-HMAC-SHA256 with per-password random salts and a 310,000-iteration work factor; successful legacy logins are upgraded. Legacy fixed-salt SHA-256 verification remains temporarily enabled for migration and must be removed after all existing databases are migrated.
 - Session records currently have no expiry field. Add bounded session lifetime, revocation, rotation, and secure cookie/token handling.
-- Device API keys are stored in readable form. Store a one-way verifier, support rotation/revocation, and never return full keys in normal device listings.
+- Device API keys are still stored in readable form at rest. The normal overview response now omits them, but production must store one-way verifiers, support rotation/revocation, and reveal a newly issued key only once through a protected provisioning flow.
 - Add login throttling, security headers, strict input validation, CSRF protections where cookie authentication is used, and structured security logging.
 - Add farm-level tenant isolation to every query and mutation; role checks alone are not tenant isolation.
 - Do not expose the development HTTP server directly to the public internet. Put a production deployment behind a hardened application server and TLS-terminating reverse proxy.
@@ -81,4 +81,4 @@
 
 ## Current engineering change in this branch
 
-The control engine now rejects non-finite, reversed, overlapping, or out-of-range hysteresis thresholds in AUTO mode and enters its existing fault-hold path. New unit tests cover invalid and valid custom threshold configurations. CI is extended to run on pull requests and to check Python tests, browser JavaScript syntax, and the PlatformIO ESP32 build before a main-branch deployment.
+The control engine now rejects non-finite, reversed, overlapping, or out-of-range hysteresis thresholds in AUTO mode and enters its existing fault-hold path. New unit tests cover invalid and valid custom threshold configurations. Password hashing now uses PBKDF2 with random salts for new hashes and upgrades legacy hashes after successful login. Device API keys are omitted from overview responses. CI is extended to run on pull requests and to check Python tests, browser JavaScript syntax, and the PlatformIO ESP32 build before a main-branch deployment.
