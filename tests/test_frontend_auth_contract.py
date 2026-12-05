@@ -19,6 +19,14 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn("async function signInSimulator", simulator)
         self.assertIn("async function ensureOperatorToken() {\n      return state.apiToken;", simulator)
 
+    def test_simulator_exposes_repeatable_simulation_only_scenarios(self):
+        simulator = (Path(__file__).resolve().parents[1] / "docs" / "simulator" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("SIMULATION ONLY — NO HARDWARE CONNECTED", simulator)
+        for scenario in ("scenario-low-do", "scenario-threshold", "scenario-sensor-fault", "scenario-sensor-recovery", "scenario-high-do"):
+            self.assertIn(f'id="{scenario}"', simulator)
+        self.assertIn("physical_feedback: \"UNVERIFIED — simulation only\"", simulator)
+        self.assertIn("no physical output", simulator)
+
     def test_role_shortcuts_do_not_authenticate_automatically(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn("only fills the username", html)
