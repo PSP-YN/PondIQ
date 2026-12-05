@@ -963,7 +963,7 @@
         <div class="table-wrap mb-2">
           <table>
             <thead>
-              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Status</th><th>Credential</th><th>Heartbeat</th></tr>
+              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Key actions</th></tr>
             </thead>
             <tbody>
               ${devices
@@ -973,8 +973,15 @@
                     <td>${d.pond_code} · ${d.pond_name}</td>
                     <td class="xs muted">${d.protocol}</td>
                     <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
-                    <td class="xs muted">Secret not exposed</td>
+                    <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
+                    <td><span class="badge ${d.credential_status === "ACTIVE" ? "badge-normal" : "badge-warning"}">${d.credential_status || "UNKNOWN"}</span></td>
                     <td class="xs muted">${formatTimeShort(d.last_heartbeat)}</td>
+                    <td>
+                      <div class="flex flex-wrap gap-1">
+                        <button class="btn btn-sm" type="button" data-device-rotate="${d.id}" ${canReg ? "" : "disabled"}>Rotate key</button>
+                        <button class="btn btn-danger btn-sm" type="button" data-device-revoke="${d.id}" ${canReg && d.credential_status === "ACTIVE" ? "" : "disabled"}>Revoke</button>
+                      </div>
+                    </td>
                   </tr>`
                 )
                 .join("")}
@@ -1050,6 +1057,40 @@
         } catch (err) {
           showToast(err.message, "error");
         }
+      });
+
+      box.querySelectorAll("[data-device-rotate]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!confirm("Rotate this device key? The current key will stop working immediately.")) return;
+          try {
+            const result = await apiFetch(`/api/devices/${button.dataset.deviceRotate}/rotate-key`, {
+              method: "POST",
+              body: JSON.stringify({}),
+            });
+            appState.deviceKeyOnce = result.api_key_once || null;
+            showToast("Device key rotated. Copy the new key now; the previous key is invalid.");
+            await loadOverview();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      });
+
+      box.querySelectorAll("[data-device-revoke]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!confirm("Revoke this device key? This device will no longer authenticate until a new key is issued.")) return;
+          try {
+            await apiFetch(`/api/devices/${button.dataset.deviceRevoke}/revoke-key`, {
+              method: "POST",
+              body: JSON.stringify({}),
+            });
+            appState.deviceKeyOnce = null;
+            showToast("Device credential revoked.");
+            await loadOverview();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
       });
     }
 
