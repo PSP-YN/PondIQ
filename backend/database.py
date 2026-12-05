@@ -334,8 +334,84 @@ def _execute_sql_script(conn: sqlite3.Connection, script: str) -> None:
         raise sqlite3.ProgrammingError("Incomplete SQL statement in schema definition")
 
 
+def _migration_1_baseline(conn: sqlite3.Connection) -> None:
+    """Create the baseline schema and upgrade databases from the pre-versioned layout."""
+    _execute_sql_script(conn, SCHEMA_SQL)
+
+    session_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
+    }
+    if "expires_at" not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN expires_at TEXT")
+        conn.execute(
+            "UPDATE sessions SET expires_at = ? WHERE expires_at IS NULL",
+            (utc_now_iso(-720),),
+        )
+
+    audit_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()
+    }
+    if "farm_id" not in audit_columns:
+        conn.execute("ALTER TABLE audit_logs ADD COLUMN farm_id TEXT REFERENCES farms(id)")
+    conn.execute(
+        """
+        UPDATE audit_logs
+        SET farm_id = (SELECT farm_id FROM ponds WHERE ponds.id = audit_logs.pond_id)
+        WHERE farm_id IS NULL AND pond_id IS NOT NULL
+        """
+    )
+
+    membership_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(farm_memberships)").fetchall()
+    }
+    if "role" not in membership_columns:
+        conn.execute("ALTER TABLE farm_memberships ADD COLUMN role TEXT NOT NULL DEFAULT 'operator'")
+
+    # Backfill only the original demo farm; preserve each user's existing demo role.
+    if conn.execute("SELECT 1 FROM farms WHERE id = 'farm-mysuru-01'").fetchone():
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, role, created_at)
+            SELECT id, 'farm-mysuru-01', role, ? FROM users
+            """,
+            (utc_now_iso(),),
+        )
+        conn.execute(
+            """
+            UPDATE farm_memberships SET role = (
+                SELECT users.role FROM users WHERE users.id = farm_memberships.user_id
+            )
+            WHERE farm_id = 'farm-mysuru-01'
+              AND role = 'operator'
+              AND user_id IN (SELECT id FROM users WHERE role != 'operator')
+            """
+        )
+
+    migrate_device_api_keys(conn)
+
+    # A software command is not independent proof of physical actuation.
+    for table, column in (
+        ("ponds", "aerator_feedback"),
+        ("readings", "aerator_feedback"),
+        ("commands", "feedback_state"),
+    ):
+        conn.execute(
+            f"UPDATE {table} SET {column} = 'UNVERIFIED' "
+            f"WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
+        )
+    conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
+
+
+# Ordered, append-only migration registry. Never edit an already released migration;
+# add the next integer version with its own tested upgrade function instead.
+MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
+    (1, "Baseline schema and legacy data upgrades", _migration_1_baseline),
+)
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+
 def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3.Connection:
-    """Create or upgrade the database with an atomic, tracked schema baseline."""
+    """Apply every pending ordered migration atomically, then optionally seed an empty DB."""
     conn = get_connection(db_path)
     current_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if current_version > SCHEMA_VERSION:
@@ -346,10 +422,7 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
         )
 
     try:
-        # Schema creation and legacy upgrades share one write transaction. Avoid
-        # executescript(): sqlite3 implicitly commits before running that API.
         conn.execute("BEGIN IMMEDIATE")
-        _execute_sql_script(conn, SCHEMA_SQL)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -359,76 +432,24 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
             )
             """
         )
-
-        session_columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
+        recorded = {
+            int(row["version"])
+            for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
         }
-        if "expires_at" not in session_columns:
-            conn.execute("ALTER TABLE sessions ADD COLUMN expires_at TEXT")
-            conn.execute(
-                "UPDATE sessions SET expires_at = ? WHERE expires_at IS NULL",
-                (utc_now_iso(-720),),
-            )
-
-        audit_columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()
-        }
-        if "farm_id" not in audit_columns:
-            conn.execute("ALTER TABLE audit_logs ADD COLUMN farm_id TEXT REFERENCES farms(id)")
-        conn.execute(
-            """
-            UPDATE audit_logs
-            SET farm_id = (SELECT farm_id FROM ponds WHERE ponds.id = audit_logs.pond_id)
-            WHERE farm_id IS NULL AND pond_id IS NOT NULL
-            """
-        )
-
-        membership_columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(farm_memberships)").fetchall()
-        }
-        if "role" not in membership_columns:
-            conn.execute("ALTER TABLE farm_memberships ADD COLUMN role TEXT NOT NULL DEFAULT 'operator'")
-
-        # Backfill only the original demo farm; preserve each user's existing demo role.
-        if conn.execute("SELECT 1 FROM farms WHERE id = 'farm-mysuru-01'").fetchone():
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, role, created_at)
-                SELECT id, 'farm-mysuru-01', role, ? FROM users
-                """,
-                (utc_now_iso(),),
-            )
-            conn.execute(
-                """
-                UPDATE farm_memberships SET role = (
-                    SELECT users.role FROM users WHERE users.id = farm_memberships.user_id
-                )
-                WHERE farm_id = 'farm-mysuru-01'
-                  AND role = 'operator'
-                  AND user_id IN (SELECT id FROM users WHERE role != 'operator')
-                """
-            )
-
-        migrate_device_api_keys(conn)
-
-        # A software command is not independent proof of physical actuation.
-        for table, column in (
-            ("ponds", "aerator_feedback"),
-            ("readings", "aerator_feedback"),
-            ("commands", "feedback_state"),
-        ):
-            conn.execute(
-                f"UPDATE {table} SET {column} = 'UNVERIFIED' "
-                f"WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
-            )
-        conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
-
-        if current_version < 1:
+        for version, description, apply in MIGRATIONS:
+            if version <= current_version:
+                if version not in recorded:
+                    raise RuntimeError(
+                        f"Database migration history is inconsistent: version {version} "
+                        "is set in PRAGMA user_version but missing from schema_migrations"
+                    )
+                continue
+            apply(conn)
             conn.execute(
                 "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
-                (1, "Baseline schema and legacy data upgrades", utc_now_iso()),
+                (version, description, utc_now_iso()),
             )
-            conn.execute("PRAGMA user_version = 1")
+            conn.execute(f"PRAGMA user_version = {version}")
         conn.commit()
     except Exception:
         conn.rollback()
