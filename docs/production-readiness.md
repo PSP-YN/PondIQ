@@ -35,6 +35,7 @@ The following server paths are now farm-scoped or membership-checked:
 - Overview, pond lists, alert/device/calibration/command collections, handovers, audit entries associated with a pond, user directory, and CSV/JSON reports.
 - Pond command/configuration/fault operations, alert acknowledgement/recovery, device registration/calibration/key rotation/revocation, handover creation, and user-authenticated telemetry ingestion.
 - Device-key telemetry is pinned to the device's registered pond; caller-supplied pond or device identifiers cannot redirect a device credential to another resource. User telemetry device IDs must belong to the requested pond.
+- Telemetry ingestion does not imply aerator-control authority: users without `command_aerator` cannot override operating mode or manual targets, and users without `manage_faults` cannot inject fault state. Device credentials are measurement-only and cannot override control mode, manual targets, or injected faults. Both the production ASGI API and legacy development server enforce this boundary, with regression tests.
 - Global demo reset is disabled entirely in production (HTTP 403 and a defensive guard in the reset method); in non-production environments it is refused once more than one farm exists.
 
 The current increment also implements farm-scoped account and membership administration:
