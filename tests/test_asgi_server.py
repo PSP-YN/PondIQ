@@ -132,6 +132,21 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json()["error"], "Unknown endpoint /api/not-a-route")
 
+    def test_demo_reset_is_disabled_in_production(self):
+        token = self._login("admin")
+        self.pond_app.demo_reset_enabled = False
+        before = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        response = self._request(
+            "POST", "/api/reset-demo",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(response.json()["error"], "Demo reset is disabled in production")
+        after = self.pond_app.conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+        self.assertEqual(after, before)
+        with self.assertRaises(PermissionError):
+            self.pond_app.reset_demo()
+
 
     def test_device_telemetry_alert_recovery_and_handover_route_parity(self):
         admin_token = self._login("admin")
