@@ -59,6 +59,16 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(payload["status"], "ready")
         self.assertRegex(request_id, r"^[0-9a-f]{32}$")
 
+    def test_static_html_uses_hash_based_script_csp(self):
+        req = urllib.request.Request(f"{self.base_url}/app/")
+        with urllib.request.urlopen(req) as response:
+            csp = response.headers.get("Content-Security-Policy", "")
+        self.assertIn("default-src 'self'", csp)
+        self.assertRegex(csp, r"script-src 'self' 'sha256-[A-Za-z0-9+/]+=*'")
+        script_policy = csp.split("script-src ", 1)[1].split(";", 1)[0]
+        self.assertNotIn("unsafe-inline", script_policy)
+        self.assertIn("frame-ancestors 'none'", csp)
+
     def test_static_pages_served(self):
         for route in ["/", "/simulator/", "/app/", "/assets/styles.css", "/assets/shared.js"]:
             status, body = self._request("GET", route)
