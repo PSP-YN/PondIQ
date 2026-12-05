@@ -1,0 +1,56 @@
+# PondIQ no-hardware MVP demo runbook
+
+**Demo boundary:** This is a software-only prototype. All browser readings are synthetic, all controller outputs are simulated, and no physical sensor, ESP32 board, relay, motor, or aerator is required or controlled.
+
+## Demo setup
+
+1. Open the published project and select **Simulator**, or serve the repository's `docs/` folder using the developer guide.
+2. Use the browser simulator in standalone mode. Backend persistence is optional for the first walkthrough.
+3. Keep the simulation paused while explaining a scenario so values remain stable.
+4. Select one pond card. The guided scenario buttons operate on the currently selected pond.
+5. If demonstrating persisted workflows, start the local backend, sign in with a locally configured demo account, and explicitly enable telemetry streaming. Do not place credentials in slides or recordings.
+
+## Repeatable walkthrough (about 5 minutes)
+
+| Step | Action | Expected software behavior | What to explain |
+|---|---|---|---|
+| 1. Fleet overview | Open the simulator and inspect all pond cards | Synthetic pond states and risk indicators are visible | This is generated demo data, not live hatchery telemetry |
+| 2. Low oxygen | Select a pond; choose **Low DO event** | Selected pond is set to 3.20 mg/L; configured hysteresis logic evaluates the simulated command | The threshold is an illustrative default, not an aquaculture prescription |
+| 3. Boundary behavior | Choose **Threshold boundary** | Reading is set to 4.00 mg/L; hysteresis retains the prior simulated command at the ON boundary | Hysteresis avoids rapid command toggling around a threshold |
+| 4. Sensor fault | Choose **Sensor failure** | Fault flag is raised; invalid sensing is surfaced and the fault-hold rule is exercised | Fault handling is simulated; holding the previous command is not claimed as a universally safe physical response |
+| 5. Recovery | Choose **Sensor recovery** | Fault is cleared and a 4.40 mg/L synthetic reading is applied | Recovery re-enters normal validation and control evaluation |
+| 6. High oxygen | Choose **High DO recovery** | Reading is set to 6.00 mg/L and the configured OFF threshold is evaluated | This demonstrates the opposite side of the hysteresis band |
+| 7. Operational workflow | Open the operations app; inspect alerts, acknowledge an alert, verify recovery, and review audit history | Actions are permission-checked and recorded when backend persistence is enabled | The audit trail records software actions; it is not an independently certified immutable ledger |
+
+## Optional backend persistence demonstration
+
+1. Follow [Developer and deployment guide](../guides/developer-and-deployment.md) to start the local backend.
+2. Sign in using a local test account. The simulator must not auto-authenticate.
+3. Enable **Stream to SQLite Backend** only after sign-in and review the simulator's authentication status.
+4. Apply one guided scenario and inspect the corresponding persisted reading/alert in the operations app.
+5. Sign out and confirm that streaming is no longer enabled.
+
+Do not use a public seeded demo password for a deployed environment. Production startup disables demo seeding; bootstrap a separate administrator for any private deployment.
+
+## Optional Wokwi virtual circuit
+
+The Wokwi circuit is an optional visual teaching aid, not a requirement for the MVP. Follow [Wokwi README](../../wokwi/README.md). The potentiometer is a synthetic dissolved-oxygen input and the LED is only a simulated command indicator. Wokwi does not validate real probe calibration, electrical isolation, motor switching, relay feedback, or aerator operation.
+
+## MVP acceptance checklist
+
+- [ ] Landing page links to the simulator and operations app.
+- [ ] Simulator visibly states **SIMULATION ONLY — NO HARDWARE CONNECTED**.
+- [ ] Fleet cards render and pond selection works.
+- [ ] All five guided presets run without JavaScript errors.
+- [ ] The boundary preset demonstrates the documented hysteresis behavior.
+- [ ] Sensor fault and recovery states are visibly distinguishable.
+- [ ] The simulated output is labelled as a command/indicator, never confirmed physical feedback.
+- [ ] Sign-in is explicit; no automatic demo login occurs.
+- [ ] Backend streaming is opt-in and stops after sign-out.
+- [ ] With backend enabled, alert acknowledgement, recovery verification, handover, and audit views work for the permitted role.
+- [ ] Mobile layout remains usable at narrow viewport widths.
+- [ ] No demo screen or pitch material describes synthetic values as field measurements or claims measured survival, energy, yield, or cost improvements.
+
+## Claims to avoid
+
+Do not claim that PondIQ has a calibrated dissolved-oxygen sensor, real-time field telemetry, autonomous physical aerator control, predictive AI, verified energy savings, improved survival rates, completed hatchery pilots, or commercial production readiness. Those require separate evidence and are outside this no-hardware MVP.
