@@ -24,6 +24,14 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn("only fills the username", html)
         self.assertNotIn("async function switchRole", html)
 
+    def test_device_credential_management_exposes_rotation_and_revocation_actions(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('data-device-rotate=', html)
+        self.assertIn('data-device-revoke=', html)
+        self.assertIn('/rotate-key', html)
+        self.assertIn('/revoke-key', html)
+        self.assertIn('d.credential_status', html)
+
     def test_operations_dashboard_exposes_data_boundary_and_triage_order(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn("Prototype data boundary", html)
