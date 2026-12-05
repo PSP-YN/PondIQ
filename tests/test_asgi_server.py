@@ -270,5 +270,36 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(revoked.status_code, 200, revoked.text)
         self.assertIsNone(self.pond_app.authenticate_device(second_key))
 
+
+    def test_asgi_tenant_switch_cannot_read_or_ingest_into_another_farm(self):
+        manager_token = self._login("manager")
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("farm-isolated-test", "Isolated Test Farm", "Test", "Test District",
+                 "Freshwater", "2026-12-06T00:00:00Z"),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO farm_memberships (user_id, farm_id, role, created_at)
+                   VALUES (?, ?, ?, ?)""",
+                ("usr-manager", "farm-isolated-test", "manager", "2026-12-06T00:00:00Z"),
+            )
+
+        isolated_headers = {
+            "Authorization": f"Bearer {manager_token}",
+            "X-Farm-ID": "farm-isolated-test",
+        }
+        overview = self._request("GET", "/api/overview", headers=isolated_headers)
+        self.assertEqual(overview.status_code, 200, overview.text)
+        self.assertEqual(overview.json()["ponds"], [])
+
+        cross_tenant_ingest = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "do_mg_l": 4.8, "temp_c": 27.0, "ph": 7.2},
+            headers=isolated_headers,
+        )
+        self.assertEqual(cross_tenant_ingest.status_code, 404, cross_tenant_ingest.text)
+
 if __name__ == "__main__":
     unittest.main()
