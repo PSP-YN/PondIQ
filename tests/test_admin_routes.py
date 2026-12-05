@@ -191,6 +191,109 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn("another pond", data["error"])
 
+    def test_tenant_boundaries_cover_alerts_devices_calibration_and_reports(self):
+        technician = self.app.login("technician", "pondiq123")
+        admin = self.app.login("admin", "pondiq123")
+        self.app.conn.execute(
+            """
+            INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+            VALUES ('farm-isolated', 'Isolated Hatchery', 'Other location', 'Other district', 'Freshwater', '2026-12-05T00:00:00Z')
+            """
+        )
+        self.app.conn.execute(
+            """
+            INSERT INTO ponds (
+                id, farm_id, code, name, species, seed_batch_code, stocking_count,
+                biomass_kg, volume_m3, updated_at
+            ) VALUES (
+                'pond-isolated', 'farm-isolated', 'ISO-01', 'Isolated pond', 'Carp', 'ISO-01',
+                1000, 100.0, 80.0, '2026-12-05T00:00:00Z'
+            )
+            """
+        )
+        self.app.conn.execute(
+            """
+            INSERT INTO devices (
+                id, pond_id, hardware_id, device_type, protocol, firmware_version,
+                status, last_heartbeat, api_key, created_at
+            ) VALUES (
+                'dev-isolated', 'pond-isolated', 'ISO-ESP32', 'ESP32', 'HTTP-JSON',
+                'test', 'ONLINE', '2026-12-05T00:00:00Z', '', '2026-12-05T00:00:00Z'
+            )
+            """
+        )
+        self.app.conn.execute(
+            """
+            INSERT INTO alerts (pond_id, severity, title, message, status, do_at_trigger, triggered_at)
+            VALUES ('pond-isolated', 'Warning', 'Isolated alert', 'Tenant boundary test', 'OPEN', 4.0, '2026-12-05T00:00:00Z')
+            """
+        )
+        isolated_alert_id = self.app.conn.execute(
+            "SELECT id FROM alerts WHERE pond_id = 'pond-isolated' ORDER BY id DESC LIMIT 1"
+        ).fetchone()["id"]
+        self.app.conn.commit()
+
+        # A member of farm-mysuru-01 cannot acknowledge or verify an alert in another farm.
+        status, _ = self.request_json(
+            f"/api/alerts/{isolated_alert_id}/acknowledge",
+            method="POST",
+            payload={"note": "unauthorized"},
+            token=technician["token"],
+        )
+        self.assertEqual(status, 404)
+
+        # Calibration, key rotation/revocation, and device registration must be tenant-bound.
+        status, _ = self.request_json(
+            "/api/calibrations",
+            method="POST",
+            payload={"device_id": "dev-isolated", "reference_value": 8.0, "measured_value": 7.8},
+            token=technician["token"],
+        )
+        self.assertEqual(status, 404)
+        for action in ("rotate-key", "revoke-key"):
+            status, _ = self.request_json(
+                f"/api/devices/dev-isolated/{action}",
+                method="POST",
+                payload={},
+                token=admin["token"],
+            )
+            self.assertEqual(status, 404)
+        status, _ = self.request_json(
+            "/api/devices",
+            method="POST",
+            payload={"pond_id": "pond-isolated", "hardware_id": "SHOULD-NOT-REGISTER"},
+            token=admin["token"],
+        )
+        self.assertEqual(status, 404)
+
+        # A report for the active tenant must not include another farm's pond.
+        status, csv_data = self.request_json(
+            "/api/reports/export?format=json",
+            token=admin["token"],
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn("pond-isolated", [pond["id"] for pond in csv_data["ponds"]])
+        status, csv_response = self.request_json(
+            "/api/reports/export",
+            token=admin["token"],
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn("Isolated pond", str(csv_response))
+
+        # A handover is always persisted against the caller's selected farm.
+        status, handover = self.request_json(
+            "/api/handovers",
+            method="POST",
+            payload={"summary": "Shift handover tenant test"},
+            token=technician["token"],
+        )
+        self.assertEqual(status, 201)
+        stored = self.app.conn.execute(
+            "SELECT farm_id FROM shift_handovers WHERE id = ?",
+            (handover["handover"]["id"],),
+        ).fetchone()
+        self.assertEqual(stored["farm_id"], "farm-mysuru-01")
+
     def test_user_directory_requires_admin_permission(self):
         status, _ = self.request_json("/api/users")
         self.assertEqual(status, 401)
