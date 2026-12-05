@@ -1,4 +1,5 @@
 import csv
+import ipaddress
 import json
 import tempfile
 import threading
@@ -50,6 +51,29 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         status, res = self._request("POST", "/api/auth/login", {"username": username, "password": "pondiq123"})
         self.assertEqual(status, 200)
         return res["token"]
+
+    def test_forwarded_client_ip_is_ignored_without_trusted_proxy(self):
+        self.app.trusted_proxy_networks = ()
+        self._request(
+            "POST", "/api/auth/login",
+            {"username": "bad-user", "password": "wrong-password"},
+            {"X-Forwarded-For": "203.0.113.77"},
+        )
+        self.assertIn("ip:127.0.0.1", self.app.login_limiter.attempts)
+        self.assertNotIn("ip:203.0.113.77", self.app.login_limiter.attempts)
+
+    def test_forwarded_client_ip_walks_back_through_trusted_proxy_chain(self):
+        self.app.trusted_proxy_networks = (
+            ipaddress.ip_network("127.0.0.1/32"),
+            ipaddress.ip_network("203.0.113.0/24"),
+        )
+        self._request(
+            "POST", "/api/auth/login",
+            {"username": "bad-user", "password": "wrong-password"},
+            {"X-Forwarded-For": "198.51.100.55, 203.0.113.8"},
+        )
+        self.assertIn("ip:198.51.100.55", self.app.login_limiter.attempts)
+        self.assertNotIn("ip:203.0.113.8", self.app.login_limiter.attempts)
 
     def test_health_readiness_and_request_id_headers(self):
         req = urllib.request.Request(f"{self.base_url}/api/health/ready")
