@@ -65,6 +65,7 @@ jobs:
       - name: Smoke-test Compose app and isolated Redis service
         run: |
           cp .env.example .env
+          echo 'PONDIQ_ALLOWED_ORIGINS=https://pondiq.vercel.app' >> .env
           cleanup() {
             docker compose logs --no-color redis app || true
             docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -84,6 +85,7 @@ jobs:
           done
           test "$status" = "healthy"
           docker compose exec -T redis redis-cli ping | grep -q PONG
+          docker compose exec -T app python -c "import os; assert os.environ['PONDIQ_ALLOWED_ORIGINS'] == 'https://pondiq.vercel.app'"
           docker compose exec -T app python -c "from redis import Redis; assert Redis.from_url('redis://redis:6379/0').ping()"
           docker compose exec -T app python -c "import sqlite3; c=sqlite3.connect('/data/pondiq.db'); assert c.execute('SELECT COUNT(*) FROM farms').fetchone()[0] == 0; assert c.execute('SELECT COUNT(*) FROM users').fetchone()[0] == 0"
       - name: Smoke-test production container
