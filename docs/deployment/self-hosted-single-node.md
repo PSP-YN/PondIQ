@@ -10,7 +10,7 @@
 - Caddy terminates HTTPS, obtains and renews certificates automatically, and applies baseline browser security headers.
 - Persistent SQLite data volume, read-only container root filesystem, dropped Linux capabilities for the app, and a readiness health check.
 - Demo data disabled by default in production mode.
-- Trusted forwarded-client-IP handling restricted to the configured Docker network.
+- Trusted forwarded-client-IP handling restricted to the configured Caddy static address as a single `/32`; do not broaden this to the full front-network subnet.
 - Production startup fails closed if the configured Redis login-protection service is unavailable.
 - A host-mounted directory for operator-created database backups.
 
