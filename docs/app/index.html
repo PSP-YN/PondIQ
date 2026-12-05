@@ -471,6 +471,16 @@
       });
     }
 
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[char]);
+    }
+
     function getWorkflowStage(pond, alerts) {
       const pondAlerts = alerts.filter((a) => a.pond_id === pond.id);
       const open = pondAlerts.find((a) => a.status === "OPEN");
@@ -514,7 +524,7 @@
           const isSel = p.id === sel.id ? "selected" : "";
           const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
           const latest = Array.isArray(p.recent_readings) ? p.recent_readings[p.recent_readings.length - 1] : null;
-          const source = latest?.source || "source not recorded";
+          const source = escapeHtml(latest?.source || "source not recorded");
           const readingTime = p.last_reading_at || latest?.recorded_at;
           const parsedTime = Date.parse(readingTime || "");
           const ageMinutes = Number.isFinite(parsedTime) ? Math.max(0, Math.floor((Date.now() - parsedTime) / 60000)) : null;
