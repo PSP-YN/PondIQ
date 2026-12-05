@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 
 from backend.asgi import create_asgi_app
-from backend.server import PondIQApp
+from backend.server import PondIQApp, RateLimitUnavailable
 
 
 class TestPondIQAsgiApplication(unittest.TestCase):
@@ -99,6 +99,21 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         )
         self.assertIn("ip:198.51.100.55", self.pond_app.login_limiter.attempts)
         self.assertNotIn("ip:203.0.113.8", self.pond_app.login_limiter.attempts)
+
+    def test_login_fails_closed_when_shared_rate_limiter_is_unavailable(self):
+        from unittest.mock import patch
+
+        with patch.object(
+            self.pond_app.login_limiter,
+            "check",
+            side_effect=RateLimitUnavailable("redis down"),
+        ):
+            response = self._request(
+                "POST", "/api/auth/login",
+                json={"username": "operator", "password": "pondiq123"},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("temporarily unavailable", response.json()["error"])
 
     def test_unknown_api_endpoint_returns_json_404(self):
         response = self._request("GET", "/api/not-a-route")
