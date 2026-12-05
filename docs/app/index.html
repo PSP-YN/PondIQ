@@ -581,7 +581,7 @@
             <div class="mono tabular"><strong>${doTxt}</strong><div class="xs muted">${p.current_temp ?? "—"} °C</div></div>
             <div><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></div>
             <div>
-              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}">${p.aerator_feedback || (p.aerator_commanded ? "COMMAND_ON" : "COMMAND_OFF")}</span>
+              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}" title="Software command only; physical aerator state is not independently verified">${p.aerator_commanded ? "COMMAND ON · UNVERIFIED" : "COMMAND OFF · UNVERIFIED"}</span>
               <div class="xs muted">${p.mode} mode · reported state</div>
             </div>
             <div class="xs muted">${formatTimeShort(readingTime)}</div>
