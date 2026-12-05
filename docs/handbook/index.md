@@ -8,8 +8,8 @@ PondIQ is an early-stage freshwater hatchery operations and oxygen-safety platfo
 
 | Audience | Read this |
 |---|---|
-| Judges and reviewers | [Product and evidence brief](../investors/product-and-evidence-brief.md) |
-| Investors and incubators | [Startup and commercialisation plan](../business/startup-and-commercialisation-plan.md) |
+| Judges and reviewers | [Product and evidence brief](../investors/product-and-evidence-brief.md), [pitch deck outline](../investors/pitch-deck-outline.md) |
+| Investors and incubators | [Startup and commercialisation plan](../business/startup-and-commercialisation-plan.md), [financial model template](../business/financial-model-template.md), [enterprise scale playbook](../business/enterprise-scale-playbook.md) |
 | Developers | [Developer and deployment guide](../guides/developer-and-deployment.md) |
 | Engineers and hardware partners | [Technology and systems roadmap](../engineering/technology-roadmap.md) |
 | Product and design teams | [Product requirements and UX principles](../product/product-requirements.md) |
