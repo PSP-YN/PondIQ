@@ -10,7 +10,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from backend.server import PondIQApp, make_handler
+from backend.server import PondIQApp, RateLimitUnavailable, make_handler
 from backend.database import append_audit, init_db
 
 
@@ -82,6 +82,15 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             request_id = response.headers.get("X-Request-ID", "")
         self.assertEqual(payload["status"], "ready")
         self.assertRegex(request_id, r"^[0-9a-f]{32}$")
+
+        with patch.object(
+            self.app.login_limiter,
+            "ready",
+            side_effect=RateLimitUnavailable("redis down"),
+        ):
+            status, not_ready = self._request("GET", "/api/health/ready")
+        self.assertEqual(status, 503)
+        self.assertEqual(not_ready["status"], "not_ready")
 
     def test_static_html_uses_hash_based_script_csp(self):
         req = urllib.request.Request(f"{self.base_url}/app/")
