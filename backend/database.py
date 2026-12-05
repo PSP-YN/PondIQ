@@ -191,7 +191,7 @@ CREATE TABLE IF NOT EXISTS ponds (
     off_threshold REAL NOT NULL DEFAULT 5.2,
     mode TEXT NOT NULL DEFAULT 'AUTO',
     aerator_commanded INTEGER NOT NULL DEFAULT 0,
-    aerator_feedback TEXT NOT NULL DEFAULT 'CONFIRMED_OFF',
+    aerator_feedback TEXT NOT NULL DEFAULT 'UNVERIFIED',
     aerator_kw REAL NOT NULL DEFAULT 1.5,
     runtime_hours REAL NOT NULL DEFAULT 0.0,
     energy_kwh REAL NOT NULL DEFAULT 0.0,
@@ -370,6 +370,18 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
             """
         )
     migrate_device_api_keys(conn)
+    # Earlier prototype builds incorrectly inferred physical confirmation from
+    # the requested software command. Downgrade those legacy labels because no
+    # independent actuator feedback sensor is connected in this prototype.
+    for table, column in (
+        ("ponds", "aerator_feedback"),
+        ("readings", "aerator_feedback"),
+        ("commands", "feedback_state"),
+    ):
+        conn.execute(
+            f"UPDATE {table} SET {column} = 'UNVERIFIED' WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
+        )
+    conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
     conn.commit()
     return conn
 
@@ -554,7 +566,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             tds_ppm=p["tds"],
             fault_injected=p["fault"],
         )
-        feedback = "CONFIRMED_ON" if decision.aerator_command else "CONFIRMED_OFF"
+        feedback = "UNVERIFIED"  # Seed data has no independent actuator feedback.
         energy = round(p["runtime"] * p["kw"], 2)
         conn.execute(
             """
@@ -708,7 +720,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             utc_now_iso(-24),
             "Karthik Gowda",
             utc_now_iso(-18),
-            "Checked blower air stone pressure; aeration confirmed active.",
+            "Checked blower air stone pressure; aerator command was ON (physical state not verified).",
         ),
     )
     conn.execute(
@@ -728,7 +740,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
     conn.execute(
         """
         INSERT INTO commands (pond_id, requested_by, mode, target_state, feedback_state, reason, created_at, confirmed_at)
-        VALUES (?, ?, 'AUTO', 1, 'CONFIRMED_ON', ?, ?, ?)
+        VALUES (?, ?, 'AUTO', 1, 'UNVERIFIED', ?, ?, NULL)
         """,
         (
             "pond-03",
@@ -750,7 +762,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             "Karthik Gowda",
             "Meenakshi Devi",
             "Pond 03 (Critical DO), Pond 04 (Sensor Fault)",
-            "Pond 03 paddlewheel engaged at 04:50; DO rising slowly from 2.68 mg/L. Pond 04 DO probe flagged for technician inspection — safety interlock holding blower ON.",
+            "Pond 03 aerator ON command recorded at 04:50; DO trend is synthetic. Pond 04 DO probe flagged for technician inspection — safety interlock holding the prior command.",
             utc_now_iso(-15),
         ),
     )
@@ -769,9 +781,9 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
         "ALERT_TRIGGERED",
         "Edge Hysteresis Controller",
         "integrator",
-        "Critical DO alert raised for Rearing Pond 03 (2.68 mg/L); aerator ON confirmed",
+        "Critical DO alert raised for Rearing Pond 03 (synthetic 2.68 mg/L); aerator ON command recorded, physical state unverified",
         pond_id="pond-03",
-        details={"do_mg_l": 2.68, "aerator": "CONFIRMED_ON"},
+        details={"do_mg_l": 2.68, "aerator_command": "ON", "physical_feedback": "UNVERIFIED"},
         created_at=utc_now_iso(-8),
     )
     append_audit(
