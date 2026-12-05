@@ -18,6 +18,7 @@ All thresholds and policies match the PondIQ specification:
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import math
 from typing import Optional
 
 # Control thresholds (demonstration defaults, mg/L)
@@ -172,6 +173,27 @@ def evaluate_pond_control(
         fault_injected=fault_injected,
         stale_seconds=stale_seconds,
     )
+    # Reject unsafe or malformed controller configuration before applying AUTO rules.
+    # A reversed/overlapping hysteresis band can cause ambiguous switching behavior.
+    try:
+        on_threshold = float(on_threshold)
+        off_threshold = float(off_threshold)
+        thresholds_valid = (
+            math.isfinite(on_threshold)
+            and math.isfinite(off_threshold)
+            and DO_MIN_VALID <= on_threshold < off_threshold <= DO_MAX_VALID
+        )
+    except (TypeError, ValueError, OverflowError):
+        thresholds_valid = False
+
+    if not thresholds_valid:
+        flags = validation.flags + ("CONTROL_THRESHOLDS_INVALID",)
+        validation = ValidationResult(
+            valid=False,
+            reason=", ".join(flags),
+            flags=flags,
+        )
+
     risk = classify_risk(do_mg_l, sensor_valid=validation.valid)
 
     # Manual mode allows direct operator override regardless of DO thresholds
