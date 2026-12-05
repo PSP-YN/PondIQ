@@ -5,13 +5,16 @@ import json
 import os
 import ipaddress
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 
 from backend.asgi import create_asgi_app
+from backend.database import SCHEMA_VERSION, get_connection, init_db
 from backend.server import PondIQApp, RateLimitUnavailable
 from backend.migrations import main as migration_cli_main
 
@@ -398,6 +401,35 @@ class TestPondIQAsgiApplication(unittest.TestCase):
                 "SELECT 1 FROM farms WHERE id = 'farm-preserve-test'"
             ).fetchone()
         )
+
+    def test_concurrent_initializers_apply_schema_migrations_once(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database_path = Path(temp_dir) / "concurrent-init.db"
+            initial = get_connection(database_path)
+            initial.close()
+            start = threading.Barrier(2)
+
+            def initialize():
+                start.wait(timeout=5)
+                connection = init_db(database_path, seed=False)
+                try:
+                    return int(connection.execute("PRAGMA user_version").fetchone()[0])
+                finally:
+                    connection.close()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                versions = list(executor.map(lambda _index: initialize(), range(2)))
+
+            self.assertEqual(versions, [SCHEMA_VERSION, SCHEMA_VERSION])
+            verify = get_connection(database_path)
+            try:
+                applied = verify.execute(
+                    "SELECT version FROM schema_migrations ORDER BY version"
+                ).fetchall()
+                self.assertEqual([row["version"] for row in applied], list(range(1, SCHEMA_VERSION + 1)))
+            finally:
+                verify.close()
+
 
     def test_migration_cli_defaults_to_configured_database_path(self):
         with tempfile.TemporaryDirectory() as temp_dir:
