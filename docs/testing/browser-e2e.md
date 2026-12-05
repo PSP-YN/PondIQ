@@ -19,7 +19,7 @@ The test module starts a temporary static HTTP server rooted at `docs/` and laun
 - High dissolved-oxygen preset evaluates the OFF threshold.
 - The simulator continues to label physical feedback as unverified and disables backend streaming while unauthenticated.
 - Play/pause, pond selection, AUTO/MANUAL mode, and manual simulated command controls work.
-- The operations application renders an explicit sign-in form without embedded demo credentials.
+- The operations application renders an explicit sign-in form without embedded demo credentials and uses a single-column mobile workspace without horizontal overflow.
 - The simulator uses a single-column layout at mobile width without horizontal page overflow.
 
 ## Boundaries
