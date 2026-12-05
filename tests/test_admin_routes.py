@@ -282,11 +282,12 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
             self.assertNotIn("Isolated pond", csv_response.read().decode("utf-8"))
 
         # A handover is always persisted against the caller's selected farm.
+        operator = self.app.login("operator", "pondiq123")
         status, handover = self.request_json(
             "/api/handovers",
             method="POST",
             payload={"summary": "Shift handover tenant test"},
-            token=technician["token"],
+            token=operator["token"],
         )
         self.assertEqual(status, 201)
         stored = self.app.conn.execute(
