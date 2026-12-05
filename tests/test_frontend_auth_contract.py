@@ -9,6 +9,8 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('id="login-form"', html)
         self.assertIn('id="login-password"', html)
         self.assertIn('id="btn-logout"', html)
+        self.assertIn('id="device-key-result"', html)
+        self.assertIn('result.api_key_once', html)
 
     def test_role_shortcuts_do_not_authenticate_automatically(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
