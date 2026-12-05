@@ -126,6 +126,10 @@ class LoginRateLimiter:
         identity_hash = hashlib.sha256(identity.encode("utf-8")).hexdigest()
         return f"pondiq:login:ip:{ip_hash}", f"pondiq:login:identity:{identity_hash}"
 
+    def close(self) -> None:
+        if self.redis is not None:
+            self.redis.close()
+
     def _redis_call(self, operation):
         try:
             return operation()
@@ -218,6 +222,7 @@ class PondIQApp:
 
     def close(self) -> None:
         with self.lock:
+            self.login_limiter.close()
             self.conn.close()
 
     def farm_ids_for_user(self, user_id: str) -> list[str]:
