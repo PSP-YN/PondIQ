@@ -320,8 +320,22 @@ CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC);
 """
 
 
+def _execute_sql_script(conn: sqlite3.Connection, script: str) -> None:
+    """Execute a SQL script statement-by-statement without executescript's implicit commit."""
+    pending = ""
+    for line in script.splitlines(keepends=True):
+        pending += line
+        if sqlite3.complete_statement(pending):
+            statement = pending.strip()
+            if statement:
+                conn.execute(statement)
+            pending = ""
+    if pending.strip():
+        raise sqlite3.ProgrammingError("Incomplete SQL statement in schema definition")
+
+
 def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3.Connection:
-    """Create or upgrade the database using a tracked, forward-only schema version."""
+    """Create or upgrade the database with an atomic, tracked schema baseline."""
     conn = get_connection(db_path)
     current_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if current_version > SCHEMA_VERSION:
@@ -331,9 +345,11 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
             f"supports (maximum {SCHEMA_VERSION}); refusing to start"
         )
 
-    conn.executescript(SCHEMA_SQL)
-    with conn:
+    try:
+        # Schema creation and legacy upgrades share one write transaction. Avoid
+        # executescript(): sqlite3 implicitly commits before running that API.
         conn.execute("BEGIN IMMEDIATE")
+        _execute_sql_script(conn, SCHEMA_SQL)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -344,9 +360,6 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
             """
         )
 
-        # Version 1 is the tracked baseline for the existing idempotent upgrade
-        # path. Future schema changes must be added as ordered migrations and
-        # recorded only after their statements succeed.
         session_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
         }
@@ -398,9 +411,7 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
 
         migrate_device_api_keys(conn)
 
-        # Earlier prototype builds incorrectly inferred physical confirmation from
-        # the requested software command. Downgrade those legacy labels because no
-        # independent actuator feedback sensor is connected in this prototype.
+        # A software command is not independent proof of physical actuation.
         for table, column in (
             ("ponds", "aerator_feedback"),
             ("readings", "aerator_feedback"),
@@ -408,7 +419,7 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
         ):
             conn.execute(
                 f"UPDATE {table} SET {column} = 'UNVERIFIED' "
-                "WHERE " + column + " IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
+                f"WHERE {column} IN ('CONFIRMED_ON', 'CONFIRMED_OFF')"
             )
         conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
 
@@ -418,6 +429,11 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
                 (1, "Baseline schema and legacy data upgrades", utc_now_iso()),
             )
             conn.execute("PRAGMA user_version = 1")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        conn.close()
+        raise
 
     if seed:
         with conn:
