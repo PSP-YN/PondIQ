@@ -177,13 +177,27 @@ class PondIQApp:
                 (token, row["id"], utc_now_iso(), utc_now_iso(720)),
             )
             self.conn.commit()
+            memberships = self.conn.execute(
+                """
+                SELECT fm.farm_id, fm.role, f.name AS farm_name, f.district
+                FROM farm_memberships fm JOIN farms f ON f.id = fm.farm_id
+                WHERE fm.user_id = ? ORDER BY f.name
+                """,
+                (row["id"],),
+            ).fetchall()
+            farm_roles = [
+                {"farm_id": m["farm_id"], "farm_name": m["farm_name"], "district": m["district"], "role": m["role"]}
+                for m in memberships
+            ]
+            selected_role = farm_roles[0]["role"] if len(farm_roles) == 1 else None
             user = {
                 "id": row["id"],
                 "username": row["username"],
                 "display_name": row["display_name"],
-                "role": row["role"],
-                "permissions": sorted(ROLE_PERMISSIONS.get(row["role"], set())),
-                "farm_ids": self.farm_ids_for_user(row["id"]),
+                "role": selected_role,
+                "permissions": sorted(ROLE_PERMISSIONS.get(selected_role, set())),
+                "farm_ids": [m["farm_id"] for m in farm_roles],
+                "farm_roles": farm_roles,
             }
             return {"token": token, "user": user}
 
@@ -1205,6 +1219,15 @@ def make_handler(app: PondIQApp):
                 user["farm_id"] = user["farm_ids"][0]
             else:
                 return None
+            with app.lock:
+                membership = app.conn.execute(
+                    "SELECT role FROM farm_memberships WHERE user_id = ? AND farm_id = ?",
+                    (user["id"], user["farm_id"]),
+                ).fetchone()
+            if not membership:
+                return None
+            user["role"] = membership["role"]
+            user["permissions"] = sorted(ROLE_PERMISSIONS.get(user["role"], set()))
             return user
 
         def _require_permission(self, permission: str) -> Optional[dict[str, Any]]:
@@ -1247,7 +1270,7 @@ def make_handler(app: PondIQApp):
                 user = self._require_permission("manage_users")
                 if not user:
                     return
-                self._send_json(200, {"users": app.list_users(user["farm_id"])})
+                self._send_json(200, {"users": app.list_users(user["farm_id"]), "roles": sorted(ROLE_PERMISSIONS)})
                 return
             if path == "/api/auth/me":
                 user = self._current_user()
@@ -1298,6 +1321,31 @@ def make_handler(app: PondIQApp):
                     self._send_json(401, {"error": "Invalid username or password"})
                     return
                 self._send_json(200, res)
+                return
+
+            if path == "/api/users":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                status, data = app.create_farm_user(
+                    user["farm_id"],
+                    str(payload.get("username") or ""),
+                    str(payload.get("display_name") or ""),
+                    str(payload.get("password") or ""),
+                    str(payload.get("role") or "operator"),
+                    user,
+                )
+                self._send_json(status, data)
+                return
+
+            if path == "/api/memberships":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                target_user_id = str(payload.get("user_id") or "")
+                role = str(payload.get("role") or "")
+                status, data = app.update_farm_membership(user["farm_id"], target_user_id, role, user)
+                self._send_json(status, data)
                 return
 
             if path == "/api/auth/logout":
@@ -1395,6 +1443,19 @@ def make_handler(app: PondIQApp):
                 return
 
             parts = [p for p in path.split("/") if p]
+            # /api/memberships/<user-id> — remove access to active farm only
+            if len(parts) == 3 and parts[0] == "api" and parts[1] == "memberships":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                target_user_id = parts[2]
+                if target_user_id == user["id"]:
+                    self._send_json(409, {"error": "You cannot remove your own active membership"})
+                    return
+                status, data = app.remove_farm_membership(user["farm_id"], target_user_id, user)
+                self._send_json(status, data)
+                return
+
             # /api/devices/<id>/rotate-key | revoke-key
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "devices":
                 user = self._require_permission("manage_devices")
