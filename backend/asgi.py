@@ -249,6 +249,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         try:
             with pond_app.lock:
                 pond_app.conn.execute("SELECT 1").fetchone()
+            pond_app.login_limiter.ready()
             return {"status": "ready", "service": "PondIQ", "time": utc_now_iso()}
         except Exception:
             raise APIError(503, {"status": "not_ready", "service": "PondIQ", "time": utc_now_iso()})
