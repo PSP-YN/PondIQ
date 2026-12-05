@@ -87,11 +87,11 @@ class LoginRateLimiter:
 class PondIQApp:
     """Application state & SQLite operations for PondIQ."""
 
-    def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
+    def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         self.db_path = Path(db_path)
         self.lock = threading.RLock()
         self.login_limiter = LoginRateLimiter()
-        self.conn = init_db(self.db_path, seed=True)
+        self.conn = init_db(self.db_path, seed=seed)
 
     def close(self) -> None:
         with self.lock:
@@ -1713,8 +1713,15 @@ def make_handler(app: PondIQApp):
     return PondIQHandler
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8080, db_path: Path | str = DEFAULT_DB_PATH) -> None:
-    app = PondIQApp(db_path=db_path)
+def run_server(
+    host: str = "127.0.0.1",
+    port: int = 8080,
+    db_path: Path | str = DEFAULT_DB_PATH,
+    seed: Optional[bool] = None,
+) -> None:
+    if seed is None:
+        seed = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
+    app = PondIQApp(db_path=db_path, seed=seed)
     server = ThreadingHTTPServer((host, port), make_handler(app))
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     print(f"PondIQ server listening on http://{host}:{port}")
@@ -1734,6 +1741,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run PondIQ full-stack server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--db", default=str(DEFAULT_DB_PATH))
+    parser.add_argument("--db", default=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)))
+    parser.add_argument("--seed-demo-data", dest="seed", action="store_true", default=None, help="Explicitly seed demonstration accounts and data")
+    parser.add_argument("--no-seed", dest="seed", action="store_false", help="Do not create demonstration accounts or records")
     args = parser.parse_args()
-    run_server(host=args.host, port=args.port, db_path=args.db)
+    run_server(host=args.host, port=args.port, db_path=args.db, seed=args.seed)
