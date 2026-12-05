@@ -215,6 +215,7 @@
       selectedPondId: "pond-03",
       overview: null,
       users: [],
+      authMessage: "Not signed in",
     };
 
     async function apiFetch(url, options = {}) {
@@ -233,7 +234,8 @@
             appState.role = "operator";
             appState.users = [];
             const status = document.getElementById("auth-status");
-            if (status) status.textContent = "Your session expired. Sign in again to continue.";
+            appState.authMessage = "Your session expired. Sign in again to continue.";
+            if (status) status.textContent = appState.authMessage;
             if (typeof renderSidebar === "function") renderSidebar();
           }
           throw new Error(data.error || `HTTP ${res.status}`);
@@ -260,11 +262,11 @@
         else if (appState.role === "technician") appState.activeTab = "devices";
         else if (appState.role === "owner") appState.activeTab = "reports";
         document.getElementById("login-password").value = "";
-        document.getElementById("auth-status").textContent = `Signed in as ${res.user.display_name}. Session expires after 12 hours.`;
+        appState.authMessage = `Signed in as ${res.user.display_name}. Session expires after 12 hours.`;
         showToast(`Signed in as ${res.user.display_name} (${res.user.role})`);
         await loadOverview();
       } catch (err) {
-        document.getElementById("auth-status").textContent = err.message;
+        appState.authMessage = err.message;
         showToast(err.message, "error");
       } finally {
         loginButton.disabled = false;
@@ -287,7 +289,7 @@
       appState.user = null;
       appState.role = "operator";
       appState.users = [];
-      document.getElementById("auth-status").textContent = "Signed out. Sign in to access protected actions.";
+      appState.authMessage = "Signed out. Sign in to access protected actions.";
       renderSidebar();
       renderTabs();
       renderContent();
@@ -374,7 +376,7 @@
       });
       document.getElementById("auth-status").textContent = appState.user
         ? `Signed in as ${appState.user.display_name}`
-        : "Not signed in";
+        : appState.authMessage;
 
       const meta = ROLE_META.find((r) => r.key === appState.role);
       document.getElementById("role-badge").textContent = appState.role;
