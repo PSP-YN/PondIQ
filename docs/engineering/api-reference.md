@@ -119,7 +119,7 @@ Permission: `manage_devices`. Revokes the active credential while retaining devi
 
 ### POST `/api/telemetry`
 
-Accepts either a valid device key or an authenticated user with an applicable telemetry/control permission.
+Accepts either a valid device key or an authenticated user with telemetry ingestion, aerator-control, or fault-management permission. These permissions are evaluated independently; telemetry ingestion alone does not grant control authority.
 
 Device-authenticated request:
 ```json
@@ -133,7 +133,7 @@ Device-authenticated request:
 
 Headers: `X-Device-Key: <device-key>`
 
-Optional fields in current implementation may include `ec_us_cm`, `fault_injected`, `source`, and user-authenticated pond/device references. Device identity and pond binding are taken from the registered credential; a device key cannot submit for another pond or impersonate another device.
+Optional fields may include `ec_us_cm` and `source`. User-authenticated requests may identify a pond by ID or code, and an optional device ID must belong to that pond. Only users with `command_aerator` may supply `mode` or `manual_aerator_on`; only users with `manage_faults` may supply `fault_injected`. Device credentials are measurement-only: device identity and pond binding come from the registered credential, and caller-supplied mode, manual target, and fault-injection fields are discarded. A device key cannot submit for another pond or impersonate another device.
 
 Success returns the persisted reading and deterministic decision/alert information. The API stores command state separately from actuator feedback. In the current prototype, `aerator_feedback` and command `feedback_state` remain `UNVERIFIED`; `confirmed_at` remains null. A command response is not proof that physical equipment changed state. A future feedback channel must independently measure relay/motor state before any physical-confirmation status is recorded.
 
