@@ -380,6 +380,25 @@
     }
 
     async function loadOverview() {
+      const badge = document.getElementById("conn-badge");
+      try {
+        await apiFetch("/api/health/ready");
+      } catch (e) {
+        appState.online = false;
+        document.getElementById("offline-banner").style.display = "block";
+        badge.textContent = "Backend Offline";
+        badge.className = "badge badge-warning";
+        return;
+      }
+
+      appState.online = true;
+      document.getElementById("offline-banner").style.display = "none";
+      if (!appState.token) {
+        badge.textContent = "API Ready · Sign in";
+        badge.className = "badge badge-neutral";
+        return;
+      }
+
       try {
         const [ov, usersRes] = await Promise.all([
           apiFetch("/api/overview"),
@@ -387,21 +406,20 @@
             ? apiFetch("/api/users")
             : Promise.resolve({ users: [] }),
         ]);
-        appState.online = true;
         appState.overview = ov;
         appState.users = usersRes.users || [];
-        document.getElementById("offline-banner").style.display = "none";
-        const badge = document.getElementById("conn-badge");
         badge.textContent = "API Connected";
         badge.className = "badge badge-normal";
         document.getElementById("farm-subtitle").textContent = `${ov.farm.name} · ${ov.farm.district}`;
         renderKPIs();
         renderContent();
       } catch (e) {
-        appState.online = false;
-        document.getElementById("offline-banner").style.display = "block";
-        const badge = document.getElementById("conn-badge");
-        badge.textContent = "Backend Offline";
+        if (!appState.token) {
+          badge.textContent = "API Ready · Sign in";
+          badge.className = "badge badge-neutral";
+          return;
+        }
+        badge.textContent = "API Request Error";
         badge.className = "badge badge-warning";
       }
     }
