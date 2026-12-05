@@ -1,6 +1,37 @@
 name: pondiq
 
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    init: true
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
+    expose:
+      - "6379"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - pondiq_backend
+
   app:
     build:
       context: .
@@ -11,6 +42,7 @@ services:
     environment:
       PONDIQ_ENV: production
       PONDIQ_DB_PATH: /data/pondiq.db
+      PONDIQ_REDIS_URL: redis://redis:6379/0
       PONDIQ_TRUSTED_PROXY_CIDRS: ${PONDIQ_DOCKER_SUBNET:-172.30.0.0/24}
     volumes:
       - pondiq_data:/data
@@ -25,6 +57,9 @@ services:
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
+    depends_on:
+      redis:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -36,7 +71,8 @@ services:
       retries: 3
       start_period: 10s
     networks:
-      - pondiq_net
+      - pondiq_front
+      - pondiq_backend
 
   caddy:
     image: caddy:2-alpine
@@ -58,15 +94,18 @@ services:
     security_opt:
       - no-new-privileges:true
     networks:
-      pondiq_net:
+      pondiq_front:
         ipv4_address: ${PONDIQ_CADDY_IP:-172.30.0.2}
 
 networks:
-  pondiq_net:
+  pondiq_front:
     driver: bridge
     ipam:
       config:
         - subnet: ${PONDIQ_DOCKER_SUBNET:-172.30.0.0/24}
+  pondiq_backend:
+    driver: bridge
+    internal: true
 
 volumes:
   pondiq_data:
