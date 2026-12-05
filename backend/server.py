@@ -1037,6 +1037,9 @@ def make_handler(app: PondIQApp):
                 return
 
             if path == "/api/reset-demo":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
                 res = app.reset_demo()
                 self._send_json(200, res)
                 return
