@@ -32,31 +32,59 @@ class TestRedisLoginRateLimiter(unittest.TestCase):
         )
 
     def test_failed_login_state_is_shared_across_limiter_instances(self):
-        allowed, retry = self.limiter.check("198.51.100.10", "operator")
+        allowed, retry, reservation = self.limiter.check("198.51.100.10", "operator")
         self.assertTrue(allowed)
         self.assertEqual(retry, 0)
+        self.assertTrue(reservation)
 
-        self.limiter.record_failure("198.51.100.10", "operator")
         second_process = LoginRateLimiter(
             window_seconds=60,
             ip_limit=2,
             identity_limit=1,
             redis_client=self.redis,
         )
-        allowed, retry = second_process.check("198.51.100.10", "operator")
+        allowed, retry, reservation = second_process.check("198.51.100.10", "operator")
         self.assertFalse(allowed)
+        self.assertIsNone(reservation)
         self.assertGreater(retry, 0)
 
-    def test_success_clears_identity_bucket_but_not_ip_bucket(self):
-        self.limiter.record_failure("198.51.100.11", "operator")
-        self.limiter.clear_identity("198.51.100.11", "operator")
-        allowed, _ = self.limiter.check("198.51.100.11", "operator")
+    def test_success_clears_identity_bucket_but_not_prior_ip_failures(self):
+        limiter = LoginRateLimiter(
+            window_seconds=60,
+            ip_limit=2,
+            identity_limit=2,
+            redis_client=self.redis,
+        )
+        allowed, _, failed_reservation = limiter.check("198.51.100.11", "operator")
         self.assertTrue(allowed)
+        allowed, _, success_reservation = limiter.check("198.51.100.11", "operator")
+        self.assertTrue(allowed)
+        limiter.clear_identity("198.51.100.11", "operator", success_reservation)
 
-        self.limiter.record_failure("198.51.100.11", "another-user")
-        allowed, retry = self.limiter.check("198.51.100.11", "operator")
+        allowed, _, another_failure = limiter.check("198.51.100.11", "another-user")
+        self.assertTrue(allowed)
+        self.assertTrue(another_failure)
+        allowed, retry, reservation = limiter.check("198.51.100.11", "operator")
         self.assertFalse(allowed)
+        self.assertIsNone(reservation)
         self.assertGreater(retry, 0)
+        self.assertTrue(failed_reservation)
+
+    def test_atomic_reservations_enforce_limits_under_concurrency(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        limiter = LoginRateLimiter(
+            window_seconds=60,
+            ip_limit=1,
+            identity_limit=1,
+            redis_client=self.redis,
+        )
+        with ThreadPoolExecutor(max_workers=12) as executor:
+            results = list(executor.map(
+                lambda _index: limiter.check("198.51.100.12", "operator"),
+                range(24),
+            ))
+        self.assertEqual(sum(1 for allowed, _retry, _reservation in results if allowed), 1)
 
     def test_redis_backend_failure_raises_closed_error(self):
         class BrokenRedis:
@@ -65,7 +93,7 @@ class TestRedisLoginRateLimiter(unittest.TestCase):
 
         limiter = LoginRateLimiter(redis_client=BrokenRedis())
         with self.assertRaises(RateLimitUnavailable):
-            limiter.check("198.51.100.12", "operator")
+            limiter.check("198.51.100.13", "operator")
 
     def test_production_startup_requires_shared_rate_limit_backend(self):
         with tempfile.TemporaryDirectory() as directory:
