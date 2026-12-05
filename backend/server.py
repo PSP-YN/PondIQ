@@ -55,9 +55,9 @@ class PondIQApp:
                 SELECT u.id, u.username, u.display_name, u.role, u.active
                 FROM sessions s
                 JOIN users u ON u.id = s.user_id
-                WHERE s.token = ? AND u.active = 1
+                WHERE s.token = ? AND s.expires_at > ? AND u.active = 1
                 """,
-                (token,),
+                (token, utc_now_iso()),
             ).fetchone()
             if not row:
                 return None
@@ -91,8 +91,8 @@ class PondIQApp:
                 )
             token = secrets.token_urlsafe(24)
             self.conn.execute(
-                "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
-                (token, row["id"], utc_now_iso()),
+                "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                (token, row["id"], utc_now_iso(), utc_now_iso(720)),
             )
             self.conn.commit()
             user = {
@@ -103,6 +103,14 @@ class PondIQApp:
                 "permissions": sorted(ROLE_PERMISSIONS.get(row["role"], set())),
             }
             return {"token": token, "user": user}
+
+    def logout(self, token: Optional[str]) -> bool:
+        if not token:
+            return False
+        with self.lock:
+            cursor = self.conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            self.conn.commit()
+            return cursor.rowcount > 0
 
     def list_users(self) -> list[dict[str, Any]]:
         with self.lock:
@@ -940,6 +948,9 @@ def make_handler(app: PondIQApp):
                 self._send_json(200, app.get_overview())
                 return
             if path == "/api/users":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
                 self._send_json(200, {"users": app.list_users()})
                 return
             if path == "/api/auth/me":
@@ -991,6 +1002,15 @@ def make_handler(app: PondIQApp):
                     self._send_json(401, {"error": "Invalid username or password"})
                     return
                 self._send_json(200, res)
+                return
+
+            if path == "/api/auth/logout":
+                auth = self.headers.get("Authorization", "")
+                token = auth[7:].strip() if auth.startswith("Bearer ") else None
+                if not app.logout(token):
+                    self._send_json(401, {"error": "Session is already invalid or expired"})
+                    return
+                self._send_json(200, {"ok": True})
                 return
 
             if path == "/api/telemetry":
