@@ -123,6 +123,10 @@
   </header>
 
   <main class="container">
+    <section class="card mb-2" role="note" aria-label="Simulation boundary" style="border-left:4px solid var(--warning);">
+      <strong>SIMULATION ONLY — NO HARDWARE CONNECTED</strong>
+      <p class="xs muted mb-0">All readings are synthetic. GPIO controls, LED states, and aerator commands are software simulations only; this page cannot energize a relay, motor, or physical aerator.</p>
+    </section>
     <section class="card mb-2" aria-labelledby="sim-auth-title">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
         <div>
@@ -153,7 +157,7 @@
     <section class="card mb-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <span class="eyebrow">Layer 1–3 Live Simulation</span>
+          <span class="eyebrow">Layer 1–3 Synthetic Simulation</span>
           <h2 class="mt-1 mb-0">Hatchery Multi-Pond Simulator</h2>
           <p class="xs muted mb-0">
             Test diurnal DO changes, hysteresis control (ON &lt; 4.0 · Hold 4.0–5.2 · OFF &gt; 5.2 mg/L), and fault-hold safety interlocks.
@@ -170,6 +174,21 @@
           <button id="btn-cloudy" class="btn btn-sm" type="button">Cloudy Day</button>
           <button id="btn-reset" class="btn btn-sm" type="button">Reset Fleet</button>
         </div>
+      </div>
+
+      <div class="mt-2" style="padding:0.85rem;border:1px solid var(--border);border-radius:var(--radius-sm);">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div><strong class="small">Guided demo scenarios</strong><p class="xs muted mb-0">Repeatable presets for a judge walkthrough; all effects stay in this browser simulation.</p></div>
+          <span class="badge badge-warning">Synthetic scenarios</span>
+        </div>
+        <div class="flex flex-wrap gap-1 mt-1">
+          <button id="scenario-low-do" class="btn btn-sm btn-warning" type="button">Low DO event</button>
+          <button id="scenario-threshold" class="btn btn-sm" type="button">Threshold boundary</button>
+          <button id="scenario-sensor-fault" class="btn btn-sm btn-fault" type="button">Sensor failure</button>
+          <button id="scenario-sensor-recovery" class="btn btn-sm" type="button">Sensor recovery</button>
+          <button id="scenario-high-do" class="btn btn-sm" type="button">High DO recovery</button>
+        </div>
+        <p id="scenario-feedback" class="xs muted mt-1 mb-0" role="status" aria-live="polite">Choose a scenario to set the selected pond to a known test condition.</p>
       </div>
 
       <div class="grid grid-3 mt-2" style="align-items:center;">
@@ -293,8 +312,8 @@
 
           <div class="gpio-row">
             <div>
-              <strong>GPIO 26 · Green LED (Aerator Relay)</strong>
-              <div id="esp-led-text" class="xs muted">Relay energized — Aerator ON</div>
+              <strong>GPIO 26 · Green LED (Simulated Output Indicator)</strong>
+              <div id="esp-led-text" class="xs muted">Simulated command state: ON (LED only)</div>
             </div>
             <span id="esp-led" class="led-indicator led-on"></span>
           </div>
@@ -317,10 +336,10 @@
 
           <div id="manual-controls" class="gpio-row" style="display:none;">
             <div>
-              <strong>Manual Relay Override</strong>
-              <div class="xs muted">Direct operator actuation while in MANUAL</div>
+              <strong>Manual Command Override</strong>
+              <div class="xs muted">Changes the simulated command only; no physical output</div>
             </div>
-            <button id="btn-manual-relay" class="btn btn-primary btn-sm" type="button">Toggle Aerator</button>
+            <button id="btn-manual-relay" class="btn btn-primary btn-sm" type="button">Toggle Simulated Command</button>
           </div>
         </div>
 
@@ -645,10 +664,10 @@
       const led = document.getElementById("esp-led");
       led.className = `led-indicator ${pond.fault ? "led-fault" : pond.aeratorOn ? "led-on" : "led-off"}`;
       document.getElementById("esp-led-text").textContent = pond.fault
-        ? `Fault active — holding relay ${pond.aeratorOn ? "ON" : "OFF"}`
+        ? `Fault active — holding simulated command ${pond.aeratorOn ? "ON" : "OFF"}`
         : pond.aeratorOn
-        ? "Relay energized — Aerator ON"
-        : "Relay idle — Aerator OFF";
+        ? "Simulated command state: ON (LED only)"
+        : "Simulated command state: OFF (LED only)";
 
       document.getElementById("btn-esp-fault").textContent = pond.fault ? "Clear Fault" : "Inject Fault";
       document.getElementById("manual-controls").style.display = pond.mode === "MANUAL" ? "flex" : "none";
@@ -739,6 +758,39 @@
       renderAll();
       showToast("Simulated 05:00 AM pre-dawn oxygen drop across ponds.", "warning");
     });
+
+    function applyGuidedScenario(kind) {
+      const p = getSelectedPond();
+      const feedback = document.getElementById("scenario-feedback");
+      if (kind === "low-do") {
+        p.fault = false;
+        p.do = 3.2;
+        feedback.textContent = "Low DO preset: synthetic reading set to 3.20 mg/L. The controller evaluates the configured ON threshold.";
+      } else if (kind === "threshold") {
+        p.fault = false;
+        p.do = 4.0;
+        feedback.textContent = "Boundary preset: exactly 4.00 mg/L. Hysteresis should retain the previous simulated command at the ON boundary.";
+      } else if (kind === "sensor-fault") {
+        p.fault = true;
+        feedback.textContent = "Sensor-failure preset: reading is invalidated and the fault interlock holds the previous simulated command.";
+      } else if (kind === "sensor-recovery") {
+        p.fault = false;
+        p.do = 4.4;
+        feedback.textContent = "Recovery preset: synthetic sensing restored at 4.40 mg/L. Normal validation and control evaluation resume.";
+      } else if (kind === "high-do") {
+        p.fault = false;
+        p.do = 6.0;
+        feedback.textContent = "High DO preset: synthetic reading set to 6.00 mg/L. The controller evaluates the configured OFF threshold.";
+      }
+      evaluateAndRecord(p, `Guided demo scenario applied: ${kind}`);
+      renderAll();
+    }
+
+    document.getElementById("scenario-low-do").addEventListener("click", () => applyGuidedScenario("low-do"));
+    document.getElementById("scenario-threshold").addEventListener("click", () => applyGuidedScenario("threshold"));
+    document.getElementById("scenario-sensor-fault").addEventListener("click", () => applyGuidedScenario("sensor-fault"));
+    document.getElementById("scenario-sensor-recovery").addEventListener("click", () => applyGuidedScenario("sensor-recovery"));
+    document.getElementById("scenario-high-do").addEventListener("click", () => applyGuidedScenario("high-do"));
 
     document.getElementById("btn-cloudy").addEventListener("click", () => {
       state.weather = "cloudy";
