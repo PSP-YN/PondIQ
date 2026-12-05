@@ -8,7 +8,7 @@ This document defines a staged architecture from the current prototype to a main
 |---|---|---|
 | Web | Static HTML/CSS/JS; GitHub Pages | Static site is not a secure backend host |
 | Operations UI | Browser application | Needs browser E2E, accessibility, localisation coverage |
-| API | Python HTTP/JSON server | Development server; not production deployment architecture |
+| API | FastAPI ASGI application served by Uvicorn in the container; standard-library HTTP server retained for local development | Single worker and SQLite; no horizontal scaling or independent security certification |
 | Persistence | SQLite | Single-node prototype, migration/backup maturity incomplete |
 | Identity | Password hashes, expiring/revocable sessions | Recovery, MFA, token storage, distributed throttling incomplete |
 | Tenancy | Farm membership and active-farm role resolution | Broad adversarial and cross-tenant testing still required |
@@ -65,12 +65,13 @@ The local safety controller must remain able to operate safely without cloud con
 - Add schema validation, consistent error envelopes, pagination, and idempotency keys. The prototype now rejects malformed/non-object JSON and caps request bodies at 1 MiB; this is a baseline, not a substitute for per-route schema validation.
 - HTTP access logs now emit structured JSON request IDs, method, path without query parameters, status, response size, and client IP. Extend this into security/domain event telemetry with farm and actor correlation; never log secrets.
 - Keep browser/API access same-origin by default; if a separately hosted client is introduced, use an explicit CORS origin allowlist rather than wildcard access.
-- SQLite now uses WAL, `synchronous=FULL`, a bounded busy timeout, and an integrity-checked online backup command. Add schema migration versioning, off-host encrypted backup scheduling, retention/alerting, and tested restore drills.
+- SQLite now uses WAL, `synchronous=FULL`, a bounded busy timeout, and an integrity-checked online backup command. `PRAGMA user_version` and `schema_migrations` now track the v1 baseline, run baseline upgrades transactionally, and reject newer schemas. Add an ordered migration registry/CLI, off-host encrypted backup scheduling, retention/alerting, and tested restore drills.
 - Complete tenant scoping for every query, mutation, export, background job, and audit event.
 - Add concurrency tests and transaction boundaries for membership changes, alerts, and commands.
 
 ### Production service
-- Replace the development HTTP server with a supported production application server behind TLS.
+- A first single-node production serving profile now runs FastAPI/Uvicorn behind Caddy TLS termination. It intentionally uses one worker because the current application owns one shared SQLite connection and process-local login limiter. The development HTTP server remains for local use.
+- Before multi-worker or multi-instance deployment, redesign database connection/session lifecycle, move rate limiting to shared atomic storage, add migration coordination, and load-test concurrency.
 - Use managed PostgreSQL for multi-instance transactional workloads; add a time-series extension only if measured query needs justify it.
 - Use a shared atomic rate-limit store (for example Redis) across instances.
 - Add secret manager/KMS, key rotation, encrypted backups, and environment separation.
