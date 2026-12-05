@@ -8,11 +8,9 @@ Run with:
 from __future__ import annotations
 
 import json
-import os
 import socket
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -44,6 +42,16 @@ class TestSimulatorBrowser(unittest.TestCase):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", cls.port), timeout=0.2):
+                    break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            cls.server.terminate()
+            raise RuntimeError("Static documentation server did not start")
         cls.playwright: Playwright = sync_playwright().start()
         cls.browser: Browser = cls.playwright.chromium.launch(headless=True)
         cls.base_url = f"http://127.0.0.1:{cls.port}"
@@ -123,6 +131,15 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertTrue(self.page.locator("#manual-controls").is_visible())
         self.page.locator("#btn-manual-relay").click()
         self.assertIn("Simulated command state:", self.page.locator("#esp-led-text").inner_text())
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
+    def test_operations_app_renders_explicit_sign_in_without_demo_password(self):
+        self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
+        self.page.locator("#login-form").wait_for()
+        self.assertTrue(self.page.locator("#login-username").is_visible())
+        self.assertTrue(self.page.locator("#login-password").is_visible())
+        self.assertTrue(self.page.locator("#btn-logout").is_visible())
+        self.assertNotIn("pondiq123", self.page.locator("body").inner_text().lower())
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
     def test_mobile_layout_uses_single_column_without_page_overflow(self):
