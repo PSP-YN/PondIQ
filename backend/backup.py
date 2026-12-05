@@ -12,6 +12,19 @@ from pathlib import Path
 from backend.database import DEFAULT_DB_PATH
 
 
+def _publish_verified_file(temporary: Path, destination: Path, *, replace: bool = False) -> None:
+    """Publish in the same directory; link() gives an atomic no-overwrite operation."""
+    if replace:
+        os.replace(temporary, destination)
+        return
+    try:
+        os.link(temporary, destination)
+    except FileExistsError:
+        raise FileExistsError(f"Refusing to overwrite existing database or backup: {destination}")
+    else:
+        temporary.unlink()
+
+
 def backup_database(source_path: Path | str, destination_path: Path | str) -> Path:
     """Create and integrity-check an online SQLite backup, then atomically publish it."""
     source = Path(source_path).expanduser().resolve()
@@ -49,7 +62,10 @@ def backup_database(source_path: Path | str, destination_path: Path | str) -> Pa
         source_conn.close()
 
     os.chmod(temporary, 0o600)
-    os.replace(temporary, destination)
+    try:
+        _publish_verified_file(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 
@@ -107,10 +123,10 @@ def restore_database(
         source_conn.close()
 
     os.chmod(temporary, 0o600)
-    if destination.exists() and not replace:
+    try:
+        _publish_verified_file(temporary, destination, replace=replace)
+    finally:
         temporary.unlink(missing_ok=True)
-        raise FileExistsError(f"Refusing to overwrite existing database: {destination}")
-    os.replace(temporary, destination)
     return destination
 
 def main() -> None:
