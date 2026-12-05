@@ -10,6 +10,7 @@ import mimetypes
 import secrets
 import sqlite3
 import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,12 +33,57 @@ from backend.database import (
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 
 
+class LoginRateLimiter:
+    """Process-local sliding-window limiter for password-login attempts.
+
+    Production deployments with multiple workers/instances must use a shared
+    store (for example Redis) so limits cannot be bypassed across processes.
+    """
+
+    def __init__(self, window_seconds: int = 900, ip_limit: int = 30, identity_limit: int = 8) -> None:
+        self.window_seconds = window_seconds
+        self.ip_limit = ip_limit
+        self.identity_limit = identity_limit
+        self.lock = threading.Lock()
+        self.attempts: dict[str, list[float]] = {}
+
+    def check(self, ip_address: str, username: str) -> tuple[bool, int]:
+        now = time.monotonic()
+        keys = (f"ip:{ip_address}", f"identity:{ip_address}:{username.strip().lower()[:80]}")
+        with self.lock:
+            for key in list(self.attempts):
+                recent = [stamp for stamp in self.attempts[key] if now - stamp < self.window_seconds]
+                if recent:
+                    self.attempts[key] = recent
+                else:
+                    del self.attempts[key]
+            retry_after = 0
+            for key, limit in zip(keys, (self.ip_limit, self.identity_limit)):
+                recent = self.attempts.get(key, [])
+                if len(recent) >= limit:
+                    retry_after = max(retry_after, int(self.window_seconds - (now - recent[0])) + 1)
+            return retry_after == 0, retry_after
+
+    def record_failure(self, ip_address: str, username: str) -> None:
+        now = time.monotonic()
+        keys = (f"ip:{ip_address}", f"identity:{ip_address}:{username.strip().lower()[:80]}")
+        with self.lock:
+            for key in keys:
+                self.attempts.setdefault(key, []).append(now)
+
+    def clear_identity(self, ip_address: str, username: str) -> None:
+        key = f"identity:{ip_address}:{username.strip().lower()[:80]}"
+        with self.lock:
+            self.attempts.pop(key, None)
+
+
 class PondIQApp:
     """Application state & SQLite operations for PondIQ."""
 
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
         self.db_path = Path(db_path)
         self.lock = threading.RLock()
+        self.login_limiter = LoginRateLimiter()
         self.conn = init_db(self.db_path, seed=True)
 
     def close(self) -> None:
@@ -1340,10 +1386,24 @@ def make_handler(app: PondIQApp):
             if path == "/api/auth/login":
                 username = str(payload.get("username") or "")
                 password = str(payload.get("password") or "")
+                client_ip = self.client_address[0] if self.client_address else "unknown"
+                allowed, retry_after = app.login_limiter.check(client_ip, username)
+                if not allowed:
+                    body = json.dumps({"error": "Too many login attempts. Try again later.", "retry_after_seconds": retry_after}).encode("utf-8")
+                    self.send_response(429)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Retry-After", str(retry_after))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 res = app.login(username, password)
                 if not res:
+                    app.login_limiter.record_failure(client_ip, username)
                     self._send_json(401, {"error": "Invalid username or password"})
                     return
+                app.login_limiter.clear_identity(client_ip, username)
                 self._send_json(200, res)
                 return
 
