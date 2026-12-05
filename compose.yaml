@@ -17,7 +17,6 @@ services:
       - noeviction
     expose:
       - "6379"
-    read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
     cap_drop:
