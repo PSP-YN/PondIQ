@@ -254,6 +254,7 @@
     </div>
   </main>
 
+  <script src="../assets/config.js"></script>
   <script src="../assets/shared.js"></script>
   <script>
     initThemeToggle();
@@ -297,7 +298,7 @@
         headers["Authorization"] = `Bearer ${appState.token}`;
         if (appState.activeFarmId) headers["X-Farm-ID"] = appState.activeFarmId;
       }
-      const res = await fetch(url, { ...options, headers });
+      const res = await fetch(pondiqApiUrl(url), { ...options, headers });
       const contentType = res.headers.get("Content-Type") || "";
       if (contentType.includes("application/json")) {
         const data = await res.json();
