@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS farm_memberships (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     farm_id TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'operator',
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, farm_id)
 );
@@ -344,15 +345,29 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
         existing_farm = conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
         if existing_farm == 0:
             seed_demo_data(conn)
-    # Backfill the original single-farm demo without granting access to any
-    # other farm that may already exist in a migrated database.
+    membership_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(farm_memberships)").fetchall()
+    }
+    if "role" not in membership_columns:
+        conn.execute("ALTER TABLE farm_memberships ADD COLUMN role TEXT NOT NULL DEFAULT 'operator'")
+    # Backfill only the original demo farm; preserve each user's existing demo role.
     if conn.execute("SELECT 1 FROM farms WHERE id = 'farm-mysuru-01'").fetchone():
         conn.execute(
             """
-            INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, created_at)
-            SELECT id, 'farm-mysuru-01', ? FROM users
+            INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, role, created_at)
+            SELECT id, 'farm-mysuru-01', role, ? FROM users
             """,
             (utc_now_iso(),),
+        )
+        conn.execute(
+            """
+            UPDATE farm_memberships SET role = (
+                SELECT users.role FROM users WHERE users.id = farm_memberships.user_id
+            )
+            WHERE farm_id = 'farm-mysuru-01'
+              AND role = 'operator'
+              AND user_id IN (SELECT id FROM users WHERE role != 'operator')
+            """
         )
     migrate_device_api_keys(conn)
     conn.commit()
@@ -426,8 +441,8 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             (uid, uname, dname, role, hash_password(pwd), utc_now_iso(-1440)),
         )
         conn.execute(
-            "INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, created_at) VALUES (?, 'farm-mysuru-01', ?)",
-            (uid, utc_now_iso()),
+            "INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, 'farm-mysuru-01', ?, ?)",
+            (uid, role, utc_now_iso()),
         )
 
     # 5 representative ponds showing Normal, Warning, Critical, Sensor Fault, and Normal states
