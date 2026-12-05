@@ -166,6 +166,16 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at TEXT NOT NULL
 );
 
+-- A user may belong to multiple farms. Membership is the tenant boundary;
+-- global user roles are retained temporarily for backwards-compatible demo login.
+CREATE TABLE IF NOT EXISTS farm_memberships (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    farm_id TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, farm_id)
+);
+CREATE INDEX IF NOT EXISTS idx_farm_memberships_farm ON farm_memberships(farm_id, user_id);
+
 CREATE TABLE IF NOT EXISTS ponds (
     id TEXT PRIMARY KEY,
     farm_id TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
@@ -321,6 +331,16 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
         existing_farm = conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
         if existing_farm == 0:
             seed_demo_data(conn)
+    # Backfill the original single-farm demo without granting access to any
+    # other farm that may already exist in a migrated database.
+    if conn.execute("SELECT 1 FROM farms WHERE id = 'farm-mysuru-01'").fetchone():
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, created_at)
+            SELECT id, 'farm-mysuru-01', ? FROM users
+            """,
+            (utc_now_iso(),),
+        )
     migrate_device_api_keys(conn)
     conn.commit()
     return conn
