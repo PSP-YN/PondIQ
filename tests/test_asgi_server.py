@@ -286,6 +286,57 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertIsNone(self.pond_app.authenticate_device(second_key))
 
 
+    def test_ingestion_only_user_cannot_override_control_policy_or_fault_state(self):
+        token = self._login("integrator")
+        response = self._request(
+            "POST", "/api/telemetry",
+            json={
+                "pond_id": "P-01",
+                "device_id": "dev-esp32-01",
+                "do_mg_l": 7.0,
+                "mode": "MANUAL",
+                "manual_aerator_on": True,
+                "fault_injected": True,
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        pond = self.pond_app.conn.execute(
+            "SELECT mode, aerator_commanded, fault_active FROM ponds WHERE id = 'pond-01'"
+        ).fetchone()
+        self.assertEqual(pond["mode"], "AUTO")
+        self.assertEqual(pond["aerator_commanded"], 0)
+        self.assertEqual(pond["fault_active"], 0)
+
+    def test_device_credential_cannot_override_control_policy_or_fault_state(self):
+        from backend.database import hash_device_api_key
+
+        api_key = "pond-device-test-key-with-sufficient-entropy"
+        self.pond_app.conn.execute(
+            "UPDATE devices SET api_key = '', api_key_hash = ? WHERE id = 'dev-esp32-01'",
+            (hash_device_api_key(api_key),),
+        )
+        self.pond_app.conn.commit()
+        response = self._request(
+            "POST", "/api/telemetry",
+            json={
+                "pond_id": "pond-01",
+                "device_id": "dev-esp32-01",
+                "do_mg_l": 7.0,
+                "mode": "MANUAL",
+                "manual_aerator_on": True,
+                "fault_injected": True,
+            },
+            headers={"X-Device-Key": api_key},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        pond = self.pond_app.conn.execute(
+            "SELECT mode, aerator_commanded, fault_active FROM ponds WHERE id = 'pond-01'"
+        ).fetchone()
+        self.assertEqual(pond["mode"], "AUTO")
+        self.assertEqual(pond["aerator_commanded"], 0)
+        self.assertEqual(pond["fault_active"], 0)
+
     def test_asgi_tenant_switch_cannot_read_or_ingest_into_another_farm(self):
         manager_token = self._login("manager")
         with self.pond_app.lock, self.pond_app.conn:
