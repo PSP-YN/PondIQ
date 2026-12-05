@@ -1,4 +1,4 @@
-{{PONDIQ_DOMAIN}} {
+{$PONDIQ_DOMAIN} {
     encode zstd gzip
 
     header {
