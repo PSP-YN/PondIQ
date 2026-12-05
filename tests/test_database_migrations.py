@@ -9,6 +9,35 @@ from backend.database import SCHEMA_VERSION, init_db
 
 
 class TestDatabaseSchemaVersioning(unittest.TestCase):
+    def test_migration_registry_is_ordered_and_contiguous(self):
+        versions = [version for version, _description, _apply in database.MIGRATIONS]
+        self.assertEqual(versions, list(range(1, SCHEMA_VERSION + 1)))
+
+    def test_user_version_without_matching_history_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "inconsistent.db"
+            raw = sqlite3.connect(path)
+            raw.execute(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL)"
+            )
+            raw.execute("PRAGMA user_version = 1")
+            raw.commit()
+            raw.close()
+
+            with self.assertRaisesRegex(RuntimeError, "migration history is inconsistent"):
+                init_db(path, seed=False)
+
+            check = sqlite3.connect(path)
+            try:
+                self.assertEqual(check.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertIsNone(
+                    check.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='farms'"
+                    ).fetchone()
+                )
+            finally:
+                check.close()
+
     def test_fresh_database_records_schema_version_and_migration(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "pondiq.db"
