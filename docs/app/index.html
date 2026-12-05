@@ -297,6 +297,7 @@
         });
         appState.token = res.token;
         appState.user = res.user;
+        appState.deviceKeyOnce = null;
         appState.role = res.user.role;
         if (appState.role === "integrator") appState.activeTab = "integrator";
         else if (appState.role === "technician") appState.activeTab = "devices";
@@ -329,6 +330,7 @@
       appState.user = null;
       appState.role = "operator";
       appState.users = [];
+      appState.deviceKeyOnce = null;
       appState.authMessage = "Signed out. Sign in to access protected actions.";
       renderSidebar();
       renderTabs();
