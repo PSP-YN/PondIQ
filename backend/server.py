@@ -1596,7 +1596,11 @@ def make_handler(app: PondIQApp):
                 username = str(payload.get("username") or "")
                 password = str(payload.get("password") or "")
                 client_ip = self._client_ip()
-                allowed, retry_after = app.login_limiter.check(client_ip, username)
+                try:
+                    allowed, retry_after = app.login_limiter.check(client_ip, username)
+                except RateLimitUnavailable:
+                    self._send_json(503, {"error": "Login protection is temporarily unavailable"})
+                    return
                 if not allowed:
                     body = json.dumps({"error": "Too many login attempts. Try again later.", "retry_after_seconds": retry_after}).encode("utf-8")
                     self.send_response(429)
@@ -1609,10 +1613,19 @@ def make_handler(app: PondIQApp):
                     return
                 res = app.login(username, password)
                 if not res:
-                    app.login_limiter.record_failure(client_ip, username)
+                    try:
+                        app.login_limiter.record_failure(client_ip, username)
+                    except RateLimitUnavailable:
+                        self._send_json(503, {"error": "Login protection is temporarily unavailable"})
+                        return
                     self._send_json(401, {"error": "Invalid username or password"})
                     return
-                app.login_limiter.clear_identity(client_ip, username)
+                try:
+                    app.login_limiter.clear_identity(client_ip, username)
+                except RateLimitUnavailable:
+                    app.logout(res["token"])
+                    self._send_json(503, {"error": "Login protection is temporarily unavailable"})
+                    return
                 self._send_json(200, res)
                 return
 
