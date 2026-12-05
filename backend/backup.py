@@ -12,6 +12,12 @@ from pathlib import Path
 from backend.database import DEFAULT_DB_PATH
 
 
+def _create_private_temp_file(path: Path) -> None:
+    """Create a new temporary database with restrictive permissions from byte one."""
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+    os.close(descriptor)
+
+
 def _publish_verified_file(temporary: Path, destination: Path, *, replace: bool = False) -> None:
     """Publish in the same directory; link() gives an atomic no-overwrite operation."""
     if replace:
@@ -39,9 +45,12 @@ def backup_database(source_path: Path | str, destination_path: Path | str) -> Pa
         raise FileExistsError(f"Refusing to overwrite an existing backup: {destination}")
 
     temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
-    source_conn = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=10)
-    target_conn = sqlite3.connect(temporary, timeout=10)
+    source_conn = None
+    target_conn = None
     try:
+        source_conn = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=10)
+        _create_private_temp_file(temporary)
+        target_conn = sqlite3.connect(temporary, timeout=10)
         source_conn.backup(target_conn)
         integrity = target_conn.execute("PRAGMA integrity_check").fetchone()[0]
         if integrity != "ok":
@@ -53,8 +62,10 @@ def backup_database(source_path: Path | str, destination_path: Path | str) -> Pa
             )
         target_conn.commit()
     except Exception:
-        target_conn.close()
-        source_conn.close()
+        if target_conn is not None:
+            target_conn.close()
+        if source_conn is not None:
+            source_conn.close()
         temporary.unlink(missing_ok=True)
         raise
     else:
@@ -92,9 +103,12 @@ def restore_database(
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.restore")
-    source_conn = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=10)
-    target_conn = sqlite3.connect(temporary, timeout=10)
+    source_conn = None
+    target_conn = None
     try:
+        source_conn = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=10)
+        _create_private_temp_file(temporary)
+        target_conn = sqlite3.connect(temporary, timeout=10)
         source_integrity = source_conn.execute("PRAGMA integrity_check").fetchone()[0]
         if source_integrity != "ok":
             raise sqlite3.DatabaseError(f"Source backup integrity check failed: {source_integrity}")
@@ -114,8 +128,10 @@ def restore_database(
             )
         target_conn.commit()
     except Exception:
-        target_conn.close()
-        source_conn.close()
+        if target_conn is not None:
+            target_conn.close()
+        if source_conn is not None:
+            source_conn.close()
         temporary.unlink(missing_ok=True)
         raise
     else:
