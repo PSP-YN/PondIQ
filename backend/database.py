@@ -89,7 +89,7 @@ def hash_password(password: str) -> str:
     iterations = 310_000
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
-    return "pbkdf2_sha256${}".format("{}${}${}".format(iterations, salt.hex(), digest.hex()))
+    return "pbkdf2_sha256$" + str(iterations) + "$" + salt.hex() + "$" + digest.hex()
 
 
 def verify_password(password: str, encoded_hash: str) -> bool:
