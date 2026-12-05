@@ -133,9 +133,16 @@ def verify_password(password: str, encoded_hash: str) -> bool:
 
 
 def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    database_path = str(db_path)
+    if database_path != ":memory:":
+        Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(database_path, timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
+    conn.execute("PRAGMA synchronous = FULL;")
+    if database_path != ":memory:":
+        conn.execute("PRAGMA journal_mode = WAL;")
     return conn
 
 
