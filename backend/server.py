@@ -774,7 +774,7 @@ class PondIQApp:
             if existing:
                 return 400, {"error": f"hardware_id '{hardware_id}' already registered"}
             dev_id = f"dev-{secrets.token_hex(4)}"
-            api_key = f"pk_live_{secrets.token_hex(8)}"
+            api_key = f"pk_live_{secrets.token_hex(16)}"
             now = utc_now_iso()
             self.conn.execute(
                 """
