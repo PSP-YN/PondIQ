@@ -142,7 +142,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS ponds (
@@ -282,6 +283,17 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3
     """Create schema and optionally populate realistic Mysuru freshwater hatchery data."""
     conn = get_connection(db_path)
     conn.executescript(SCHEMA_SQL)
+    # Migrate databases created before bounded session lifetimes were introduced.
+    session_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
+    }
+    if "expires_at" not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN expires_at TEXT")
+        # Existing sessions cannot be trusted to have a known age; require re-authentication.
+        conn.execute(
+            "UPDATE sessions SET expires_at = ? WHERE expires_at IS NULL",
+            (utc_now_iso(-720),),
+        )
     conn.commit()
 
     if seed:
