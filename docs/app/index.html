@@ -107,6 +107,45 @@
     .alert-card.Warning { border-left-color: var(--warning); }
     .alert-card.Fault { border-left-color: var(--fault); }
     .alert-card.RESOLVED { opacity: 0.72; border-left-color: var(--normal); }
+
+    /* Responsive operations workspace and keyboard-accessible controls */
+    .app-shell { grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); }
+    .app-shell > section, .sidebar, .sidebar .card { min-width: 0; }
+    .role-btn { min-height: 44px; }
+    .tab-bar {
+      overflow-x: auto;
+      flex-wrap: nowrap;
+      scrollbar-width: thin;
+      overscroll-behavior-x: contain;
+    }
+    .tab-btn { min-height: 40px; white-space: nowrap; flex: 0 0 auto; }
+    #login-form input { min-height: 44px; }
+    #login-form button { min-height: 42px; }
+    button:focus-visible, a:focus-visible, input:focus-visible {
+      outline: 3px solid var(--accent-bright);
+      outline-offset: 2px;
+    }
+    @media (max-width: 980px) {
+      .sidebar {
+        position: static;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+        align-items: start;
+      }
+    }
+    @media (max-width: 640px) {
+      .app-shell { gap: 0.8rem; }
+      .tab-bar { margin-inline: -0.25rem; padding-inline: 0.25rem; }
+      .pond-row-card { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
   </style>
 </head>
 <body>
