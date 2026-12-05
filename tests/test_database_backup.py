@@ -43,6 +43,26 @@ class TestDatabaseBackup(unittest.TestCase):
         finally:
             restored.close()
 
+    def test_backup_and_restore_temporary_databases_are_private_from_creation(self):
+        real_connect = sqlite3.connect
+        observed_modes = []
+
+        def checked_connect(database, *args, **kwargs):
+            database_text = str(database)
+            if not database_text.startswith("file:"):
+                mode = Path(database_text).stat().st_mode & 0o777
+                observed_modes.append(mode)
+                self.assertEqual(mode, 0o600)
+            return real_connect(database, *args, **kwargs)
+
+        backup = self.root / "private-backups" / "verified.sqlite3"
+        restored = self.root / "private-restore" / "restored.sqlite3"
+        with patch("backend.backup.sqlite3.connect", side_effect=checked_connect):
+            backup_database(self.database, backup)
+            restore_database(backup, restored)
+
+        self.assertEqual(observed_modes, [0o600, 0o600])
+
     def test_backup_refuses_overwrite_and_source_equals_destination(self):
         destination = self.root / "existing.sqlite3"
         destination.write_bytes(b"keep existing backup")
