@@ -42,6 +42,22 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         except HTTPError as error:
             return error.code, json.loads(error.read().decode("utf-8"))
 
+    def test_login_rate_limit_blocks_repeated_bad_passwords(self):
+        for attempt in range(8):
+            status, data = self.request_json(
+                "/api/auth/login", method="POST",
+                payload={"username": "operator", "password": f"wrong-password-{attempt}"},
+            )
+            self.assertEqual(status, 401)
+            self.assertEqual(data["error"], "Invalid username or password")
+
+        status, data = self.request_json(
+            "/api/auth/login", method="POST",
+            payload={"username": "operator", "password": "pondiq123"},
+        )
+        self.assertEqual(status, 429)
+        self.assertGreater(data["retry_after_seconds"], 0)
+
     def test_overview_requires_authenticated_pond_view_permission(self):
         status, _ = self.request_json("/api/overview")
         self.assertEqual(status, 401)
