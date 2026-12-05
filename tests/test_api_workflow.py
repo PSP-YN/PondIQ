@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from backend.server import PondIQApp, make_handler
-from backend.database import init_db
+from backend.database import append_audit, init_db
 
 
 class TestPondIQApiAndWorkflow(unittest.TestCase):
@@ -251,6 +251,40 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         finally:
             migrated.close()
 
+
+
+    def test_audit_events_require_valid_farm_ownership(self):
+        pond = self.app.conn.execute("SELECT id, farm_id FROM ponds LIMIT 1").fetchone()
+        self.assertIsNotNone(pond)
+
+        with self.assertRaisesRegex(ValueError, "associated with a farm"):
+            append_audit(self.app.conn, "TEST", "tester", "operator", "missing tenant")
+
+        with self.assertRaisesRegex(ValueError, "unknown pond"):
+            append_audit(
+                self.app.conn, "TEST", "tester", "operator", "unknown pond",
+                pond_id="pond-does-not-exist",
+            )
+
+        self.app.conn.execute(
+            "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("farm-other-test", "Other farm", "Mysuru", "Mysuru", "Freshwater", "2026-01-01T00:00:00Z"),
+        )
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            append_audit(
+                self.app.conn, "TEST", "tester", "operator", "cross-tenant pond audit",
+                pond_id=pond["id"], farm_id="farm-other-test",
+            )
+
+        append_audit(
+            self.app.conn, "TEST", "tester", "operator", "valid farm event",
+            farm_id=pond["farm_id"],
+        )
+        self.app.conn.commit()
+        saved = self.app.conn.execute(
+            "SELECT farm_id FROM audit_logs WHERE summary = ?", ("valid farm event",)
+        ).fetchone()
+        self.assertEqual(saved["farm_id"], pond["farm_id"])
 
 if __name__ == "__main__":
     unittest.main()
