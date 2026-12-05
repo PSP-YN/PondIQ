@@ -4,7 +4,7 @@
 
 ## What this stack provides
 
-- A Python application container running as non-root UID/GID 10001.
+- A FastAPI application served by Uvicorn's ASGI server, running as non-root UID/GID 10001 with one worker (the SQLite connection and in-memory login limiter are intentionally single-process).
 - No published host port for the application API; only the reverse proxy can reach it on the private Docker bridge.
 - Caddy terminates HTTPS, obtains and renews certificates automatically, and applies baseline browser security headers.
 - Persistent SQLite data volume, read-only container root filesystem, dropped Linux capabilities for the app, and a readiness health check.
@@ -64,7 +64,7 @@ From a reviewed checkout of this repository:
    curl --fail https://YOUR_REAL_HOSTNAME/api/health/ready
    ```
 
-The API container has no host-published port. Do not add one for convenience. Keep access through Caddy and the configured Docker network.
+The API container has no host-published port. Do not add one for convenience. Keep access through Caddy and the configured Docker network. The container entry point is `uvicorn backend.asgi:app`; `python -m backend.server` remains the local development/legacy HTTP entry point.
 
 ## Backups
 
@@ -89,7 +89,7 @@ The backup command checks SQLite integrity and foreign-key consistency and refus
 
 ## Important limitations
 
-This profile improves deployment isolation and TLS termination, but the backend still uses Python's standard-library `ThreadingHTTPServer`. That server is not yet replaced by a supported production application server, and the SQLite persistence model remains single-node. The login limiter is process-local. Verified email invitations, password reset, MFA, distributed rate limiting, schema-versioned migrations, off-host encrypted backup automation, tested restore procedures, monitoring/alerting, and an independent security review remain incomplete.
+This profile improves deployment isolation and TLS termination and serves the API through FastAPI/Uvicorn. It remains a single-node SQLite deployment with one ASGI worker; the login limiter is process-local. Do not increase worker count or run multiple replicas until the database connection lifecycle, shared rate limiting, migration coordination, and concurrency behavior have been redesigned and load-tested. Verified email invitations, password reset, MFA, distributed rate limiting, schema-versioned migrations, off-host encrypted backup automation, tested restore procedures, monitoring/alerting, and an independent security review remain incomplete.
 
 The current ESP32 build is a bench proof-of-concept: potentiometer input and LED command indicator, not a calibrated DO sensor or a safe aerator controller. Keep all physical actuation disconnected. A real deployment requires a selected and calibrated probe, independent actuator feedback, qualified electrical design, site-specific operating limits, emergency stop, supervised commissioning, and a documented hazard review.
 
