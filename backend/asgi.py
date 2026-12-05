@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import Body, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -166,6 +167,26 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     )
     api.state.pond_app = pond_app
     api.state.owns_pond_app = False
+
+    allowed_origins = [
+        origin.strip().rstrip("/")
+        for origin in os.environ.get("PONDIQ_ALLOWED_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    if "*" in allowed_origins:
+        raise RuntimeError("PONDIQ_ALLOWED_ORIGINS must use explicit origins, not '*'.")
+    if os.environ.get("PONDIQ_ENV", "development").strip().lower() == "production":
+        if any(not origin.startswith("https://") for origin in allowed_origins):
+            raise RuntimeError("Production CORS origins must use HTTPS.")
+    if allowed_origins:
+        api.add_middleware(
+            CORSMiddleware,
+            allow_origins=allowed_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Farm-ID", "X-Device-Key"],
+            max_age=600,
+        )
 
     @api.exception_handler(APIError)
     async def handle_api_error(_request: Request, exc: APIError):
