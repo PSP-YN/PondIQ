@@ -57,6 +57,34 @@ The command creates a timestamped backup, checks SQLite integrity and foreign-ke
 
 This command does not schedule backups or provide off-host protection. Production operators must schedule it, copy backups to a separate encrypted storage location, define retention and alerting, and rehearse restore to a separate database before relying on it. Do not copy only the main SQLite file while the service is running; WAL data may still be active.
 
+## 6. Production database initialization
+
+When PONDIQ_ENV=production, the server does not create demonstration farms, users, or credentials. The explicit --no-seed flag also disables demo data in any environment. Keep seeded demo accounts confined to local demonstrations.
+
+For a new empty production database, create the first farm administrator interactively (the password is prompted and is not passed as a command-line argument):
+
+```bash
+python -m backend.bootstrap \
+  --db /var/lib/pondiq/pondiq.db \
+  --farm-name "Your Hatchery" \
+  --location "Your site location" \
+  --district "Your district" \
+  --hatchery-type "Freshwater hatchery" \
+  --username "site_admin" \
+  --display-name "Site Administrator"
+```
+
+The bootstrap command refuses to run if any farm or user already exists, creates the first farm administrator and membership in one transaction, and writes an initial audit event. It is a one-time initialization path, not a password-recovery mechanism.
+
+Start the application without demo seeding and bind it only to a trusted local interface:
+
+```bash
+PONDIQ_ENV=production PONDIQ_DB_PATH=/var/lib/pondiq/pondiq.db \
+  python -m backend.server --host 127.0.0.1 --port 8080 --no-seed
+```
+
+**Important:** this is still the prototype HTTP server. Do not expose it directly to the internet. Production deployment still requires a supported application server/reverse-proxy architecture, TLS, secure secrets, monitoring, and the remaining readiness gates.
+
 ## 6. Demo credentials
 
 The seeded demo accounts share a public demonstration password. These credentials are for a local demo only. Never reuse them, expose the seeded backend publicly, or treat the demo identity setup as production authentication. The UI requires explicit sign-in; role shortcuts only prefill a username.
