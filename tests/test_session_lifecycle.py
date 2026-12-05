@@ -1,0 +1,73 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.database import init_db
+from backend.server import PondIQApp
+
+
+class TestSessionLifecycle(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "session-test.db"
+        self.app = PondIQApp(self.db_path)
+
+    def tearDown(self):
+        self.app.close()
+        self.temp_dir.cleanup()
+
+    def test_login_creates_expiring_session(self):
+        result = self.app.login("operator", "pondiq123")
+        self.assertIsNotNone(result)
+        token = result["token"]
+        row = self.app.conn.execute(
+            "SELECT created_at, expires_at FROM sessions WHERE token = ?", (token,)
+        ).fetchone()
+        self.assertIsNotNone(row["expires_at"])
+        self.assertGreater(row["expires_at"], row["created_at"])
+        self.assertIsNotNone(self.app.authenticate_token(token))
+
+    def test_expired_session_is_rejected(self):
+        result = self.app.login("operator", "pondiq123")
+        token = result["token"]
+        self.app.conn.execute(
+            "UPDATE sessions SET expires_at = ? WHERE token = ?",
+            ("2000-01-01T00:00:00+00:00", token),
+        )
+        self.app.conn.commit()
+        self.assertIsNone(self.app.authenticate_token(token))
+
+    def test_logout_revokes_session(self):
+        result = self.app.login("operator", "pondiq123")
+        token = result["token"]
+        self.assertTrue(self.app.logout(token))
+        self.assertIsNone(self.app.authenticate_token(token))
+        self.assertFalse(self.app.logout(token))
+
+    def test_old_session_schema_is_migrated_and_old_sessions_expire(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.db"
+        raw = sqlite3.connect(legacy_path)
+        raw.execute(
+            "CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        raw.execute(
+            "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
+            ("legacy-token", "legacy-user", "2020-01-01T00:00:00+00:00"),
+        )
+        raw.commit()
+        raw.close()
+
+        conn = init_db(legacy_path, seed=False)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
+        self.assertIn("expires_at", columns)
+        migrated = conn.execute(
+            "SELECT expires_at FROM sessions WHERE token = ?", ("legacy-token",)
+        ).fetchone()
+        self.assertIsNotNone(migrated["expires_at"])
+        self.assertLess(migrated["expires_at"], "2020-01-01T00:00:00+00:00")
+        conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
