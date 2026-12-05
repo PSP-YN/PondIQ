@@ -103,6 +103,23 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         )
         self.assertEqual(status, 401)
 
+        # Once explicitly added to a second farm, the user must select a tenant.
+        self.app.conn.execute(
+            "INSERT INTO farm_memberships (user_id, farm_id, created_at) VALUES ('usr-operator', 'farm-other', '2026-12-05T00:00:00Z')"
+        )
+        self.app.conn.commit()
+        multi_farm_user = self.app.login("operator", "pondiq123")
+        self.assertEqual(set(multi_farm_user["user"]["farm_ids"]), {"farm-mysuru-01", "farm-other"})
+        status, _ = self.request_json("/api/overview", token=multi_farm_user["token"])
+        self.assertEqual(status, 401)
+        status, other_overview = self.request_json(
+            "/api/overview",
+            token=multi_farm_user["token"],
+            farm_id="farm-other",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([pond["id"] for pond in other_overview["ponds"]], ["pond-other"])
+
     def test_device_key_cannot_spoof_another_pond(self):
         from backend.database import hash_device_api_key
 
@@ -159,6 +176,8 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         status, data = self.request_json("/api/reset-demo", method="POST", payload={}, token=admin["token"])
         self.assertEqual(status, 200)
         self.assertTrue(data)
+        reset_operator = self.app.login("operator", "pondiq123")
+        self.assertEqual(reset_operator["user"]["farm_ids"], ["farm-mysuru-01"])
 
 
 if __name__ == "__main__":
