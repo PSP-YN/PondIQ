@@ -44,11 +44,11 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
             conn = init_db(path, seed=False)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
-                migration = conn.execute(
-                    "SELECT version, description FROM schema_migrations"
-                ).fetchone()
-                self.assertEqual(migration["version"], SCHEMA_VERSION)
-                self.assertIn("Baseline schema", migration["description"])
+                migrations = conn.execute(
+                    "SELECT version, description FROM schema_migrations ORDER BY version"
+                ).fetchall()
+                self.assertEqual([row["version"] for row in migrations], list(range(1, SCHEMA_VERSION + 1)))
+                self.assertEqual(migrations[-1]["description"], database.MIGRATIONS[-1][1])
             finally:
                 conn.close()
 
@@ -61,7 +61,7 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
             try:
                 self.assertEqual(
                     second.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0],
-                    1,
+                    SCHEMA_VERSION,
                 )
                 self.assertEqual(second.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             finally:
