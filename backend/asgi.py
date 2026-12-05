@@ -372,6 +372,10 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             actor_role = "integrator"
             payload["pond_id"] = device["pond_id"]
             payload["device_id"] = device["id"]
+            # Device credentials report measurements only. Control policy and
+            # fault state remain server-owned and cannot be overridden by a payload.
+            for field in ("mode", "manual_aerator_on", "fault_injected"):
+                payload.pop(field, None)
         elif user and (
             "ingest_telemetry" in user["permissions"]
             or "command_aerator" in user["permissions"]
@@ -379,6 +383,12 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         ):
             actor_name = user["display_name"]
             actor_role = user["role"]
+            # Ingestion permission alone must never grant control authority.
+            if "command_aerator" not in user["permissions"]:
+                payload.pop("mode", None)
+                payload.pop("manual_aerator_on", None)
+            if "manage_faults" not in user["permissions"]:
+                payload.pop("fault_injected", None)
         else:
             raise APIError(401, {"error": "Valid user token with telemetry permission or X-Device-Key required"})
 
