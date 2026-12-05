@@ -8,7 +8,7 @@
 |---|---|---|
 | Landing page | Static HTML/CSS on GitHub Pages | No live farm integration |
 | Operations application | Browser client using the Python HTTP API | Not a hardened multi-tenant commercial service |
-| Backend | Python HTTP server and SQLite persistence | Not a horizontally scalable deployment |
+| Backend | Python HTTP server and SQLite persistence (WAL, full synchronous durability, bounded busy timeout) | Not a horizontally scalable deployment |
 | Seed data | Five illustrative ponds, devices, readings, users and alerts | Not measurements from a real hatchery |
 | Simulator | Synthetic pond dynamics, injected faults and simulated commands | No physical DO probe, relay, aerator, or cloud telemetry |
 | ESP32 firmware | Bench proof-of-concept using a potentiometer as a simulated DO input and LED as a relay indicator | No calibrated DO sensor or electrically isolated motor control |
@@ -42,7 +42,7 @@ The current increment also implements farm-scoped account and membership adminis
 - Membership creation, role changes, and removals write farm-owned audit events.
 - The operations UI loads permissions for the selected farm and displays a farm switcher for multi-farm users.
 
-This is still an initial tenant-enforcement layer, **not a completed enterprise multi-tenant product**. Invitation/verified-email flows, password reset and MFA, distributed login throttling, farm creation/onboarding, production database migrations and backup/restore drills, broader two-tenant integration testing, and full security review remain open. New audit writes now require a valid pond-owned farm or an explicit existing farm context; legacy orphan audit rows remain unassigned and are not attributed to a tenant without provenance. Keep the service private and do not onboard independent hatcheries until those items are complete. The unauthenticated `GET /api/overview` exposure is closed and regression-tested.
+This is still an initial tenant-enforcement layer, **not a completed enterprise multi-tenant product**. Invitation/verified-email flows, password reset and MFA, distributed login throttling, farm creation/onboarding, schema-versioned production migrations, scheduled off-host encrypted backups and restore drills, broader two-tenant integration testing, and full security review remain open. SQLite now uses WAL mode, `synchronous=FULL`, and a bounded busy timeout. A verified online backup command is available with `python -m backend.backup --destination-dir /secure/backup/path`; the operator must schedule it, transfer backups off-host, encrypt them, define retention, and regularly test restore. New audit writes now require a valid pond-owned farm or an explicit existing farm context; legacy orphan audit rows remain unassigned and are not attributed to a tenant without provenance. Keep the service private and do not onboard independent hatcheries until those items are complete. The unauthenticated `GET /api/overview` exposure is closed and regression-tested.
 
 ## Security blockers before any internet-facing deployment
 
