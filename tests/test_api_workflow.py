@@ -100,6 +100,8 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(tel_res["decision"]["risk_status"], "Critical")
         self.assertTrue(tel_res["decision"]["aerator_command"])
+        self.assertEqual(tel_res["pond"]["aerator_feedback"], "UNVERIFIED")
+        self.assertEqual(tel_res["pond"]["aerator_commanded"], 1)
         alert_id = tel_res["alert_created_id"]
         self.assertIsNotNone(alert_id)
 
@@ -132,6 +134,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(rec_res["decision"]["aerator_command"])
         self.assertEqual(rec_res["decision"]["risk_status"], "Normal")
+        self.assertEqual(rec_res["pond"]["aerator_feedback"], "UNVERIFIED")
 
         # 6. Operator verifies recovery -> Alert RESOLVED
         status, ver_res = self._request(
