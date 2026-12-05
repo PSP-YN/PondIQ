@@ -364,6 +364,7 @@
     </section>
   </main>
 
+  <script src="../assets/config.js"></script>
   <script src="../assets/shared.js"></script>
   <script>
     initThemeToggle();
@@ -512,7 +513,7 @@
       const password = document.getElementById("sim-login-password").value;
       button.disabled = true;
       try {
-        const response = await fetch("/api/auth/login", {
+        const response = await fetch(pondiqApiUrl("/api/auth/login"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username, password }),
@@ -523,7 +524,7 @@
           ["ingest_telemetry", "command_aerator", "manage_faults"].includes(permission)
         );
         if (!allowed) {
-          await fetch("/api/auth/logout", {
+          await fetch(pondiqApiUrl("/api/auth/logout"), {
             method: "POST",
             headers: { Authorization: `Bearer ${data.token}` },
           });
@@ -547,7 +548,7 @@
     async function signOutSimulator(silent = false) {
       if (state.apiToken) {
         try {
-          await fetch("/api/auth/logout", {
+          await fetch(pondiqApiUrl("/api/auth/logout"), {
             method: "POST",
             headers: { Authorization: `Bearer ${state.apiToken}` },
           });
@@ -576,7 +577,7 @@
         return;
       }
       try {
-        const res = await fetch("/api/telemetry", {
+        const res = await fetch(pondiqApiUrl("/api/telemetry"), {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
