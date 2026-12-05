@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import mimetypes
 import secrets
 import sqlite3
@@ -1255,11 +1256,29 @@ def make_handler(app: PondIQApp):
     class PondIQHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def handle_one_request(self) -> None:
+            self.request_id = secrets.token_hex(16)
+            super().handle_one_request()
+
         def log_message(self, format: str, *args: Any) -> None:
-            # Keep server output clean during tests and runs
+            # Avoid default request-line logging, which can include query parameters.
             return
 
+        def log_request(self, code: Any = "-", size: Any = "-") -> None:
+            logging.getLogger("pondiq.access").info(
+                json.dumps({
+                    "event": "http_request",
+                    "request_id": getattr(self, "request_id", None),
+                    "method": getattr(self, "command", None),
+                    "path": urlparse(getattr(self, "path", "/")).path,
+                    "status": str(code),
+                    "response_bytes": str(size),
+                    "client_ip": self.client_address[0] if self.client_address else None,
+                }, separators=(",", ":"))
+            )
+
         def end_headers(self) -> None:
+            self.send_header("X-Request-ID", getattr(self, "request_id", "unknown"))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -1357,6 +1376,14 @@ def make_handler(app: PondIQApp):
 
             if path == "/api/health":
                 self._send_json(200, {"status": "ok", "service": "PondIQ", "time": utc_now_iso()})
+                return
+            if path == "/api/health/ready":
+                try:
+                    with app.lock:
+                        app.conn.execute("SELECT 1").fetchone()
+                    self._send_json(200, {"status": "ready", "service": "PondIQ", "time": utc_now_iso()})
+                except sqlite3.Error:
+                    self._send_json(503, {"status": "not_ready", "service": "PondIQ", "time": utc_now_iso()})
                 return
             if path == "/api/overview":
                 user = self._require_permission("view_ponds")
@@ -1689,6 +1716,7 @@ def make_handler(app: PondIQApp):
 def run_server(host: str = "127.0.0.1", port: int = 8080, db_path: Path | str = DEFAULT_DB_PATH) -> None:
     app = PondIQApp(db_path=db_path)
     server = ThreadingHTTPServer((host, port), make_handler(app))
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     print(f"PondIQ server listening on http://{host}:{port}")
     print(f"  Landing page : http://{host}:{port}/")
     print(f"  Simulator    : http://{host}:{port}/simulator/")
