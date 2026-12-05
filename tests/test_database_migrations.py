@@ -43,8 +43,8 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rollback.db"
             broken_script = (
-                "CREATE TABLE transaction_probe (id INTEGER PRIMARY KEY);\\n"
-                "THIS IS NOT VALID SQL;\\n"
+                "CREATE TABLE transaction_probe (id INTEGER PRIMARY KEY);" + "\\n"
+                "THIS IS NOT VALID SQL;" + "\\n"
             )
             with patch.object(database, "SCHEMA_SQL", broken_script):
                 with self.assertRaises(sqlite3.OperationalError):
