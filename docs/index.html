@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PondIQ — Freshwater Hatchery Oxygen-Safety & Operations Platform</title>
+  <title>PondProof — Aquaculture Incident Assurance | by PondIQ</title>
   <link rel="stylesheet" href="./assets/styles.css" />
   <style>
     .hero {
@@ -68,10 +68,10 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a href="./" class="brand">
-        <span class="brand-mark">PQ</span>
+        <span class="brand-mark">PP</span>
         <span>
-          PondIQ
-          <span class="brand-sub">Freshwater Hatchery Oxygen-Safety Layer</span>
+          PondProof
+          <span class="brand-sub">Aquaculture Incident Assurance · by PondIQ</span>
         </span>
       </a>
       <nav class="nav-links">
@@ -86,7 +86,7 @@
       </nav>
       <div class="nav-actions">
         <button id="theme-toggle" class="btn btn-sm" type="button">Daylight Mode</button>
-        <a href="./app/" class="btn btn-primary btn-sm">Launch Operations App</a>
+        <a href="./simulator/" class="btn btn-primary btn-sm">Open Simulator</a>
       </div>
     </div>
   </header>
@@ -95,16 +95,16 @@
   <section class="hero">
     <div class="container hero-grid">
       <div>
-        <span class="eyebrow">Vendor-Neutral Hatchery Operations Layer</span>
+        <span class="eyebrow">Hatchery Operations Prototype</span>
         <h1 class="mt-2">Know the pond. Understand the risk. Trace the response.</h1>
         <p class="lead mt-2">
-          PondIQ connects water-quality sensing, edge safety interlocks, operator alert acknowledgement,
-          aerator verification, and shift handovers into one auditable freshwater hatchery workflow.
+          PondProof connects water-quality sensing, edge safety interlocks, operator alert acknowledgement,
+          recovery verification, and shift handovers into one traceable freshwater hatchery workflow.
         </p>
         <div class="flex flex-wrap gap-2 mt-3">
-          <a href="./app/" class="btn btn-primary">Open Operations Platform</a>
-          <a href="./simulator/" class="btn">Open Interactive Multi-Pond Simulator</a>
-          <a href="#architecture" class="btn">Inspect 5-Layer Architecture</a>
+          <a href="./simulator/" class="btn btn-primary">Try the Interactive Simulator</a>
+          <a href="./app/" class="btn">Operations App (Sign-in Required)</a>
+          <a href="#architecture" class="btn">Inspect Architecture</a>
         </div>
         <div class="flex flex-wrap gap-2 mt-3 xs muted">
           <span class="badge badge-accent">Hysteresis Control: 4.0–5.2 mg/L</span>
@@ -155,7 +155,7 @@
         </div>
         <div class="flex items-center justify-between mt-2 pt-2 xs muted" style="border-top:1px solid var(--border);padding-top:0.7rem;">
           <span>Demo workflow traces readings, acknowledgements, command requests &amp; recovery states</span>
-          <a href="./app/" style="color:var(--accent-bright);font-weight:600;">Inspect live queue &rarr;</a>
+          <a href="./app/" style="color:var(--accent-bright);font-weight:600;">Inspect operations workflow &rarr;</a>
         </div>
       </div>
     </div>
@@ -331,47 +331,54 @@
               <div class="xs muted">Fingerlings produced/supplied (FY2024–25)</div>
             </div>
           </div>
+          <p class="xs muted mt-2">Source: NABARD, <em>Mysuru District Potential Linked Credit Plan 2026–27</em>, Fisheries section, pp. 77–78. These figures are regional context, not a PondProof market-size estimate. <a href="https://www.nabard.org/auth/writereaddata/tender/pub_0601260543582028.pdf" target="_blank" rel="noopener noreferrer">Read the report</a>.</p>
         </div>
 
         <div>
           <span class="eyebrow">Market Landscape</span>
-          <h2 class="mt-2">How PondIQ fits alongside existing aquaculture tools</h2>
+          <h2 class="mt-2">How PondProof fits alongside existing aquaculture tools</h2>
           <p class="small muted mb-2">
-            DO monitoring and automatic aeration already exist (e.g., AIOTA, BudMore, Eruvaka). PondIQ focuses on being a vendor-neutral operational workflow &amp; verification layer.
+            DO monitoring and automatic aeration already exist (e.g., AIOTA, BudMore, Eruvaka). PondProof explores a vendor-neutral-in-design workflow and verification layer; only one concrete YSI gateway profile is currently implemented.
           </p>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Capability</th>
-                  <th>Typical Sensor / Relay Kit</th>
-                  <th>PondIQ Operational Layer</th>
+                  <th>Existing products (publicly described)</th>
+                  <th>PondProof — current evidence</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>Hardware lock-in</td>
-                  <td class="muted">May be vendor-specific; interface access varies</td>
-                  <td><strong style="color:var(--accent-bright)">Vendor-neutral device adapters</strong></td>
+                  <td>DO sensing &amp; aeration</td>
+                  <td class="muted">AIOTA, BudMore and Eruvaka advertise DO monitoring; some offer automated aeration.</td>
+                  <td><strong>Browser simulation only; no physical probe or aerator is connected.</strong></td>
                 </tr>
                 <tr>
-                  <td>Fault safety</td>
-                  <td class="muted">Fallback behaviour varies; verify per product</td>
-                  <td><strong style="color:var(--fault)">Explicit auto-OFF inhibit &amp; hold</strong></td>
+                  <td>Multi-pond monitoring</td>
+                  <td class="muted">Existing products advertise multi-pond dashboards and remote monitoring.</td>
+                  <td><strong>Five synthetic ponds in the browser simulator.</strong></td>
                 </tr>
                 <tr>
-                  <td>Human loop</td>
-                  <td class="muted">Alerting; workflow depth varies by product</td>
-                  <td><strong style="color:var(--normal)">Ack &rarr; Actuate &rarr; Verify &rarr; Handover</strong></td>
+                  <td>Sensor interoperability</td>
+                  <td class="muted">Interfaces and integration access vary by product; verify with each vendor.</td>
+                  <td><strong>Canonical observation contract, generic Modbus normalizer and one read-only YSI ODO/T RTU profile; other vendor adapters unvalidated.</strong></td>
                 </tr>
                 <tr>
-                  <td>Auditability</td>
-                  <td class="muted">Raw telemetry logs only</td>
-                  <td><strong>Traceable incident and calibration workflow</strong></td>
+                  <td>Incident workflow</td>
+                  <td class="muted">Competitors also advertise alerts and pond-management workflows; feature depth varies.</td>
+                  <td><strong>Prototype records acknowledgement, response, recovery verification, handover and audit events.</strong></td>
+                </tr>
+                <tr>
+                  <td>Portable incident evidence</td>
+                  <td class="muted">Comparable export capabilities not assessed across vendors.</td>
+                  <td><strong>Versioned synthetic JSON bundle with an unsigned, recomputable SHA-256 checksum.</strong></td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p class="xs muted mt-2">This is a desk-research comparison, not a full product teardown. PondProof's proposed differentiation and operator value still require field validation. See <a href="hackathons/COMPETITIVE-RESEARCH.md">sources, scope and feasibility notes</a>.</p>
         </div>
       </div>
     </div>
@@ -412,7 +419,7 @@
   <footer class="footer">
     <div class="container flex flex-wrap items-center justify-between gap-2">
       <div>
-        <strong>PondIQ</strong> · Freshwater Hatchery Oxygen-Safety &amp; Operations Platform
+        <strong>PondProof</strong> · Aquaculture Incident Assurance <span class="muted">by PondIQ</span>
         <div class="xs dim">Note: Demonstration thresholds (4.0–5.2 mg/L) and simulated physics are illustrative and require site-specific engineering validation before live farm deployment.</div>
       </div>
       <div class="flex gap-2">

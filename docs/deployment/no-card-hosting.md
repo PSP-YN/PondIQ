@@ -56,7 +56,7 @@ PR #3, #5, and #6 are merged. The latest post-merge CI run passed the PostgreSQL
   - PONDIQ_ENV=production
   - DATABASE_URL (Neon pooled Postgres connection string)
   - PONDIQ_REDIS_URL (Upstash Redis TLS URL)
-  - PONDIQ_ALLOWED_ORIGINS=https://pondiq.vercel.app
+  - PONDIQ_ALLOWED_ORIGINS=https://pondiq.vercel.app,https://pondiq-tatva-2026.vercel.app,https://pondproof-tatva-2026.vercel.app
   - PONDIQ_TRUST_RENDER_CLIENT_IP=true (set only for this Render web-service deployment; uses Render's Cloudflare-overwritten CF-Connecting-IP header for login rate limiting).
   - PONDIQ_TRUSTED_PROXY_CIDRS only if the deployment topology requires it; trust only documented proxy ranges.
   - Any other required secrets must be generated and set in the provider dashboard, never committed to Git.

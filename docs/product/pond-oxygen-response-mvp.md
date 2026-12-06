@@ -8,7 +8,7 @@ Freshwater hatcheries need a reliable operational record connecting dissolved-ox
 
 ## Narrow initial customer and use case
 
-Start with freshwater hatcheries and multi-pond farms that already measure DO but use fragmented instruments, vendor portals, paper logs, messaging groups, or spreadsheets to coordinate responses. The initial workflow is continuous or periodic DO visibility plus accountable incident response—not a replacement aerator controller, full farm ERP, or AI prediction product.
+Discovery hypothesis: start with freshwater hatcheries and multi-pond farms that already measure DO but may coordinate responses across instruments, vendor portals, paper logs, messaging groups, or spreadsheets. This workflow fragmentation has not yet been validated through operator interviews. The initial workflow is trustworthy periodic/continuous DO visibility plus accountable incident response—not a replacement aerator controller, full farm ERP, or AI prediction product.
 
 ## MVP workflow
 

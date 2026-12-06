@@ -95,10 +95,16 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertEqual(boundary["do_mg_l"], 4.0)
         self.assertTrue(boundary["aerator_command"], "Hysteresis must retain ON at the 4.00 mg/L boundary")
 
+        self.page.locator("#scenario-stale").click()
+        stale = self.packet()
+        self.assertEqual(stale["stale_seconds"], 600)
+        self.assertEqual(stale["risk_status"], "Fault")
+
         self.page.locator("#scenario-sensor-fault").click()
         fault = self.packet()
         self.assertIsNone(fault["do_mg_l"])
         self.assertTrue(fault["fault_injected"])
+        self.assertEqual(fault["stale_seconds"], 0, "Fault preset must not retain an earlier stale-data condition")
         self.assertEqual(fault["physical_feedback"], "UNVERIFIED — simulation only")
         self.assertIn("Fault active", self.page.locator("#esp-led-text").inner_text())
 
@@ -106,6 +112,9 @@ class TestSimulatorBrowser(unittest.TestCase):
         recovered = self.packet()
         self.assertEqual(recovered["do_mg_l"], 4.4)
         self.assertFalse(recovered["fault_injected"])
+        self.assertEqual(recovered["stale_seconds"], 0, "Sensor recovery must clear stale telemetry")
+        self.assertEqual(recovered["quality_status"], "VALID_SYNTHETIC")
+        self.assertNotIn("SENSOR_STALE", recovered["quality_flags"])
         self.assertEqual(recovered["physical_feedback"], "UNVERIFIED — simulation only")
 
         self.page.locator("#scenario-high-do").click()
@@ -130,13 +139,30 @@ class TestSimulatorBrowser(unittest.TestCase):
         evidence = json.loads(Path(evidence_path).read_text(encoding="utf-8"))
         self.assertEqual(evidence["schema"], "pondiq.incident-evidence.v1")
         self.assertEqual(evidence["scenario"], "low-do")
-        self.assertEqual(evidence["provenance"], "SYNTHETIC — generated in the browser; not a field observation")
+        self.assertEqual(evidence["provenance"], "SYNTHETIC — generated in the browser; not a field observation. Pond, species, batch and biomass metadata are fictional demo fixtures.")
         self.assertAlmostEqual(evidence["pond"]["reported_sensor_do_mg_l"], 3.2)
         self.assertIn("decision_reason", evidence["pond"])
         self.assertTrue(evidence["trace"]["recent_samples"])
         self.assertEqual(evidence["pond"]["physical_feedback"], "UNVERIFIED — simulation only")
         self.assertEqual(evidence["integrity"]["algorithm"], "SHA-256")
         self.assertEqual(len(evidence["integrity"]["digest_hex"]), 64)
+        self.assertIn("Unsigned client-generated checksum", evidence["integrity"]["authenticity"])
+        digest_matches = self.page.evaluate(
+            """async (raw) => {
+              const evidence = JSON.parse(raw);
+              const expected = evidence.integrity.digest_hex;
+              delete evidence.integrity;
+              const bytes = await crypto.subtle.digest(
+                "SHA-256", new TextEncoder().encode(JSON.stringify(evidence))
+              );
+              const actual = Array.from(new Uint8Array(bytes), (byte) =>
+                byte.toString(16).padStart(2, "0")
+              ).join("");
+              return actual === expected;
+            }""",
+            Path(evidence_path).read_text(encoding="utf-8"),
+        )
+        self.assertTrue(digest_matches, "Exported SHA-256 checksum must recompute from the payload")
         self.assertIn("Evidence exported", self.page.locator("#evidence-export-status").inner_text())
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 

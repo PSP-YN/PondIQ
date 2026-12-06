@@ -1,8 +1,8 @@
-# PondIQ — Dissolved-Oxygen Monitoring & Pond Response Platform
+# PondProof — Aquaculture Incident Assurance (PondIQ codebase)
 
 > **Know the pond. Understand the risk. Trace the response.**
 
-PondIQ is building a vendor-neutral monitoring and operations layer for freshwater hatcheries. The first product focuses on trustworthy dissolved-oxygen (DO) observations and accountable pond-response workflows: Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover. The current release remains an engineering prototype; the commercial MVP is read-only.
+PondProof is the TATVA-facing product identity for the pre-existing PondIQ engineering codebase. It is a prototype of a vendor-neutral-in-design monitoring and operations layer for freshwater hatcheries. The current hardware integration is one read-only YSI ODO/T RTU gateway profile; additional vendor adapters and field compatibility remain unvalidated. The first product focuses on trustworthy dissolved-oxygen (DO) observations and accountable pond-response workflows: Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover. The current release remains an engineering prototype; the commercial MVP is read-only.
 
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
 2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`src/main.cpp`) with two explicit pin maps: the physical ESP32 Dev Module profile and an ESP32-S3 simulation profile. The Wokwi circuit (`diagram.json`) runs the compiled `esp32s3_emu` firmware with GPIO 4 DO potentiometer, GPIO 18 aerator LED, GPIO 17 fault button, and GPIO 16 mode button.
@@ -53,8 +53,10 @@ All demo accounts use password `pondiq123` (role shortcuts only prefill the user
 ## Hosted evaluation deployment
 
 - Frontend: https://pondiq.vercel.app
-- TATVA public evaluation frontend: https://pondiq-tatva-2026.vercel.app
-- TATVA public source: https://github.com/PSP-YN/PondIQ-TATVA-2026
+- PondProof TATVA demo: https://pondproof-tatva-2026.vercel.app (legacy PondIQ alias retained)
+- TATVA public source (PondIQ codebase): https://github.com/PSP-YN/PondIQ-TATVA-2026
+- TATVA competitive research: [competitor comparison, Mysuru context and feasibility boundaries](docs/hackathons/COMPETITIVE-RESEARCH.md)
+- TATVA judge pitch: [60-second live demo script](docs/demo/tatva-judge-pitch.md)
 - API: https://pondiq-api-gg5w.onrender.com
 - Hosted persistence: Neon PostgreSQL; shared login throttling: Upstash Redis
 - API readiness was verified with HTTP 200 on 6 December 2026. The initial hosted farm and administrator have been provisioned. Hosted Redis-backed login throttling was verified with HTTP 401 and HTTP 429 responses, and the actual administrator login, `/api/auth/me` identity match, and logout each succeeded (HTTP 200). Broader authenticated farm workflows remain to be tested.
@@ -63,6 +65,8 @@ All demo accounts use password `pondiq123` (role shortcuts only prefill the user
 ## Authentication and demo roles
 
 The operations app and simulator backend streaming require explicit username/password sign-in. Role shortcuts only prefill the username field; they do not sign in automatically. The simulator remains usable without signing in, but it cannot stream telemetry until an authorised session is established. Seeded demo usernames are `owner`, `manager`, `operator`, `technician`, `admin`, and `integrator`. The shared demo password is intentionally treated as public sample data and must never be reused outside a local demonstration. Sign out revokes the current session; sessions expire after 12 hours. Only administrators can access the user directory or reset seeded demo data.
+
+The older standalone page under the repository's top-level demo directory is a historical prototype. The current TATVA judge walkthrough is the five-pond simulator under docs/simulator/.
 
 ## No-hardware demo guide
 
@@ -78,9 +82,9 @@ See [Production Readiness, Safety Boundaries & Field Validation](docs/production
 
 ## TATVA – National Hackathon 2026
 
-PondIQ is submitted as an open-problem solution for explainable pond oxygen-risk monitoring and accountable response workflows. The TATVA-specific improvement adds a versioned JSON incident-evidence export to the simulator, including synthetic-data provenance, validation flags, controller decision trace, recent samples and optional SHA-256 integrity metadata.
+PondProof (built on the pre-existing PondIQ codebase) is submitted as an open-problem solution for explainable pond oxygen-risk monitoring and accountable response workflows. The TATVA-specific improvement adds a versioned JSON incident-evidence export to the simulator, including synthetic-data provenance, validation flags, controller decision trace, recent samples and an unsigned, recomputable SHA-256 checksum.
 
-See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md).
+See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md). See the [TATVA competitive and feasibility research](docs/hackathons/COMPETITIVE-RESEARCH.md) for competitor evidence, local market context and explicit feasibility boundaries.
 
 [Watch the silent simulator walkthrough](docs/demo/pondiq-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondiq-tatva-simulator.png).
 

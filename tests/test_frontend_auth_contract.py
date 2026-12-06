@@ -3,6 +3,12 @@ from pathlib import Path
 
 
 class TestOperationsFrontendAuthContract(unittest.TestCase):
+    def test_public_landing_page_prioritises_no_login_simulator(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('href="./simulator/" class="btn btn-primary">Try the Interactive Simulator', html)
+        self.assertIn('Operations App (Sign-in Required)', html)
+        self.assertIn('Synthetic Demo Snapshot · Not Live Farm Data', html)
+
     def test_frontend_does_not_embed_demo_password(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("pondiq123", html)
@@ -35,7 +41,7 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('decision_reason: p.lastDecision.decision_reason', simulator)
         self.assertIn('recent_samples: p.history.slice(-50)', simulator)
         self.assertIn('physical_feedback: "UNVERIFIED — simulation only"', simulator)
-        self.assertIn('SHA-256 of the JSON payload before the integrity object was added', simulator)
+        self.assertIn('SHA-256 of the compact JSON payload before the integrity object was added', simulator)
         self.assertIn('SYNTHETIC — generated in the browser; not a field observation', simulator)
 
     def test_role_shortcuts_do_not_authenticate_automatically(self):

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PondIQ Simulator — Multi-Pond Oxygen &amp; ESP32 Edge Twin</title>
+  <title>PondProof Simulator — Multi-Pond Oxygen &amp; ESP32 Edge Twin</title>
   <link rel="stylesheet" href="../assets/styles.css" />
   <style>
     .sim-layout {
@@ -113,10 +113,10 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a href="../" class="brand">
-        <span class="brand-mark">PQ</span>
+        <span class="brand-mark">PP</span>
         <span>
-          PondIQ Simulator
-          <span class="brand-sub">Multi-Pond Diurnal Digital Twin &amp; ESP32 Edge Twin</span>
+          PondProof Simulator
+          <span class="brand-sub">Aquaculture Incident Assurance · by PondIQ</span>
         </span>
       </a>
       <nav class="nav-links">
@@ -136,7 +136,7 @@
   <main class="container">
     <section class="card mb-2" role="note" aria-label="Simulation boundary" style="border-left:4px solid var(--warning);">
       <strong>SIMULATION ONLY — NO HARDWARE CONNECTED</strong>
-      <p class="xs muted mb-0">All readings are synthetic. GPIO controls, LED states, and aerator commands are software simulations only; this page cannot energize a relay, motor, or physical aerator.</p>
+      <p class="xs muted mb-0">All readings are synthetic. Pond names, species, batches and biomass are fictional demo fixtures. GPIO controls, LED states and aerator commands are software simulations only; this page cannot energize a relay, motor or physical aerator.</p>
     </section>
     <section class="card mb-2" aria-labelledby="sim-auth-title">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
@@ -317,7 +317,7 @@
           <span id="esp-mode-pill" class="badge badge-accent">AUTO</span>
         </div>
         <p class="xs muted mb-2">
-          Mirrors <code>firmware/esp32_pondiq/esp32_pondiq.ino</code> and the Wokwi circuit pins for the selected pond.
+          Physical ESP32 Dev Module reference map from <code>firmware/esp32_pondiq/esp32_pondiq.ino</code> and <code>firmware/wokwi/diagram.json</code>. The separate root ESP32-S3 Wokwi profile uses GPIO 4/18/17/16.
         </p>
 
         <div class="grid" style="gap: 0.7rem;">
@@ -631,7 +631,7 @@
           return;
         }
         if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
-        if (!silent) showToast(`Pushed synthetic ${pond.code} telemetry packet to the PondIQ API.`);
+        if (!silent) showToast(`Pushed synthetic ${pond.code} telemetry packet to the PondProof demo API (PondIQ backend).`);
       } catch (e) {
         if (!silent) showToast(e.message || "Failed to reach backend API.", "error");
       }
@@ -694,7 +694,7 @@
       if (pond.feedLoad > 0) integrity.push("ELEVATED FEED LOAD");
       document.getElementById("simulation-integrity").textContent =
         "Simulation integrity: " + (integrity.length ? integrity.join(" · ") : "nominal synthetic inputs") +
-        ". No physical equipment is connected; command state is not equipment feedback.";
+        ". Pond, species, batch and biomass metadata are fictional demo fixtures. No physical equipment is connected; command state is not equipment feedback.";
 
       renderDOChart(document.getElementById("do-chart-box"), pond.history, 4.0, 5.2);
 
@@ -821,49 +821,56 @@
       showToast("Simulated 05:00 AM pre-dawn oxygen drop across ponds.", "warning");
     });
 
+    function clearSensorQualityFaults(pond) {
+      pond.fault = false;
+      pond.staleSeconds = 0;
+      pond.staleReadingDo = null;
+      pond.sensorBias = 0;
+    }
+
     function applyGuidedScenario(kind) {
       const p = getSelectedPond();
       state.lastScenario = kind;
       const feedback = document.getElementById("scenario-feedback");
       if (kind === "low-do") {
-        p.fault = false;
+        clearSensorQualityFaults(p);
+        p.aeratorAvailable = true;
         p.do = 3.2;
         feedback.textContent = "Low DO preset: synthetic reading set to 3.20 mg/L. The controller evaluates the configured ON threshold.";
       } else if (kind === "threshold") {
-        p.fault = false;
+        clearSensorQualityFaults(p);
+        p.aeratorAvailable = true;
         p.do = 4.0;
         feedback.textContent = "Boundary preset: exactly 4.00 mg/L. Hysteresis should retain the previous simulated command at the ON boundary.";
       } else if (kind === "sensor-fault") {
+        clearSensorQualityFaults(p);
         p.fault = true;
         feedback.textContent = "Sensor-failure preset: reading is invalidated and the fault interlock holds the previous simulated command.";
       } else if (kind === "sensor-recovery") {
-        p.fault = false;
+        clearSensorQualityFaults(p);
         p.do = 4.4;
         feedback.textContent = "Recovery preset: synthetic sensing restored at 4.40 mg/L. Normal validation and control evaluation resume.";
       } else if (kind === "high-do") {
-        p.fault = false;
-        p.staleSeconds = 0;
-        p.sensorBias = 0;
+        clearSensorQualityFaults(p);
         p.do = 6.0;
         feedback.textContent = "High DO preset: synthetic reading set to 6.00 mg/L. The controller evaluates the configured OFF threshold.";
       } else if (kind === "overfeed") {
-        p.fault = false;
-        p.staleSeconds = 0;
+        clearSensorQualityFaults(p);
         p.feedLoad = 2.5;
         feedback.textContent = "Overfeeding preset: an elevated synthetic organic-load index increases respiration demand and accelerates oxygen decline. The index decays over simulated time.";
       } else if (kind === "aerator-failure") {
-        p.fault = false;
+        clearSensorQualityFaults(p);
         p.aeratorAvailable = false;
         p.do = Math.min(p.do, 3.8);
         feedback.textContent = "Aerator-failure preset: the controller may request ON, but the simulated equipment is unavailable and contributes no oxygen transfer. Command is not equipment feedback.";
       } else if (kind === "stale") {
         p.fault = false;
+        p.sensorBias = 0;
         p.staleSeconds = 600;
         p.staleReadingDo = Number((p.do + p.sensorBias).toFixed(2));
         feedback.textContent = "Stale telemetry preset: the last synthetic sample is 600 seconds old, exceeding the 180-second validation limit. The interlock holds the previous command.";
       } else if (kind === "drift") {
-        p.fault = false;
-        p.staleSeconds = 0;
+        clearSensorQualityFaults(p);
         p.sensorBias = 2.0;
         feedback.textContent = "Sensor-drift preset: the synthetic sensor reports 2.00 mg/L above the modelled water value. The packet exposes both values; this is an injected fault, not a calibrated drift model.";
       } else if (kind === "clear-faults") {
@@ -887,8 +894,8 @@
       const evidence = {
         schema: "pondiq.incident-evidence.v1",
         generated_at: new Date().toISOString(),
-        source: "PondIQ browser simulator",
-        provenance: "SYNTHETIC — generated in the browser; not a field observation",
+        source: "PondProof browser simulator",
+        provenance: "SYNTHETIC — generated in the browser; not a field observation. Pond, species, batch and biomass metadata are fictional demo fixtures.",
         scenario: state.lastScenario || "baseline",
         simulation_clock: formatClock(state.minutesOfDay),
         weather: state.weather,
@@ -946,7 +953,8 @@
       evidence.integrity = {
         algorithm: digest ? "SHA-256" : "unavailable",
         digest_hex: digest,
-        digest_scope: digest ? "SHA-256 of the JSON payload before the integrity object was added" : "No digest generated in this browser context"
+        digest_scope: digest ? "SHA-256 of the compact JSON payload before the integrity object was added" : "No digest generated in this browser context",
+        authenticity: "Unsigned client-generated checksum. It can detect accidental changes when independently recomputed, but is not a digital signature or proof of origin."
       };
       const blob = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -997,7 +1005,7 @@
 
     document.getElementById("btn-sync-toggle").addEventListener("click", () => {
       if (!state.backendOnline) {
-        showToast("Start the PondIQ API to stream synthetic telemetry.", "warning");
+        showToast("Start the PondProof API to stream synthetic telemetry.", "warning");
         return;
       }
       if (!state.apiToken) {

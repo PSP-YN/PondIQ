@@ -1,35 +1,41 @@
 # TATVA – National Hackathon 2026 Submission
 
 ## Project
-**PondIQ — Explainable Pond Oxygen Risk & Response Evidence Platform**
+**PondProof — Sensor Trust & Incident Response for Aquaculture**
+
+*The TATVA-facing product name is PondProof. The public source repository and hosted service retain the PondIQ identifier because they contain the pre-existing engineering codebase.*
 
 **Category:** Software Development · Open Problem Statement · Individual
 
-**Live demo:** https://pondiq-tatva-2026.vercel.app  
-**Simulator:** https://pondiq-tatva-2026.vercel.app/simulator/  
-**Operations workflow:** https://pondiq-tatva-2026.vercel.app/app/  
-**Source code:** https://github.com/PSP-YN/PondIQ-TATVA-2026  
-**Demo video:** [Silent 35-second simulator walkthrough](../demo/pondiq-tatva-demo.mp4)  **Demo screenshot:** [Simulator capture](../demo/pondiq-tatva-simulator.png)  **API readiness:** https://pondiq-api-gg5w.onrender.com/api/health/ready
+- **Official event:** https://unstop.com/o/9sLW7l8
+- **Live demo:** https://pondproof-tatva-2026.vercel.app (legacy PondIQ alias retained)
+- **Simulator:** https://pondproof-tatva-2026.vercel.app/simulator/
+- **Protected operations app (account required):** https://pondproof-tatva-2026.vercel.app/app/
+- **Source code (pre-existing PondIQ codebase):** https://github.com/PSP-YN/PondIQ-TATVA-2026
+- **Demo video:** [Silent simulator walkthrough](../demo/pondiq-tatva-demo.mp4)
+- **Judge pitch:** [60-second walkthrough script](../demo/tatva-judge-pitch.md)
+- **Demo screenshot:** [Simulator capture](../demo/pondiq-tatva-simulator.png)
+- **API readiness:** https://pondiq-api-gg5w.onrender.com/api/health/ready
 
 ## Submission description
 
-PondIQ helps freshwater hatcheries move from isolated water-quality alerts to an explainable, accountable response process. It validates dissolved-oxygen observations for freshness and sensor faults, prioritises ponds by risk, and records acknowledgement, response, recovery verification and shift handover. A deterministic hysteresis controller makes each decision inspectable, while tenant-scoped roles, device identity and audit history support operational traceability. The browser simulator includes repeatable low-oxygen, stale-telemetry, sensor-failure, drift and equipment-unavailable scenarios. A TATVA-specific evidence export packages the selected scenario, synthetic-data provenance, thresholds, validation flags, decision reason, recent samples and event trace into versioned JSON with an optional SHA-256 digest. The platform is vendor-neutral and can be demonstrated without physical hardware. All simulator readings and outputs are clearly labelled synthetic; live actuation is disabled by default.
+PondProof is a software operations layer for freshwater aquaculture teams. It explores how to connect water-quality observation validation with pond prioritisation, human acknowledgement, response records, recovery verification and shift handover. Its deterministic control logic distinguishes low readings from stale or invalid measurements. The backend implements a canonical sensor-observation contract and one read-only YSI ODO/T RTU gateway profile; integrations with additional commercial vendors are not yet validated. The browser simulator demonstrates five synthetic ponds and repeatable low-oxygen, stale-telemetry, sensor-failure, drift and equipment-unavailable scenarios. A versioned JSON export packages the selected synthetic scenario, thresholds, quality flags, decision reason and event trace with an unsigned SHA-256 checksum. The checksum is not a digital signature or proof of origin. No physical probe or aerator is connected, and no field outcomes or savings are claimed.
 
-**Development tools:** Python, FastAPI, SQLite/PostgreSQL, Redis, HTML/CSS/JavaScript, ESP32/Wokwi, Playwright, Git/GitHub, Vercel and Render. ChatGPT was used for planning, code assistance and documentation; implementation and test results were checked locally.
+**Development tools:** Python, FastAPI, SQLite/PostgreSQL, Redis, HTML/CSS/JavaScript, ESP32/Wokwi, Playwright, Git/GitHub, Vercel and Render. The controller is deterministic and rule-based; PondProof does not claim to use an AI/ML prediction model. ChatGPT was used for planning, code assistance and documentation; implementation and test results were checked locally.
 
 ## Open problem statement
 
-Small and mid-sized freshwater hatcheries often operate with fragmented water-quality observations, informal alerts, and paper or chat-based shift communication. A low dissolved-oxygen (DO) reading is not, by itself, a completed response. Operators need to know whether a measurement is valid and fresh, which pond needs attention first, who acknowledged the incident, what response was recorded, whether recovery was verified, and what the next shift must know.
+**Problem hypothesis to validate:** freshwater hatchery teams may receive water-quality observations and alerts through separate devices, dashboards or informal shift communication. A low dissolved-oxygen (DO) reading is not, by itself, a completed response. The team needs to establish whether a measurement is valid and fresh, which pond needs attention first, who owns the incident, what response was recorded, whether recovery was verified, and what the next shift must know. This workflow hypothesis has not yet been validated through completed farm-operator interviews.
 
 **Problem:** How might we make pond oxygen-risk monitoring explainable and operationally accountable without requiring a proprietary sensor ecosystem or unsafe autonomous equipment control?
 
 ## Proposed solution
 
-PondIQ is a vendor-neutral software platform that connects water-quality observations to a traceable pond-response workflow:
+PondProof is designed as a vendor-neutral-in-design software layer that connects water-quality observations to a traceable pond-response workflow:
 
 **Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover**
 
-The first release is dissolved-oxygen-first. It combines a multi-pond simulator, deterministic hysteresis and fault-interlock logic, a role-based operations application, an API/persistence layer, and an optional ESP32/Wokwi proof-of-concept. The system makes data provenance and equipment-feedback limits visible instead of presenting simulated or commanded states as verified physical outcomes.
+The first release is dissolved-oxygen-first. It combines a multi-pond simulator, deterministic hysteresis and fault-interlock logic, a role-based operations application, an API/persistence layer, and an optional ESP32/Wokwi proof-of-concept. The system makes data provenance and equipment-feedback limits visible instead of presenting simulated or commanded states as verified physical outcomes. The canonical ingestion contract is vendor-neutral in design, but the current concrete hardware profile is YSI ODO/T RTU; cross-vendor compatibility remains future work.
 
 ## What is implemented
 
@@ -38,7 +44,7 @@ The first release is dissolved-oxygen-first. It combines a multi-pond simulator,
 3. **Explainable control logic:** configurable lower/upper hysteresis thresholds; fault and stale-data interlocks; risk classification separate from control decisions.
 4. **Operational workflow:** role-based access, pond priority queue, alert acknowledgement, response records, recovery verification, shift handover and audit history.
 5. **Device and calibration records:** registered device identity, device-scoped credentials, calibration metadata and explicit unverified status.
-6. **Evidence export (TATVA-specific improvement, 6 Dec 2026):** download a versioned JSON incident evidence bundle for the selected simulator pond. It contains synthetic-data provenance, scenario, thresholds, modelled and reported DO, quality flags, decision reason, recent samples, event trace, fleet snapshot and a SHA-256 digest where the browser supports Web Crypto.
+6. **Evidence export (TATVA-specific improvement, 6 Dec 2026):** download a versioned JSON incident bundle for the selected simulator pond. It contains synthetic-data provenance, scenario, thresholds, modelled and reported DO, quality flags, decision reason, recent samples, event trace, fleet snapshot and an optional SHA-256 checksum. The checksum is unsigned and does not establish authenticity or immutability.
 7. **Hardware demonstration:** ESP32 firmware and Wokwi circuit are optional simulation artefacts; no physical aerator is connected.
 
 ## Technical implementation
@@ -48,6 +54,14 @@ The first release is dissolved-oxygen-first. It combines a multi-pond simulator,
 - **Persistence:** SQLite for local development; PostgreSQL for hosted evaluation; Redis-backed login throttling.
 - **Security controls:** role-based access, tenant/farm scoping, hashed sessions and device credentials, request-size limits, rate limiting, audit events and security headers.
 - **Edge proof-of-concept:** ESP32 firmware with a virtual Wokwi circuit.
+
+## Market context and competitive position
+
+NABARD's Mysuru District Potential Linked Credit Plan 2026–27 reports 229 fish ponds across 77 hectares, 7,047 fisheries families, 2 fish-seed hatchery units, 3 fish-seed production farms and 6 fish-rearing centres. These figures establish local fisheries context; they do not establish PondIQ's addressable market or willingness to pay.
+
+Existing products already provide DO sensing, pond dashboards, alerting and automated aeration. AIOTA, BudMore and Eruvaka are examples. PondProof should therefore be evaluated as an operational workflow layer around existing equipment, not as a novel DO monitor. Its canonical observation contract and one read-only YSI ODO/T RTU gateway profile are implemented; multi-vendor interoperability is not yet proven.
+
+Desk research, competitor links, feasibility risks and threshold references: [Competitive and feasibility research](COMPETITIVE-RESEARCH.md).
 
 ## Architecture
 
@@ -78,11 +92,11 @@ Simulator state ----------------> Incident evidence JSON export
 
 ## Innovation and differentiation
 
-- Treats an oxygen alert as the start of an accountable response, not the end of the workflow.
 - Separates measurement validity, biological risk, controller command, and physical equipment feedback.
 - Uses explicit stale-data and sensor-fault interlocks rather than assuming every number is trustworthy.
-- Keeps the monitoring layer vendor-neutral and the software demonstration independent of physical hardware.
-- Adds a portable, inspectable incident evidence bundle so a reviewer can reproduce and examine the exact simulated decision inputs and trace.
+- Treats an oxygen alert as the start of a traceable response workflow, not the end of the workflow.
+- Focuses on the response workflow around existing probes/controllers rather than claiming to replace their sensing or automation.
+- Adds a portable, inspectable synthetic incident bundle. This is an engineering convenience, not a proven market moat.
 
 ## Demonstration path
 
@@ -92,19 +106,22 @@ Simulator state ----------------> Incident evidence JSON export
 4. Choose **Sensor failure** or **Stale telemetry** to see measurement-quality interlocks.
 5. Choose **Sensor recovery** and then **High DO recovery** to inspect recovery behavior.
 6. Select **Download incident evidence (JSON)** and inspect the exported bundle, including its provenance and digest metadata.
-7. Open the Operations App to review acknowledgement, response, recovery-verification, handover and audit workflows. Demo credentials are documented in the repository README and are for local demonstration only.
+7. The Operations App is a protected application and requires an assigned account. The hosted judge walkthrough does not provide public demo credentials; local demo credentials must not be used against the hosted service. Review the implemented operations workflow in the source and automated tests if no account has been provisioned.
 
 ## Verification and evidence boundaries
 
 - The project includes automated tests for controller thresholds, fault interlocks, API workflows, tenant boundaries, authentication, telemetry provenance, database migrations and frontend contracts.
-- Hosted frontend and API readiness endpoints are checked independently before submission.
+- Hosted frontend routes and media return HTTP 200; API readiness returns HTTP 200. The hosted API CORS allowlist explicitly includes the TATVA frontend origin, and the Operations App now reports “API Ready · Sign in”.
+- Local automated test suite: 173 tests ran; 168 passed and 5 optional PostgreSQL/Redis integration tests were skipped because those test services were not configured in the local run. Browser JavaScript syntax check passed, and the ESP32-S3 PlatformIO firmware build passed.
 - Simulator readings, scenario inputs, controller outputs and Wokwi GPIO/LED states are synthetic. They are not real probe readings or physical aerator feedback.
-- The prototype has not established field sensor accuracy, mortality reduction, energy savings, commercial adoption or a production SLA.
+- The prototype has not established field sensor accuracy, mortality reduction, energy savings, commercial adoption, willingness to pay, or a production SLA. The operator workflow is a problem hypothesis, not a completed field-discovery finding.
 - The illustrative 4.0/5.2 mg/L control thresholds require site-specific validation. Production actuation is disabled by default. This project must not be connected to live aeration equipment.
 
 ## Existing-work disclosure
 
-PondIQ is a pre-existing engineering prototype developed before TATVA. The organiser's rules permit pre-built projects when existing work is disclosed and meaningful additions are demonstrated. For this TATVA entry, the simulator now includes a versioned incident-evidence export with provenance, validation details, decision trace and optional SHA-256 integrity metadata. The entry does not claim the entire platform was created during this event.
+PondProof is the TATVA-facing product identity for the pre-existing PondIQ engineering prototype developed before TATVA. The source repository, internal package names and backend service retain the PondIQ identifier. The TATVA Unstop listing text supplied for this entry explicitly permits pre-built projects when prior work is disclosed and meaningful improvements are demonstrated. Existing work includes the simulator, operations application, API, persistence layer, security controls, control logic, YSI gateway prototype and ESP32/Wokwi proof-of-concept. The TATVA-specific changes are the versioned simulator incident export, a recomputable unsigned checksum, explicit synthetic-data boundaries, deterministic guided-scenario recovery fixes with regression tests, and judge-facing competitive/feasibility research. The entry does not claim the entire platform was created during this event.
+
+**Eligibility evidence:** the organiser homepage's embedded general terms section contains a broad originality clause, with an exception where official event guidelines state otherwise. The TATVA-specific Unstop listing supplied for this entry explicitly allows pre-built projects with disclosure and meaningful improvements. Retain a screenshot/PDF of that event-specific permission; if the organiser interprets the rules differently, request written clarification before final adjudication.
 
 ## Future work
 
