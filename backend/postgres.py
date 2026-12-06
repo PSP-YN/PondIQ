@@ -17,7 +17,10 @@ class HybridRow(Mapping[str, Any]):
     def __init__(self, columns: tuple[str, ...], values: tuple[Any, ...]) -> None:
         self._columns = columns
         self._values = values
-        self._by_name = dict(zip(columns, values))
+        self._by_name: dict[str, Any] = {}
+        for name, value in zip(columns, values):
+            # sqlite3.Row resolves duplicate column labels to the first match.
+            self._by_name.setdefault(name, value)
 
     def __getitem__(self, key: str | int) -> Any:
         if isinstance(key, int):
