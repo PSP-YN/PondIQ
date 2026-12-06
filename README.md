@@ -75,3 +75,8 @@ The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md)
 
 
 - External Wokwi electronics simulation: `diagram.json`, `wokwi.toml`, and [Wokwi setup guide](docs/hardware/README.md). The optional Espressif esp-emu bridge remains documented in [hardware/esp-emulator](hardware/esp-emulator/README.md).
+
+
+## Physical hardware concept
+
+The future enclosure, pond installation concept, Tinkercad 3D workflow, and optional Arduino logic demonstration are documented in [Tinkercad physical design and hardware reference](docs/hardware/tinkercad-and-physical-design.md). This is a design target, not a built or field-validated system.
