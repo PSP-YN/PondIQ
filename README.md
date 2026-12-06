@@ -53,6 +53,8 @@ All demo accounts use password `pondiq123` (role shortcuts only prefill the user
 ## Hosted evaluation deployment
 
 - Frontend: https://pondiq.vercel.app
+- TATVA public evaluation frontend: https://pondiq-tatva-2026.vercel.app
+- TATVA public source: https://github.com/PSP-YN/PondIQ-TATVA-2026
 - API: https://pondiq-api-gg5w.onrender.com
 - Hosted persistence: Neon PostgreSQL; shared login throttling: Upstash Redis
 - API readiness was verified with HTTP 200 on 6 December 2026. The initial hosted farm and administrator have been provisioned. Hosted Redis-backed login throttling was verified with HTTP 401 and HTTP 429 responses, and the actual administrator login, `/api/auth/me` identity match, and logout each succeeded (HTTP 200). Broader authenticated farm workflows remain to be tested.

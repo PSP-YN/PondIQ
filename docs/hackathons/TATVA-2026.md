@@ -5,10 +5,17 @@
 
 **Category:** Software Development · Open Problem Statement · Individual
 
-**Live demo:** https://pondiq.vercel.app  
-**Simulator:** https://pondiq.vercel.app/simulator/  
-**Operations workflow:** https://pondiq.vercel.app/app/  
+**Live demo:** https://pondiq-tatva-2026.vercel.app  
+**Simulator:** https://pondiq-tatva-2026.vercel.app/simulator/  
+**Operations workflow:** https://pondiq-tatva-2026.vercel.app/app/  
+**Source code:** https://github.com/PSP-YN/PondIQ-TATVA-2026  
 **API readiness:** https://pondiq-api-gg5w.onrender.com/api/health/ready
+
+## Submission description
+
+PondIQ helps freshwater hatcheries move from isolated water-quality alerts to an explainable, accountable response process. It validates dissolved-oxygen observations for freshness and sensor faults, prioritises ponds by risk, and records acknowledgement, response, recovery verification and shift handover. A deterministic hysteresis controller makes each decision inspectable, while tenant-scoped roles, device identity and audit history support operational traceability. The browser simulator includes repeatable low-oxygen, stale-telemetry, sensor-failure, drift and equipment-unavailable scenarios. A TATVA-specific evidence export packages the selected scenario, synthetic-data provenance, thresholds, validation flags, decision reason, recent samples and event trace into versioned JSON with an optional SHA-256 digest. The platform is vendor-neutral and can be demonstrated without physical hardware. All simulator readings and outputs are clearly labelled synthetic; live actuation is disabled by default.
+
+**Development tools:** Python, FastAPI, SQLite/PostgreSQL, Redis, HTML/CSS/JavaScript, ESP32/Wokwi, Playwright, Git/GitHub, Vercel and Render. ChatGPT was used for planning, code assistance and documentation; implementation and test results were checked locally.
 
 ## Open problem statement
 
