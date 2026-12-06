@@ -6,6 +6,7 @@ legacy tests. Production deployments use this FastAPI/ASGI entry point.
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import json
 import logging
@@ -22,6 +23,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from backend.bootstrap import bootstrap_first_admin
 from backend.database import DEFAULT_DB_PATH, ROLE_PERMISSIONS, utc_now_iso
 from backend.server import (
     MAX_REQUEST_BODY_BYTES,
@@ -297,6 +299,44 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             return {"status": "ready", "service": "PondIQ", "time": utc_now_iso()}
         except Exception:
             raise APIError(503, {"status": "not_ready", "service": "PondIQ", "time": utc_now_iso()})
+
+    @api.post("/api/bootstrap")
+    def bootstrap_installation(request: Request, payload: dict[str, Any] = Body(default={})):
+        """One-time remote first-admin setup for hosts without shell access."""
+        expected_token = os.environ.get("PONDIQ_BOOTSTRAP_TOKEN", "")
+        supplied_token = request.headers.get("x-bootstrap-token", "")
+        if not expected_token:
+            raise APIError(404, {"error": "Bootstrap is disabled"})
+        if not supplied_token or not hmac.compare_digest(
+            supplied_token.encode("utf-8"), expected_token.encode("utf-8")
+        ):
+            raise APIError(403, {"error": "Invalid bootstrap token"})
+
+        pond_app = get_app(request)
+        try:
+            with pond_app.lock:
+                farm_id, user_id = bootstrap_first_admin(
+                    pond_app.db_path,
+                    str(payload.get("farm_name") or ""),
+                    str(payload.get("location") or ""),
+                    str(payload.get("district") or ""),
+                    str(payload.get("hatchery_type") or ""),
+                    str(payload.get("username") or ""),
+                    str(payload.get("display_name") or ""),
+                    str(payload.get("password") or ""),
+                )
+        except RuntimeError as exc:
+            raise APIError(409, {"error": str(exc)})
+        except ValueError as exc:
+            raise APIError(400, {"error": str(exc)})
+
+        # Remove the in-process copy immediately. Remove the dashboard variable
+        # after setup as well; the database guard prevents a second bootstrap.
+        os.environ.pop("PONDIQ_BOOTSTRAP_TOKEN", None)
+        return JSONResponse(
+            status_code=201,
+            content={"ok": True, "farm_id": farm_id, "user_id": user_id},
+        )
 
     @api.get("/api/overview")
     def overview(request: Request):
