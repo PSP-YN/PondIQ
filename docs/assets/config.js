@@ -4,5 +4,5 @@
  * Keep it empty for same-origin/local deployments.
  */
 window.PONDIQ_CONFIG = Object.freeze({
-  apiBaseUrl: "",
+  apiBaseUrl: "https://pondiq-api-gg5w.onrender.com",
 });
