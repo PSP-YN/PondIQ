@@ -9,7 +9,7 @@
 | Landing page | Static HTML/CSS on Vercel (`https://pondiq.vercel.app`) | No live farm integration by itself |
 | Operations application | Browser client using the Python HTTP API | Not a hardened multi-tenant commercial service |
 | Backend | Hosted FastAPI/Uvicorn API on Render Free, Neon PostgreSQL persistence, Upstash Redis shared login throttling; local development retains SQLite | Single free instance with cold starts and no high availability; free-tier database lifetime/backup operations need active management; no production field validation |
-| Seed data | Five illustrative ponds, devices, readings, users and alerts are available only in the local demo profile; production startup disables demo seeding | Hosted Neon database is initialized separately; first farm/admin bootstrap is still pending. No hosted sample records are claimed as live farm data |
+| Seed data | Five illustrative ponds, devices, readings, users and alerts are available only in the local demo profile; production startup disables demo seeding | Hosted Neon database contains the separately bootstrapped PondIQ Demo Hatchery and first administrator; no synthetic pond records are claimed as live farm data |
 | Simulator | Synthetic pond dynamics, injected faults and simulated commands | No physical DO probe, relay, aerator, or cloud telemetry |
 | ESP32 firmware | Bench proof-of-concept using a potentiometer as a simulated DO input and LED as a relay indicator | No calibrated DO sensor or electrically isolated motor control |
 | Control logic | Deterministic hysteresis, validation and fault-hold behavior | Thresholds are not universal aquaculture recommendations |
