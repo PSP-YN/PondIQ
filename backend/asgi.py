@@ -230,6 +230,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
                 response.headers["Connection"] = "close"
                 response.headers["X-Request-ID"] = request_id
                 response.headers["Cache-Control"] = "no-store"
+                response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
                 response.headers["X-Content-Type-Options"] = "nosniff"
                 response.headers["X-Frame-Options"] = "DENY"
                 response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -267,6 +268,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
                     pond_app_for_transaction.conn.rollback()
 
         response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")

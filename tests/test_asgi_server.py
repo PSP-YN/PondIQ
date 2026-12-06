@@ -58,6 +58,7 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(response.headers.get("Cache-Control"), "no-store")
         self.assertRegex(response.headers.get("X-Request-ID", ""), r"^[0-9a-f]{32}$")
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(response.headers.get("Strict-Transport-Security"), "max-age=31536000; includeSubDomains")
 
     def test_asgi_corrective_action_route_records_audited_operator_action(self):
         integrator = self._login("integrator")
@@ -215,6 +216,7 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 413)
         self.assertIn("1 MiB", response.json()["error"])
+        self.assertEqual(response.headers.get("Strict-Transport-Security"), "max-age=31536000; includeSubDomains")
 
     def test_untrusted_forwarded_ip_cannot_spoof_rate_limit_identity(self):
         self.pond_app.trusted_proxy_networks = ()
