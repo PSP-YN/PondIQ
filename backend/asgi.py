@@ -145,8 +145,9 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     async def lifespan(api: FastAPI):
         if api.state.pond_app is None:
             seed = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
+            database_url = os.environ.get("DATABASE_URL", "").strip()
             api.state.pond_app = PondIQApp(
-                db_path=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
+                db_path=database_url or os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
                 seed=seed,
             )
             api.state.owns_pond_app = True
