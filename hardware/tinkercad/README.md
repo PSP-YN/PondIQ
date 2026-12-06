@@ -5,7 +5,7 @@ PondIQ uses Tinkercad for the physical appearance and a limited Arduino logic de
 ## Assets
 
 - pond_logic_demo.ino: Arduino Uno R3 logic-only sketch for Tinkercad Circuits.
-- ../cad/pondiq_controller_enclosure.scad: parametric enclosure and internal layout reference. Export its base and lid separately to STL from OpenSCAD, then import them into Tinkercad 3D Design.
+- ../cad/pondiq_controller_enclosure.scad: parametric enclosure and internal layout reference. Export its base and lid separately to STL from OpenSCAD, then import them into Tinkercad 3D Design.\n- ../cad/pondiq_pond_installation.scad: complete reduced-scale pond-side concept with enclosure, submerged probe placeholders, cables, aerator and optional solar panel. Export this as one STL for a fast whole-system overview.
 
 ## Create the Tinkercad Circuits demo
 
@@ -21,7 +21,7 @@ PondIQ uses Tinkercad for the physical appearance and a limited Arduino logic de
 2. Set PART = "base", render with F6, export STL as pondiq-base.stl.
 3. Set PART = "lid", render with F6, export STL as pondiq-lid.stl.
 4. Import both STL files into a new Tinkercad 3D Design. Align the lid above the base for an exploded view, or lower it onto the base for the closed enclosure.
-5. Add Tinkercad primitives for the mounting pole, sensor probes, cable runs, and aerator representation. Add generic PCB/module blocks inside the open enclosure to illustrate the internal component layout.
+5. For a complete installation model, also open ../cad/pondiq_pond_installation.scad in OpenSCAD, render with F6, export as pondiq-pond-installation.stl, and import it into Tinkercad. This is a reduced-scale presentation model.\n6. Add Tinkercad labels and annotations to identify the DO, temperature, pH and EC/TDS probes, enclosure, ESP32 controller, power/sensor interface, isolated switching stage, and aerator. Add generic PCB/module blocks inside the open enclosure to illustrate the internal component layout.
 
 The model dimensions and board blocks are illustrative. They are not checked against a selected manufacturer's mechanical drawings.
 
