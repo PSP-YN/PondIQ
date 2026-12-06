@@ -43,6 +43,7 @@ class TestPostgresPersistence(unittest.TestCase):
         ).fetchone()
         self.assertEqual(duplicate_labels["id"], duplicate_labels[0])
         self.assertNotEqual(duplicate_labels[0], duplicate_labels[1])
+        self.connection.commit()
 
         app = PondIQApp(db_path=DATABASE_URL, seed=False)
         try:
