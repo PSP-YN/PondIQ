@@ -342,7 +342,7 @@ def _execute_sql_script(conn: sqlite3.Connection, script: str) -> None:
         postgres_script = script.replace(
             "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
         )
-        postgres_script = re.sub(r"\\bREAL\\b", "DOUBLE PRECISION", postgres_script)
+        postgres_script = re.sub(r"\bREAL\b", "DOUBLE PRECISION", postgres_script)
         for statement in postgres_script.split(";"):
             if statement.strip():
                 conn.execute(statement)
@@ -452,7 +452,7 @@ def _init_postgres_db(database_url: str, seed: bool = True) -> Any:
         schema_sql = SCHEMA_SQL.replace(
             "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
         )
-        schema_sql = re.sub(r"\\bREAL\\b", "DOUBLE PRECISION", schema_sql)
+        schema_sql = re.sub(r"\bREAL\b", "DOUBLE PRECISION", schema_sql)
         _execute_sql_script(conn, schema_sql)
         conn.execute(
             """
