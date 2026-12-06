@@ -214,6 +214,67 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertEqual(recovered["quality_status"], "VALID_SYNTHETIC")
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
+    def test_virtual_controller_hysteresis_faults_and_threshold_validation(self):
+        decisions = self.page.evaluate("""() => {
+          const decide = (doValue, previous, extra = {}) => evaluatePondControl({
+            do_mg_l: doValue,
+            previous_aerator_on: previous,
+            ...extra,
+          });
+          return {
+            belowOn: decide(3.99, false),
+            onBoundaryOff: decide(4.00, false),
+            onBoundaryOn: decide(4.00, true),
+            inBandOn: decide(4.60, true),
+            offBoundaryOn: decide(5.20, true),
+            aboveOff: decide(5.21, true),
+            stale: decide(3.0, false, { stale_seconds: 181 }),
+            freshBoundary: decide(3.0, false, { stale_seconds: 180 }),
+            invalidThresholds: decide(8.0, true, { on_threshold: 5.5, off_threshold: 4.5 }),
+          };
+        }""")
+        self.assertTrue(decisions["belowOn"]["aerator_command"])
+        self.assertFalse(decisions["onBoundaryOff"]["aerator_command"])
+        self.assertTrue(decisions["onBoundaryOn"]["aerator_command"])
+        self.assertTrue(decisions["inBandOn"]["aerator_command"])
+        self.assertTrue(decisions["offBoundaryOn"]["aerator_command"])
+        self.assertFalse(decisions["aboveOff"]["aerator_command"])
+        self.assertEqual(decisions["stale"]["risk_status"], "Fault")
+        self.assertFalse(decisions["stale"]["validation"]["valid"])
+        self.assertTrue(decisions["freshBoundary"]["validation"]["valid"])
+        self.assertTrue(decisions["invalidThresholds"]["interlock_active"])
+        self.assertTrue(decisions["invalidThresholds"]["aerator_command"])
+        self.assertIn("CONTROL_THRESHOLDS_INVALID", decisions["invalidThresholds"]["validation"]["flags"])
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
+    def test_simulated_aerator_availability_gates_oxygen_transfer(self):
+        self.page.locator("#btn-play").click()  # pause wall-clock ticking
+        result = self.page.evaluate("""() => {
+          const pond = getSelectedPond();
+          state.weather = "cloudy";
+          state.minutesOfDay = 0;
+          pond.do = 3.8;
+          pond.temp = 26;
+          pond.respRate = 0;
+          pond.feedLoad = 0;
+          pond.fault = false;
+          pond.staleSeconds = 0;
+          pond.sensorBias = 0;
+          pond.aeratorOn = true;
+          pond.aeratorAvailable = false;
+          const unavailableBefore = pond.do;
+          stepSimulation();
+          const unavailableAfter = pond.do;
+          pond.do = 3.8;
+          pond.aeratorOn = true;
+          pond.aeratorAvailable = true;
+          stepSimulation();
+          return { unavailableBefore, unavailableAfter, availableAfter: pond.do };
+        }""")
+        self.assertAlmostEqual(result["unavailableAfter"], result["unavailableBefore"], places=2)
+        self.assertGreater(result["availableAfter"], result["unavailableAfter"])
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
     def test_simulation_speed_advances_exact_five_minute_substeps(self):
         self.page.locator("#btn-play").click()  # pause wall-clock ticking
 

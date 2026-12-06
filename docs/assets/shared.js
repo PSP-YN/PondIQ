@@ -104,7 +104,17 @@ function evaluatePondControl({
   stale_seconds = 0,
 }) {
   const normalizedMode = String(mode).toUpperCase() === "MANUAL" ? "MANUAL" : "AUTO";
-  const validation = validateReading({ do_mg_l, temp_c, ph, tds_ppm, fault_injected, stale_seconds });
+  let validation = validateReading({ do_mg_l, temp_c, ph, tds_ppm, fault_injected, stale_seconds });
+  const onValue = Number(on_threshold);
+  const offValue = Number(off_threshold);
+  const thresholdsValid = Number.isFinite(onValue) && Number.isFinite(offValue)
+    && onValue >= PONDIQ_CONSTANTS.DO_MIN_VALID
+    && onValue < offValue
+    && offValue <= PONDIQ_CONSTANTS.DO_MAX_VALID;
+  if (!thresholdsValid) {
+    const flags = [...validation.flags, "CONTROL_THRESHOLDS_INVALID"];
+    validation = { valid: false, reason: flags.join(", "), flags };
+  }
   const risk_status = classifyRisk(do_mg_l, validation.valid);
 
   if (normalizedMode === "MANUAL") {
@@ -135,21 +145,21 @@ function evaluatePondControl({
   }
 
   const d = Number(do_mg_l);
-  if (d < on_threshold) {
+  if (d < onValue) {
     return {
       risk_status,
       aerator_command: true,
-      decision_reason: `DO ${d.toFixed(2)} mg/L < ${on_threshold.toFixed(1)} mg/L ON threshold -> Request Aerator ON`,
+      decision_reason: `DO ${d.toFixed(2)} mg/L < ${onValue.toFixed(1)} mg/L ON threshold -> Request Aerator ON`,
       interlock_active: false,
       mode: "AUTO",
       validation,
     };
   }
-  if (d > off_threshold) {
+  if (d > offValue) {
     return {
       risk_status,
       aerator_command: false,
-      decision_reason: `DO ${d.toFixed(2)} mg/L > ${off_threshold.toFixed(1)} mg/L OFF threshold -> Request Aerator OFF`,
+      decision_reason: `DO ${d.toFixed(2)} mg/L > ${offValue.toFixed(1)} mg/L OFF threshold -> Request Aerator OFF`,
       interlock_active: false,
       mode: "AUTO",
       validation,
@@ -158,9 +168,9 @@ function evaluatePondControl({
   return {
     risk_status,
     aerator_command: Boolean(previous_aerator_on),
-    decision_reason: `DO ${d.toFixed(2)} mg/L inside hysteresis band (${on_threshold.toFixed(
+    decision_reason: `DO ${d.toFixed(2)} mg/L inside hysteresis band (${onValue.toFixed(
       1
-    )}–${off_threshold.toFixed(1)} mg/L) -> Hold ${previous_aerator_on ? "ON" : "OFF"}`,
+    )}–${offValue.toFixed(1)} mg/L) -> Hold ${previous_aerator_on ? "ON" : "OFF"}`,
     interlock_active: false,
     mode: "AUTO",
     validation,

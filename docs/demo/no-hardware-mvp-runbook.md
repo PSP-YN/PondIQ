@@ -27,6 +27,20 @@
 | 11. Sensor drift | Choose **Sensor drift** | Reported DO differs from modelled water DO by an injected +2.00 mg/L bias | The bias is a test fault, not a calibrated drift prediction |
 | 12. Clear injected faults | Choose **Clear injected faults** | Stale age, bias, feed-load injection and simulated aerator outage are cleared | Reset conditions before the next scenario |
 
+## Virtual controller verification boundary
+
+The browser and Python controller use the same demonstration hysteresis defaults:
+
+- DO below 4.0 mg/L requests simulated ON.
+- DO exactly 4.0 mg/L through exactly 5.2 mg/L holds the previous simulated command.
+- DO above 5.2 mg/L requests simulated OFF.
+- A stale sample older than 180 seconds, invalid reading, or invalid threshold profile activates the software interlock and holds the previous AUTO command.
+- The simulated aerator contributes oxygen to the model only when both the command is ON and the simulated availability flag is true.
+
+The browser tests exercise both sides of the hysteresis band, inclusive boundaries, stale-age boundary (180 seconds accepted; 181 seconds stale), invalid threshold ordering, and the distinction between command and simulated equipment availability. These are deterministic software tests, not a safety certification or proof that holding a previous command is safe for a physical installation.
+
+No minimum ON/OFF dwell timer, physical feedback loop, relay interlock, or independently validated aquaculture control profile is implemented in this MVP. Do not infer those capabilities from the hysteresis demonstration.
+
 ## Optional backend persistence demonstration
 
 1. Follow [Developer and deployment guide](../guides/developer-and-deployment.md) to start the local backend.
