@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from backend.database import init_db
+from backend.database import hash_device_api_key, init_db, migrate_device_api_keys
 from backend.server import PondIQApp
 from backend.database import utc_now_iso
 
@@ -35,6 +35,7 @@ class TestPostgresPersistence(unittest.TestCase):
         ).fetchone()
         self.assertEqual(farm["id"], "farm-mysuru-01")
         self.assertEqual(farm[0], "farm-mysuru-01")
+        self.assertEqual(dict(farm)["id"], "farm-mysuru-01")
         self.assertIn("Kabini", farm["name"])
 
         app = PondIQApp(db_path=DATABASE_URL, seed=False)
@@ -79,6 +80,40 @@ class TestPostgresPersistence(unittest.TestCase):
             (cursor.lastrowid,),
         ).fetchone()
         self.assertEqual(row["summary"], "PostgreSQL adapter integration test")
+        self.connection.commit()
+
+    def test_device_credential_migration_uses_postgres_introspection(self):
+        self.connection.execute(
+            """
+            INSERT INTO devices
+                (id, pond_id, hardware_id, device_type, protocol, firmware_version,
+                 status, api_key, api_key_hash, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "pg-device-test",
+                "pond-01",
+                "PG-DEVICE-TEST",
+                "ESP32",
+                "HTTP",
+                "test",
+                "ONLINE",
+                "legacy-plaintext-device-secret",
+                None,
+                utc_now_iso(),
+            ),
+        )
+        migrate_device_api_keys(self.connection)
+        device = self.connection.execute(
+            "SELECT api_key, api_key_hash FROM devices WHERE id = ?",
+            ("pg-device-test",),
+        ).fetchone()
+        self.assertEqual(device["api_key"], "")
+        self.assertEqual(
+            device["api_key_hash"],
+            hash_device_api_key("legacy-plaintext-device-secret"),
+        )
+        self.connection.commit()
 
 
 if __name__ == "__main__":
