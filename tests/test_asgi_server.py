@@ -929,28 +929,69 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         }):
             app = create_asgi_app(self.pond_app)
 
-        async def send():
+        async def send(origin):
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.options(
                     "/api/auth/login",
                     headers={
-                        "Origin": "https://pondiq.vercel.app",
+                        "Origin": origin,
                         "Access-Control-Request-Method": "POST",
-                        "Access-Control-Request-Headers": "authorization,content-type,x-farm-id",
+                        "Access-Control-Request-Headers": "authorization,content-type,x-farm-id,x-device-key",
                     },
                 )
 
-        response = asyncio.run(send())
+        response = asyncio.run(send("https://pondiq.vercel.app"))
+        rejected = asyncio.run(send("https://unlisted.example"))
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(
             response.headers.get("Access-Control-Allow-Origin"),
             "https://pondiq.vercel.app",
         )
-        self.assertIn("POST", response.headers.get("Access-Control-Allow-Methods", ""))
+        methods = response.headers.get("Access-Control-Allow-Methods", "")
+        self.assertIn("POST", methods)
+        self.assertIn("GET", methods)
+        self.assertNotIn("DELETE", methods)
         allowed_headers = response.headers.get("Access-Control-Allow-Headers", "").lower()
         self.assertIn("authorization", allowed_headers)
         self.assertIn("x-farm-id", allowed_headers)
+        self.assertIn("x-device-key", allowed_headers)
+        self.assertFalse(response.headers.get("Access-Control-Allow-Credentials"))
+        self.assertEqual(response.headers.get("Strict-Transport-Security"), "max-age=31536000; includeSubDomains")
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIsNone(rejected.headers.get("Access-Control-Allow-Origin"))
+
+    def test_cors_normalizes_trailing_slash_and_rejects_path_or_credentials(self):
+        with patch.dict(os.environ, {
+            "PONDIQ_ENV": "development",
+            "PONDIQ_ALLOWED_ORIGINS": "https://pondiq.vercel.app:443/",
+        }):
+            app = create_asgi_app(self.pond_app)
+
+        async def send(origin):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                return await client.get("/api/health", headers={"Origin": origin})
+
+        normalized = asyncio.run(send("https://pondiq.vercel.app"))
+        self.assertEqual(normalized.headers.get("Access-Control-Allow-Origin"), "https://pondiq.vercel.app")
+
+        for invalid in (
+            "https://pondiq.vercel.app/app", "https://user@pondiq.vercel.app",
+            "https://*.example.com", "https://pondiq.vercel.app?x=1", "https://pondiq.vercel.app#frag",
+        ):
+            with self.subTest(invalid=invalid), patch.dict(os.environ, {
+                "PONDIQ_ENV": "development", "PONDIQ_ALLOWED_ORIGINS": invalid,
+            }):
+                with self.assertRaisesRegex(RuntimeError, "exact origins"):
+                    create_asgi_app(self.pond_app)
+
+    def test_production_cors_rejects_plain_http_origins(self):
+        with patch.dict(os.environ, {
+            "PONDIQ_ENV": "production", "PONDIQ_ALLOWED_ORIGINS": "http://pondiq.vercel.app",
+        }):
+            with self.assertRaisesRegex(RuntimeError, "must use HTTPS"):
+                create_asgi_app(self.pond_app)
 
     def test_configured_cors_rejects_wildcard_origin(self):
         with patch.dict(os.environ, {

@@ -16,6 +16,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,6 +35,50 @@ from backend.server import (
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 logger = logging.getLogger("pondiq.access")
+
+
+def _normalize_allowed_origins(raw_value: str, production: bool = False) -> list[str]:
+    """Accept explicit browser origins only; reject paths, credentials and wildcards."""
+    raw_origins = [item.strip() for item in raw_value.split(",") if item.strip()]
+    if "*" in raw_origins:
+        raise RuntimeError("PONDIQ_ALLOWED_ORIGINS must use explicit origins, not '*'.")
+
+    normalized: list[str] = []
+    for origin in raw_origins:
+        try:
+            parsed = urlsplit(origin)
+            port = parsed.port
+        except ValueError as exc:
+            raise RuntimeError("PONDIQ_ALLOWED_ORIGINS contains an invalid origin.") from exc
+        if (
+            "*" in origin
+            or parsed.scheme.lower() not in {"https", "http"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or "?" in origin
+            or "#" in origin
+            or any(char.isspace() for char in origin)
+        ):
+            raise RuntimeError("PONDIQ_ALLOWED_ORIGINS entries must be exact origins without paths or credentials.")
+        scheme = parsed.scheme.lower()
+        if production and scheme != "https":
+            raise RuntimeError("Production CORS origins must use HTTPS.")
+        try:
+            host = parsed.hostname.encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise RuntimeError("PONDIQ_ALLOWED_ORIGINS contains an invalid hostname.") from exc
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        if port is not None and not ((scheme == "https" and port == 443) or (scheme == "http" and port == 80)):
+            host = f"{host}:{port}"
+        normalized_origin = f"{scheme}://{host}"
+        if normalized_origin not in normalized:
+            normalized.append(normalized_origin)
+    return normalized
 
 
 class APIError(Exception):
@@ -181,16 +226,10 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     api.state.pond_app = pond_app
     api.state.owns_pond_app = False
 
-    allowed_origins = [
-        origin.strip().rstrip("/")
-        for origin in os.environ.get("PONDIQ_ALLOWED_ORIGINS", "").split(",")
-        if origin.strip()
-    ]
-    if "*" in allowed_origins:
-        raise RuntimeError("PONDIQ_ALLOWED_ORIGINS must use explicit origins, not '*'.")
-    if os.environ.get("PONDIQ_ENV", "development").strip().lower() == "production":
-        if any(not origin.startswith("https://") for origin in allowed_origins):
-            raise RuntimeError("Production CORS origins must use HTTPS.")
+    is_production = os.environ.get("PONDIQ_ENV", "development").strip().lower() == "production"
+    allowed_origins = _normalize_allowed_origins(
+        os.environ.get("PONDIQ_ALLOWED_ORIGINS", ""), production=is_production,
+    )
     if allowed_origins:
         api.add_middleware(
             CORSMiddleware,

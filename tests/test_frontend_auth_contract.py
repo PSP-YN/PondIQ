@@ -25,6 +25,12 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn("https://pondiq-api-gg5w.onrender.com", connect_policy)
         self.assertIn("http://127.0.0.1:8766", connect_policy)
         self.assertNotIn("*", connect_policy)
+        render_config = (root / "render.yaml").read_text(encoding="utf-8")
+        self.assertIn("- key: PONDIQ_ALLOWED_ORIGINS\n        value: https://pondiq.vercel.app", render_config)
+        self.assertNotIn("value: *", render_config)
+        self.assertIn("dockerfilePath: ./Dockerfile", render_config)
+        dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("uvicorn backend.asgi:app", dockerfile)
 
         for html_path in (root / "docs").rglob("*.html"):
             html = html_path.read_text(encoding="utf-8")
