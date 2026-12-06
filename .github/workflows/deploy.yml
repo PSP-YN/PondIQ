@@ -20,7 +20,20 @@ jobs:
     timeout-minutes: 30
     env:
       PONDIQ_TEST_REDIS_URL: redis://localhost:6379/15
+      PONDIQ_TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/pondiq_test
     services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pondiq_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pondiq_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
       redis:
         image: redis:7-alpine
         ports:
