@@ -149,6 +149,11 @@ def restore_database(
     archive = Path(archive_path).expanduser()
     if not archive.is_file():
         raise FileNotFoundError(f"Backup archive does not exist: {archive}")
+    subprocess.run(
+        [pg_restore, "--list", str(archive)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
 
     with postgres_client_environment(database_url) as (environment, details):
         if confirm_target != details["database"]:
