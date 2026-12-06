@@ -103,8 +103,8 @@ def backup_database(database_url: str, output_path: str | Path) -> Path:
     file_descriptor = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(file_descriptor)
 
-    with postgres_client_environment(database_url) as (environment, details):
-        try:
+    try:
+        with postgres_client_environment(database_url) as (environment, details):
             subprocess.run(
                 [
                     pg_dump,
@@ -124,9 +124,9 @@ def backup_database(database_url: str, output_path: str | Path) -> Path:
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-        except Exception:
-            output.unlink(missing_ok=True)
-            raise
+    except Exception:
+        output.unlink(missing_ok=True)
+        raise
 
     if output.stat().st_size == 0:
         output.unlink(missing_ok=True)
