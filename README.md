@@ -51,7 +51,7 @@ All demo accounts use password `pondiq123` (role shortcuts only prefill the user
 - Frontend: https://pondiq.vercel.app
 - API: https://pondiq-api-gg5w.onrender.com
 - Hosted persistence: Neon PostgreSQL; shared login throttling: Upstash Redis
-- API readiness was verified with HTTP 200 on 6 December 2026. The initial hosted farm and administrator have been provisioned; the hosted Redis-backed login limiter has been verified with expected HTTP 401 and HTTP 429 responses. Actual administrator login and farm workflow verification remain pending.
+- API readiness was verified with HTTP 200 on 6 December 2026. The initial hosted farm and administrator have been provisioned. Hosted Redis-backed login throttling was verified with HTTP 401 and HTTP 429 responses, and the actual administrator login, `/api/auth/me` identity match, and logout each succeeded (HTTP 200). Broader authenticated farm workflows remain to be tested.
 - Render Free may sleep after inactivity and the free Neon database has a limited lifetime. This is an evaluation deployment, not a high-availability or production SLA. See [the no-card hosting runbook](docs/deployment/no-card-hosting.md).
 
 ## Authentication and demo roles
