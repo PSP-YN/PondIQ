@@ -17,3 +17,5 @@ services:
         sync: false
       - key: PONDIQ_REDIS_URL
         sync: false
+      - key: PONDIQ_BOOTSTRAP_TOKEN
+        sync: false
