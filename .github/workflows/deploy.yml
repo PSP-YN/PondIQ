@@ -121,9 +121,9 @@ jobs:
           done
           docker exec pondiq-smoke-redis redis-cli ping | grep -q PONG
           docker run --detach --name pondiq-smoke --network pondiq-smoke-net \
-            --env PONDIQ_REDIS_URL=redis://pondiq-smoke-redis:6379/0 \
+            --env PONDIQ_REDIS_URL=redis://pondiq-smoke-redis:6379/0 --env PORT=10000 \
             --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-            --publish 127.0.0.1:18080:8080 \
+            --publish 127.0.0.1:18080:10000 \
             --mount type=volume,source=pondiq-smoke-data,target=/data pondiq-ci
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18080/api/health/ready >/tmp/pondiq-health.json; then
