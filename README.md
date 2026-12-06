@@ -56,7 +56,7 @@ Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md
 
 ## Engineering readiness
 
-See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) uses FastAPI/Uvicorn behind Caddy and is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. The [hosted API guide](docs/deployment/hosted-api-oracle-cloud.md) describes connecting the Vercel static frontend to a persistent single-node API host. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
+See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) uses FastAPI/Uvicorn behind Caddy and is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. The [no-card hosting plan](docs/deployment/no-card-hosting.md) documents a Render + Neon + Upstash evaluation deployment and its PostgreSQL migration gate. The [Oracle Cloud guide](docs/deployment/hosted-api-oracle-cloud.md) remains an optional alternative. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
 
 
 ## Documentation and startup plan
