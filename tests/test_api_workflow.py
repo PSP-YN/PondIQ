@@ -102,6 +102,8 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         script_policy = csp.split("script-src ", 1)[1].split(";", 1)[0]
         self.assertNotIn("unsafe-inline", script_policy)
         self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("https://pondiq-api-gg5w.onrender.com", csp)
+        self.assertIn("http://127.0.0.1:8766", csp)
 
     def test_static_pages_served(self):
         for route in ["/", "/simulator/", "/app/", "/assets/styles.css", "/assets/shared.js"]:

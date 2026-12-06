@@ -6,7 +6,6 @@ import argparse
 import base64
 import csv
 import hashlib
-import hashlib
 import ipaddress
 import io
 import json
@@ -49,8 +48,41 @@ class RequestBodyTooLarge(ValueError):
     pass
 
 
+def _configured_csp_connect_sources() -> list[str]:
+    """Resolve only the configured API origin plus the local hardware bridge."""
+    sources = ["'self'", "http://127.0.0.1:8766"]
+    config_path = DOCS_DIR / "assets" / "config.js"
+    configured = []
+    if config_path.is_file():
+        match = re.search(r"apiBaseUrl\s*:\s*['\"]([^'\"]+)['\"]", config_path.read_text(encoding="utf-8"))
+        if match:
+            configured.append(match.group(1).strip())
+    configured.extend(
+        origin.strip()
+        for origin in os.environ.get("PONDIQ_CSP_CONNECT_ORIGINS", "").split(",")
+        if origin.strip()
+    )
+    for raw in configured:
+        parsed = urlparse(raw)
+        if (
+            parsed.scheme not in {"https", "http"}
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            continue
+        if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            continue
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in sources:
+            sources.append(origin)
+    return sources
+
+
 def build_content_security_policy(html_content: str) -> str:
-    """Allow only same-origin scripts and hashes of this document's inline scripts."""
+    """Hash this document's inline scripts and allow only configured network origins."""
     script_hashes = []
     for attributes, body in re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html_content, re.IGNORECASE):
         if re.search(r"\bsrc\s*=", attributes, re.IGNORECASE) or not body.strip():
@@ -58,18 +90,22 @@ def build_content_security_policy(html_content: str) -> str:
         digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
         script_hashes.append("'sha256-" + digest + "'")
     script_sources = " ".join(["'self'", *script_hashes])
+    connect_sources = " ".join(_configured_csp_connect_sources())
     return (
         "default-src 'self'; "
         + "script-src " + script_sources + "; "
+        + "script-src-attr 'none'; "
         + "style-src 'self' 'unsafe-inline'; "
-        + "img-src 'self' data:; "
+        + "img-src 'self' data: blob:; "
         + "font-src 'self' data:; "
-        + "connect-src 'self'; "
+        + "connect-src " + connect_sources + "; "
         + "media-src 'self'; "
         + "object-src 'none'; "
         + "base-uri 'self'; "
         + "frame-ancestors 'none'; "
-        + "form-action 'self'"
+        + "form-action 'self'; "
+        + "frame-src 'none'; "
+        + "manifest-src 'self'"
     )
 
 class RateLimitUnavailable(RuntimeError):

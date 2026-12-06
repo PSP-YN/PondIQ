@@ -1,8 +1,40 @@
+import base64
+import hashlib
+import json
+import re
 import unittest
 from pathlib import Path
 
 
 class TestOperationsFrontendAuthContract(unittest.TestCase):
+    def test_vercel_csp_hashes_every_inline_script_and_limits_network_origins(self):
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / "vercel.json").read_text(encoding="utf-8"))
+        docs_config = json.loads((root / "docs" / "vercel.json").read_text(encoding="utf-8"))
+        self.assertEqual(docs_config, config, "Vercel headers must remain synchronized for root-directory deployments")
+        global_headers = next(item["headers"] for item in config["headers"] if item["source"] == "/(.*)")
+        csp = next(item["value"] for item in global_headers if item["key"].lower() == "content-security-policy")
+        script_policy = csp.split("script-src ", 1)[1].split(";", 1)[0]
+        connect_policy = csp.split("connect-src ", 1)[1].split(";", 1)[0]
+        self.assertIn("'self'", script_policy)
+        self.assertNotIn("unsafe-inline", script_policy)
+        self.assertNotIn("unsafe-eval", script_policy)
+        self.assertIn("script-src-attr 'none'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertIn("https://pondiq-api-gg5w.onrender.com", connect_policy)
+        self.assertIn("http://127.0.0.1:8766", connect_policy)
+        self.assertNotIn("*", connect_policy)
+
+        for html_path in (root / "docs").rglob("*.html"):
+            html = html_path.read_text(encoding="utf-8")
+            for attrs, body in re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html, re.I):
+                if re.search(r"\bsrc\s*=", attrs, re.I) or not body.strip():
+                    continue
+                digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
+                with self.subTest(page=str(html_path.relative_to(root)), digest=digest):
+                    self.assertIn("'sha256-" + digest + "'", script_policy)
+
     def test_public_landing_page_prioritises_no_login_simulator(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(encoding="utf-8")
         self.assertIn('<title>PondProof — Aquaculture Incident Assurance | by PondIQ</title>', html)

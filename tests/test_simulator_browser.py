@@ -17,6 +17,8 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 
+from backend.server import build_content_security_policy
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -606,7 +608,15 @@ class TestOperationsDashboardXSS(unittest.TestCase):
                 return
             route.fulfill(status=200, content_type="application/json", body=json.dumps(body), headers={"Access-Control-Allow-Origin": "*"})
 
+        def app_route(route):
+            response = route.fetch()
+            headers = dict(response.headers)
+            html = (DOCS / "app" / "index.html").read_text(encoding="utf-8")
+            headers["content-security-policy"] = build_content_security_policy(html)
+            route.fulfill(response=response, headers=headers)
+
         self.page.route("https://pondiq-api-gg5w.onrender.com/api/**", api_route)
+        self.page.route("**/app/", app_route)
         self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
 
     def test_untrusted_farm_data_never_executes_markup_across_dashboard_tabs(self):

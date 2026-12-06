@@ -15,7 +15,7 @@ import httpx
 
 from backend.asgi import create_asgi_app
 from backend.database import ROLE_PERMISSIONS, SCHEMA_VERSION, get_connection, hash_password, init_db
-from backend.server import PondIQApp, RateLimitUnavailable
+from backend.server import PondIQApp, RateLimitUnavailable, build_content_security_policy
 from backend.migrations import main as migration_cli_main
 
 
@@ -195,6 +195,17 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertIn("default-src 'self'", csp)
         self.assertRegex(csp, r"script-src 'self' 'sha256-[A-Za-z0-9+/]+=*'")
         self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("script-src-attr 'none'", csp)
+        self.assertIn("https://pondiq-api-gg5w.onrender.com", csp)
+        self.assertIn("http://127.0.0.1:8766", csp)
+
+    def test_csp_allows_only_configured_https_origins_and_local_http_bridge(self):
+        with patch.dict(os.environ, {"PONDIQ_CSP_CONNECT_ORIGINS": "https://metrics.example, http://untrusted.example"}):
+            csp = build_content_security_policy("<html><script>void 0;</script></html>")
+        connect = csp.split("connect-src ", 1)[1].split(";", 1)[0]
+        self.assertIn("https://metrics.example", connect)
+        self.assertNotIn("http://untrusted.example", connect)
+        self.assertIn("http://127.0.0.1:8766", connect)
 
     def test_oversized_body_is_rejected_before_json_parsing(self):
         response = self._request(
