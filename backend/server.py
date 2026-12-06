@@ -1932,7 +1932,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run PondIQ full-stack server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--db", default=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)))
+    parser.add_argument(
+        "--db",
+        default=os.environ.get("DATABASE_URL") or os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
+        help="PostgreSQL DATABASE_URL or local SQLite database path",
+    )
     parser.add_argument("--seed-demo-data", dest="seed", action="store_true", default=None, help="Explicitly seed demonstration accounts and data")
     parser.add_argument("--no-seed", dest="seed", action="store_false", help="Do not create demonstration accounts or records")
     args = parser.parse_args()
