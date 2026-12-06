@@ -17,8 +17,8 @@ module cable_between(a,b,r=1.2) {
 }
 
 module pond() {
-  color([0.10,0.43,0.50,0.75]) translate([0,0,0]) cube([300,180,8]);
-  color([0.35,0.29,0.18]) translate([0,0,-3]) cube([300,180,3]);
+  color([0.10,0.43,0.50,0.35]) translate([0,0,-30]) cube([300,180,38]);
+  color([0.35,0.29,0.18]) translate([0,0,-33]) cube([300,180,3]);
   // Bank / service walkway.
   color([0.55,0.48,0.34]) translate([0,180,0]) cube([300,28,12]);
 }
@@ -51,7 +51,7 @@ module lid() {
 
 module probe(x, labelColor=[0.1,0.5,0.7]) {
   // Probe is suspended from a cable; tip is below the pond surface.
-  color([0.15,0.18,0.19]) translate([x,112,8]) cylinder(h=36,r=2.5);
+  color([0.15,0.18,0.19]) translate([x,112,-18]) cylinder(h=54,r=2.5);
   color(labelColor) translate([x,112,43]) cylinder(h=9,r=4);
   color([0.20,0.23,0.24]) translate([x,112,52]) cylinder(h=5,r=3);
   color([0.12,0.14,0.15]) translate([x,112,8]) cylinder(h=3,r=3.5);
