@@ -171,9 +171,9 @@ Request: `{"note":"Inspection started"}`
 
 Permission: `verify_recovery`.
 
-Request: `{"note":"Reference check completed","recovery_do":5.4}`
+Request: `{"note":"Subsequent accepted reading confirms recovery"}`
 
-The backend rejects verification while a sensor fault is active or the recovery DO is below its current hard-coded check, unless the explicit force flag is supplied. That threshold is prototype behaviour, not a universal biological safety standard. Do not use force verification to bypass a real site's safety procedure.
+The alert must already be acknowledged. Recovery DO is derived from the latest accepted pond telemetry; a caller-supplied value is only accepted if it matches that reading. A subsequent valid, fault-free reading at or above the prototype 4.0 mg/L check is required. Force verification is not supported. The threshold is prototype behaviour, not a universal biological safety standard. Software verification does not prove physical aerator operation; feedback remains unverified.
 
 ## 9. Calibration, handover, and reports
 

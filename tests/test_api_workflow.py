@@ -336,6 +336,70 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertEqual(status, 403)
 
+    def test_recovery_verification_uses_accepted_reading_not_client_claim(self):
+        integrator = self._login("integrator")
+        operator = self._login("operator")
+        integrator_headers = {"Authorization": f"Bearer {integrator}"}
+        operator_headers = {"Authorization": f"Bearer {operator}"}
+        status, low = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.0,
+             "source": "RECOVERY_INTEGRITY_TEST", "sequence_id": "recovery-integrity-low"},
+            integrator_headers,
+        )
+        self.assertEqual(status, 200)
+        alert_id = low["alert_created_id"]
+
+        # An OPEN alert cannot be resolved, even if the caller invents a high DO value.
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"recovery_do": 9.0}, operator_headers,
+        )
+        self.assertEqual(status, 409)
+        self._request("POST", f"/api/alerts/{alert_id}/acknowledge", {"note": "Operator inspected pond"}, operator_headers)
+
+        status, mismatch = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"recovery_do": 9.0}, operator_headers,
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(mismatch["code"], "RECOVERY_READING_MISMATCH")
+        status, forced = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"force_verify": True}, operator_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(forced["error"].find("Force verification is not supported") >= 0, True)
+        self.assertEqual(self.app.conn.execute("SELECT status FROM alerts WHERE id = ?", (alert_id,)).fetchone()["status"], "ACKNOWLEDGED")
+
+        status, delayed_high = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 5.8,
+             "source": "RECOVERY_INTEGRITY_TEST", "sequence_id": "recovery-integrity-old-high",
+             "observed_at": "2020-01-01T00:00:00Z"},
+            integrator_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(delayed_high["out_of_order"])
+        status, blocked = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"note": "Rejected old sample cannot prove recovery"},
+            operator_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("Latest accepted DO", blocked["error"])
+
+        status, recovered = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 5.8,
+             "source": "RECOVERY_INTEGRITY_TEST", "sequence_id": "recovery-integrity-high"},
+            integrator_headers,
+        )
+        self.assertEqual(status, 200)
+        status, verified = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"note": "Subsequent accepted telemetry confirms recovery"},
+            operator_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(verified["alert"]["recovery_do"], 5.8)
+        self.assertEqual(verified["alert"]["status"], "RESOLVED")
+
     def test_api_rejects_sequence_id_reuse_with_different_payload(self):
         token = self._login("integrator")
         headers = {"Authorization": f"Bearer {token}"}

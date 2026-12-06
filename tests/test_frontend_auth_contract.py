@@ -71,6 +71,12 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_recovery_verification_button_requires_acknowledged_alert(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('a.status === "ACKNOWLEDGED" ? `<button', html)
+        self.assertIn('data-verify="${a.id}"', html)
+
     def test_calibration_table_marks_expired_verified_evidence_as_expired(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")

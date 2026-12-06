@@ -848,7 +848,7 @@
                             ? `<button class="btn btn-warning btn-sm" data-ack="${a.id}" ${canAck ? "" : "disabled"} type="button">Acknowledge Alert</button>`
                             : `<button class="btn btn-sm" data-corrective-action="${a.id}" ${canAck ? "" : "disabled"} type="button">Record Corrective Action</button>`
                         }
-                        <button class="btn btn-primary btn-sm" data-verify="${a.id}" ${canVerify ? "" : "disabled"} type="button">Verify Recovery</button>
+                        ${a.status === "ACKNOWLEDGED" ? `<button class="btn btn-primary btn-sm" data-verify="${a.id}" ${canVerify ? "" : "disabled"} type="button">Verify Recovery</button>` : ""}
                       </div>`
                     : ""
                 }
@@ -901,7 +901,7 @@
 
       box.querySelectorAll("[data-verify]").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          const note = prompt("Recovery verification note:", "DO recovered above 4.5 mg/L and aerator flow verified.");
+          const note = prompt("Recovery verification note:", "Subsequent accepted DO reading meets the prototype recovery check; physical aerator feedback remains unverified.");
           if (note === null) return;
           try {
             await apiFetch(`/api/alerts/${btn.dataset.verify}/verify`, {

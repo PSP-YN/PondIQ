@@ -1360,19 +1360,55 @@ class PondIQApp:
             if not row:
                 return 404, {"error": "Alert not found"}
             alert = dict(row)
-            pond = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (alert["pond_id"],)).fetchone())
+            if alert["status"] == "OPEN":
+                return 409, {"error": "Acknowledge the alert before verifying recovery"}
+            if alert["status"] == "RESOLVED":
+                return 409, {"error": "Alert recovery has already been verified"}
+            if payload.get("force_verify"):
+                return 400, {"error": "Force verification is not supported; recovery must be proven by accepted telemetry"}
 
-            recovery_do = payload.get("recovery_do", pond["current_do"])
-            if pond["fault_active"] or recovery_do is None:
-                return 400, {"error": "Cannot verify recovery while sensor fault is active"}
-            if float(recovery_do) < 4.0 and not payload.get("force_verify", False):
+            pond = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (alert["pond_id"],)).fetchone())
+            latest = self.conn.execute(
+                """SELECT do_mg_l, valid, quality_status, observed_at, received_at
+                   FROM readings WHERE pond_id = ? AND quality_status != 'OUT_OF_ORDER'
+                   ORDER BY observed_at DESC, id DESC LIMIT 1""",
+                (alert["pond_id"],),
+            ).fetchone()
+            if pond["fault_active"] or not latest or not latest["valid"] or latest["do_mg_l"] is None:
+                return 400, {"error": "Cannot verify recovery without a valid, fault-free accepted DO reading"}
+            if latest["quality_status"] in ("STALE", "INVALID", "OUT_OF_ORDER"):
+                return 400, {"error": "Latest DO telemetry is not eligible for recovery verification"}
+            try:
+                latest_observed = datetime.fromisoformat(str(latest["observed_at"]).replace("Z", "+00:00"))
+                alert_triggered = datetime.fromisoformat(str(alert["triggered_at"]).replace("Z", "+00:00"))
+                if latest_observed.tzinfo is None or alert_triggered.tzinfo is None:
+                    raise ValueError("timezone required")
+            except (TypeError, ValueError):
+                return 400, {"error": "Accepted reading or alert timestamp is invalid"}
+            if latest_observed < alert_triggered:
+                return 400, {"error": "A subsequent accepted DO reading is required before recovery can be verified"}
+
+            recovery_do = float(latest["do_mg_l"])
+            supplied_recovery_do = payload.get("recovery_do")
+            if supplied_recovery_do is not None:
+                try:
+                    supplied_recovery_do = float(supplied_recovery_do)
+                except (TypeError, ValueError, OverflowError):
+                    return 400, {"error": "recovery_do must match the latest accepted telemetry value"}
+                if not math.isfinite(supplied_recovery_do) or not math.isclose(supplied_recovery_do, recovery_do, abs_tol=0.01):
+                    return 409, {
+                        "error": "recovery_do does not match the latest accepted telemetry value",
+                        "code": "RECOVERY_READING_MISMATCH",
+                        "accepted_do_mg_l": recovery_do,
+                    }
+            if recovery_do < 4.0:
                 return 400, {
-                    "error": f"Current DO ({float(recovery_do):.2f} mg/L) is still below 4.0 mg/L. Confirm recovery after DO stabilizes or clear fault."
+                    "error": f"Latest accepted DO ({recovery_do:.2f} mg/L) is below the prototype recovery check of 4.0 mg/L"
                 }
 
             note = str(
                 payload.get("note")
-                or f"Recovery verified: DO stabilized at {float(recovery_do):.2f} mg/L and equipment confirmed."
+                or f"Subsequent accepted DO telemetry reached {recovery_do:.2f} mg/L; physical aerator feedback remains unverified."
             ).strip()
             now = utc_now_iso()
             self.conn.execute(

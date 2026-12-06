@@ -95,3 +95,7 @@ Operator actions that mutate pond configuration or command state, acknowledge/re
 ### Calibration evidence status
 
 A technician-entered calibration is always `RECORDED_UNVERIFIED`; it is not promoted by the act of saving. Only an independently verified record may carry `VERIFIED`. If a verified record's explicit expiry has passed or is malformed, telemetry reports `EXPIRED` rather than silently downgrading it to an ordinary unverified record, and the operations table displays an expiry warning. Synthetic seed records remain `SYNTHETIC`. No calibration due date is invented when an expiry is absent.
+
+### Recovery-verification integrity
+
+An alert must be acknowledged before recovery can be verified. Verification uses the latest valid, accepted pond DO reading and requires that reading to be at or after the alert trigger; `OUT_OF_ORDER`, stale, invalid, and faulted readings cannot prove recovery. A client-supplied `recovery_do` is only a consistency check against the accepted reading, never an evidence source. Force verification is disabled. The prototype 4.0 mg/L check is not a site-approved biological threshold, and software verification does not confirm physical aerator operation.
