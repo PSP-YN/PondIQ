@@ -6,6 +6,7 @@ import argparse
 import base64
 import csv
 import hashlib
+import hashlib
 import ipaddress
 import io
 import json
@@ -17,6 +18,8 @@ import secrets
 import sqlite3
 import threading
 import time
+from datetime import datetime, timezone
+from dataclasses import replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -580,7 +583,10 @@ class PondIQApp:
                         """
                         SELECT id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm, valid,
                                validation_reason, risk_status, aerator_commanded,
-                               aerator_feedback, source, recorded_at
+                               aerator_feedback, source, recorded_at, observed_at,
+                               received_at, observed_at_source, measurement_unit,
+                               quality_status, quality_flags, calibration_status,
+                               sequence_id, payload_sha256
                         FROM readings
                         WHERE pond_id = ?
                         ORDER BY id DESC
@@ -682,6 +688,7 @@ class PondIQApp:
 
             return {
                 "farm": farm,
+                "capabilities": {"actuation_enabled": self.actuation_enabled, "telemetry_mode": "CONTROL_ENABLED" if self.actuation_enabled else "READ_ONLY"},
                 "summary": {
                     "total_ponds": len(ponds),
                     "risk_counts": counts,
@@ -724,9 +731,48 @@ class PondIQApp:
             ph = payload.get("ph", pond["current_ph"])
             tds_ppm = payload.get("tds_ppm", pond["current_tds"])
             fault_injected = bool(payload.get("fault_injected", False))
-            source = str(payload.get("source") or "API_INGEST")
+            source = str(payload.get("source") or "API_INGEST")[:64]
             mode = str(payload.get("mode") or pond["mode"]).upper()
             manual_target = payload.get("manual_aerator_on")
+            unit = str(payload.get("unit") or "mg/L").strip()
+            if unit.lower() not in ("mg/l", "mg·l-1", "mg l-1"):
+                return 400, {"error": "DO unit must be mg/L; convert explicitly at the source adapter"}
+            sequence_id = payload.get("sequence_id")
+            if sequence_id is not None:
+                sequence_id = str(sequence_id).strip()
+                if not sequence_id or len(sequence_id) > 128:
+                    return 400, {"error": "sequence_id must contain 1–128 characters"}
+            received_at = utc_now_iso()
+            observed_input = payload.get("observed_at")
+            observed_at_source = "SOURCE_SUPPLIED" if observed_input else "SERVER_RECEIVED_FALLBACK"
+            if observed_input:
+                try:
+                    observed_dt = datetime.fromisoformat(str(observed_input).replace("Z", "+00:00"))
+                    if observed_dt.tzinfo is None:
+                        return 400, {"error": "observed_at must include a timezone"}
+                    observed_dt = observed_dt.astimezone(timezone.utc)
+                    received_dt = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
+                    if (observed_dt - received_dt).total_seconds() > 30:
+                        return 400, {"error": "observed_at cannot be more than 30 seconds in the future"}
+                    observed_at = observed_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+                except (TypeError, ValueError):
+                    return 400, {"error": "observed_at must be a valid ISO-8601 timestamp"}
+            else:
+                observed_at = received_at
+            received_dt = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
+            observed_dt = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+            age_seconds = max(0.0, (received_dt - observed_dt).total_seconds())
+            device_row = self.conn.execute(
+                "SELECT id FROM devices WHERE pond_id = ? LIMIT 1", (pond["id"],)
+            ).fetchone()
+            device_id = payload.get("device_id") or (device_row["id"] if device_row else None)
+            if sequence_id and device_id:
+                duplicate = self.conn.execute(
+                    "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
+                    (device_id, sequence_id),
+                ).fetchone()
+                if duplicate:
+                    return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
 
             decision = evaluate_pond_control(
                 do_mg_l=do_mg_l,
@@ -739,23 +785,26 @@ class PondIQApp:
                 ph=ph,
                 tds_ppm=tds_ppm,
                 fault_injected=fault_injected,
+                stale_seconds=age_seconds,
             )
 
-            now = utc_now_iso()
+            now = received_at
             prev_cmd = bool(pond["aerator_commanded"])
+            if not self.actuation_enabled:
+                decision = replace(
+                    decision,
+                    aerator_command=prev_cmd,
+                    decision_reason="Monitoring-only release: risk classified; no aerator command issued",
+                    interlock_active=False,
+                )
             new_cmd = decision.aerator_command
             feedback = "UNVERIFIED"  # Software command only; no independent actuator feedback is connected.
             ec_us_cm = round(float(tds_ppm) * 1.54, 1) if tds_ppm is not None else None
 
             # Accumulate small runtime increment when aerator is running
-            add_hours = round(1.0 / 60.0, 4) if new_cmd else 0.0
+            add_hours = round(1.0 / 60.0, 4) if (new_cmd and self.actuation_enabled) else 0.0
             new_runtime = round(float(pond["runtime_hours"]) + add_hours, 3)
             new_energy = round(new_runtime * float(pond["aerator_kw"]), 2)
-
-            device_row = self.conn.execute(
-                "SELECT id FROM devices WHERE pond_id = ? LIMIT 1", (pond["id"],)
-            ).fetchone()
-            device_id = payload.get("device_id") or (device_row["id"] if device_row else None)
 
             if device_id:
                 self.conn.execute(
@@ -801,29 +850,89 @@ class PondIQApp:
                 ),
             )
 
-            self.conn.execute(
-                """
+            synthetic_source = (
+                "SIM" in source.upper() or "DEMO" in source.upper()
+                or (str(device_id or "").startswith("dev-esp32-0") and source.upper() == "EDGE_ESP32")
+            )
+            quality_status = (
+                "STALE" if age_seconds > 180
+                else ("INVALID" if not decision.validation.valid
+                      else ("SYNTHETIC" if synthetic_source
+                            else ("DELAYED" if age_seconds > 30 else "LIVE_UNVERIFIED")))
+            )
+            quality_flags = list(decision.validation.flags)
+            if synthetic_source:
+                quality_flags.append("SYNTHETIC_SOURCE")
+            if observed_at_source == "SERVER_RECEIVED_FALLBACK":
+                quality_flags.append("OBSERVED_TIME_NOT_SUPPLIED")
+            calibration = self.conn.execute(
+                "SELECT 1 FROM calibrations WHERE device_id = ? AND lower(parameter) LIKE '%do%' LIMIT 1",
+                (device_id,),
+            ).fetchone() if device_id else None
+            calibration_status = "SYNTHETIC" if synthetic_source else ("RECORDED" if calibration else "UNKNOWN")
+            raw_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()
+            insert_sql = """
                 INSERT INTO readings (
                     pond_id, device_id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm,
                     valid, validation_reason, risk_status, aerator_commanded,
-                    aerator_feedback, source, recorded_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    aerator_feedback, source, recorded_at, observed_at, received_at,
+                    observed_at_source, measurement_unit, quality_status, quality_flags,
+                    calibration_status, sequence_id, payload_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, sequence_id) DO NOTHING
+            """
+            cursor = self.conn.execute(
+                insert_sql,
+                (
+                    pond["id"], device_id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm,
+                    1 if decision.validation.valid else 0, decision.validation.reason,
+                    decision.risk_status, 1 if new_cmd else 0, feedback, source, now,
+                    observed_at, received_at, observed_at_source, "mg/L", quality_status,
+                    json.dumps(quality_flags), calibration_status, sequence_id, raw_hash,
+                ),
+            )
+            if sequence_id and device_id and cursor.rowcount == 0:
+                duplicate = self.conn.execute(
+                    "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
+                    (device_id, sequence_id),
+                ).fetchone()
+                return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
+
+            self.conn.execute(
+                """
+                UPDATE ponds
+                SET mode = ?,
+                    aerator_commanded = ?,
+                    aerator_feedback = ?,
+                    runtime_hours = ?,
+                    energy_kwh = ?,
+                    current_do = ?,
+                    current_temp = ?,
+                    current_ph = ?,
+                    current_tds = ?,
+                    current_risk = ?,
+                    fault_active = ?,
+                    fault_reason = ?,
+                    last_reading_at = ?,
+                    updated_at = ?
+                WHERE id = ?
                 """,
                 (
-                    pond["id"],
-                    device_id,
-                    do_mg_l,
+                    decision.mode,
+                    1 if new_cmd else 0,
+                    feedback,
+                    new_runtime,
+                    new_energy,
+                    float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else (None if fault_injected else do_mg_l),
                     temp_c,
                     ph,
                     tds_ppm,
-                    ec_us_cm,
-                    1 if decision.validation.valid else 0,
-                    decision.validation.reason,
                     decision.risk_status,
-                    1 if new_cmd else 0,
-                    feedback,
-                    source,
+                    0 if decision.validation.valid else 1,
+                    decision.validation.reason,
+                    observed_at,
                     now,
+                    pond["id"],
                 ),
             )
 
@@ -916,6 +1025,19 @@ class PondIQApp:
             return 200, {
                 "pond": updated_pond,
                 "decision": decision.to_dict(),
+                "reading": {
+                    "do_mg_l": do_mg_l,
+                    "unit": "mg/L",
+                    "observed_at": observed_at,
+                    "received_at": received_at,
+                    "observed_at_source": observed_at_source,
+                    "quality_status": quality_status,
+                    "quality_flags": quality_flags,
+                    "calibration_status": calibration_status,
+                    "sequence_id": sequence_id,
+                    "payload_sha256": raw_hash,
+                },
+                "duplicate": False,
                 "alert_created_id": created_alert,
             }
 

@@ -586,7 +586,9 @@
           const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
           const latest = Array.isArray(p.recent_readings) ? p.recent_readings[p.recent_readings.length - 1] : null;
           const source = escapeHtml(latest?.source || "source not recorded");
-          const readingTime = p.last_reading_at || latest?.recorded_at;
+          const quality = escapeHtml(latest?.quality_status || "UNKNOWN");
+          const calibration = escapeHtml(latest?.calibration_status || "UNKNOWN");
+          const readingTime = latest?.observed_at || p.last_reading_at || latest?.recorded_at;
           const parsedTime = Date.parse(readingTime || "");
           const ageMinutes = Number.isFinite(parsedTime) ? Math.max(0, Math.floor((Date.now() - parsedTime) / 60000)) : null;
           const ageLabel = ageMinutes === null
@@ -603,26 +605,28 @@
             <div class="mono tabular"><strong>${doTxt}</strong><div class="xs muted">${p.current_temp ?? "—"} °C</div></div>
             <div><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></div>
             <div>
-              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}" title="Software command only; physical aerator state is not independently verified">${p.aerator_commanded ? "COMMAND ON · UNVERIFIED" : "COMMAND OFF · UNVERIFIED"}</span>
-              <div class="xs muted">${p.mode} mode · reported state</div>
+              <span class="badge ${appState.overview.capabilities?.actuation_enabled === false ? "badge-neutral" : (p.aerator_commanded ? "badge-accent" : "badge-neutral")}" title="Software command state is not independent proof of physical aerator operation">${appState.overview.capabilities?.actuation_enabled === false ? "ACTUATION DISABLED" : (p.aerator_commanded ? "COMMAND ON · UNVERIFIED" : "COMMAND OFF · UNVERIFIED")}</span>
+              <div class="xs muted">${appState.overview.capabilities?.actuation_enabled === false ? "Read-only monitoring" : `${p.mode} mode · reported state`}</div>
             </div>
             <div class="xs muted">${formatTimeShort(readingTime)}</div>
             <div class="pond-reading-meta xs muted">
               <span>${ageLabel}</span>
+              <span>Quality: ${quality}</span>
+              <span>Calibration: ${calibration}</span>
               <span>Source: ${source}</span>
             </div>
           </div>`;
         })
         .join("");
 
-      const canCmd = hasPerm("command_aerator");
+      const canCmd = hasPerm("command_aerator") && appState.overview.capabilities?.actuation_enabled !== false;
       const canFault = hasPerm("manage_faults");
       const canCfg = hasPerm("configure_pond");
 
       box.innerHTML = `
         <div class="prototype-boundary mb-2" role="note">
           <strong>Prototype data boundary</strong>
-          <div class="xs mt-1">Seeded and simulator/API-ingested readings are not independently verified sensor measurements. No physical aerator feedback is connected in this prototype. Do not use this screen to operate real hatchery equipment.</div>
+          <div class="xs mt-1">Synthetic demo data is labelled separately from live-unverified observations. Every measurement exposes its quality and calibration status. This release is read-only; no aerator control or physical feedback is available.</div>
         </div>
         <div class="pond-priority-heading">
           <div><h3 class="mb-0">Pond priority queue</h3><p class="xs muted mb-0">Fault → Critical → Warning → Normal; oldest reading first within each risk level.</p></div>
@@ -673,7 +677,7 @@
 
           <div class="grid" style="gap: 1rem;">
             <div class="card">
-              <h3>Aerator Command &amp; Safety Interlock</h3>
+              <h3>${appState.overview.capabilities?.actuation_enabled === false ? "Actuation disabled · read-only release" : "Aerator Command &amp; Safety Interlock"}</h3>
               <p class="xs muted mb-2">
                 Hysteresis: ON &lt; ${sel.on_threshold} mg/L · OFF &gt; ${sel.off_threshold} mg/L.
                 ${sel.fault_active ? '<strong style="color:var(--fault)">Sensor fault active: Auto-OFF inhibited!</strong>' : ""}
@@ -683,7 +687,9 @@
                 <button id="cmd-manual-on" class="btn btn-sm" ${canCmd ? "" : "disabled"} type="button">MANUAL ON</button>
                 <button id="cmd-manual-off" class="btn btn-danger btn-sm" ${canCmd ? "" : "disabled"} type="button">MANUAL OFF</button>
               </div>
-              ${!canCmd ? `<div class="xs muted">Switch to <strong>Pond Operator</strong> or <strong>Hatchery Manager</strong> to issue aerator commands.</div>` : ""}
+              ${appState.overview.capabilities?.actuation_enabled === false
+                ? `<div class="xs muted">PondIQ records observations and response workflows only. Aerator operation remains with the farm's existing equipment and procedures.</div>`
+                : (!canCmd ? `<div class="xs muted">Switch to <strong>Pond Operator</strong> or <strong>Hatchery Manager</strong> to issue aerator commands.</div>` : "")}
 
               <div class="mt-2 pt-2" style="border-top:1px solid var(--border);padding-top:0.75rem;">
                 <div class="flex items-center justify-between">

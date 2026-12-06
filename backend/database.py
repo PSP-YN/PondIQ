@@ -435,11 +435,44 @@ def _migration_2_unverified_actuator_feedback(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
 
 
+def _migration_3_reading_provenance(conn: sqlite3.Connection) -> None:
+    """Add measurement provenance and idempotency fields without rewriting history."""
+    columns = _table_columns(conn, "readings")
+    additions = {
+        "observed_at": "TEXT",
+        "received_at": "TEXT",
+        "observed_at_source": "TEXT",
+        "measurement_unit": "TEXT",
+        "quality_status": "TEXT",
+        "quality_flags": "TEXT",
+        "calibration_status": "TEXT",
+        "sequence_id": "TEXT",
+        "payload_sha256": "TEXT",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            conn.execute(f"ALTER TABLE readings ADD COLUMN {name} {definition}")
+    conn.execute("""
+        UPDATE readings SET
+            observed_at = COALESCE(observed_at, recorded_at),
+            received_at = COALESCE(received_at, recorded_at),
+            observed_at_source = COALESCE(observed_at_source, 'LEGACY_RECEIVED_TIME'),
+            measurement_unit = COALESCE(measurement_unit, 'mg/L'),
+            quality_status = COALESCE(quality_status, CASE WHEN valid = 1 THEN 'LIVE_UNVERIFIED' ELSE 'INVALID' END),
+            quality_flags = COALESCE(quality_flags, CASE WHEN validation_reason IS NULL THEN '[]' ELSE '[]' END),
+            calibration_status = COALESCE(calibration_status, 'UNKNOWN')
+    """)
+    # NULL sequence IDs remain repeatable; a supplied device sequence is unique.
+    conn.execute("UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', quality_flags = '[\"SYNTHETIC_SEED_DATA\"]' WHERE device_id LIKE 'dev-esp32-0%' AND source = 'EDGE_ESP32'")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_readings_device_sequence ON readings(device_id, sequence_id)")
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (1, "Baseline schema and legacy data upgrades", _migration_1_baseline),
     (2, "Downgrade unverified actuator feedback claims", _migration_2_unverified_actuator_feedback),
+    (3, "Add immutable-reading provenance and device sequence idempotency", _migration_3_reading_provenance),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -987,5 +1020,8 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
         details={"reason": "DO_MISSING, FAULT_INJECTED", "held_state": "ON"},
         created_at=utc_now_iso(-12),
     )
+
+    # Demo seed readings are synthetic by construction; never label them as live telemetry.
+    conn.execute("UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', quality_flags = '[\"SYNTHETIC_SEED_DATA\"]' WHERE device_id LIKE 'dev-esp32-0%' AND source = 'EDGE_ESP32'")
 
     conn.commit()
