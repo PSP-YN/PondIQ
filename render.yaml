@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: pondiq-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health/ready
+    autoDeploy: true
+    envVars:
+      - key: PONDIQ_ENV
+        value: production
+      - key: PONDIQ_ALLOWED_ORIGINS
+        value: https://pondiq.vercel.app
+      - key: DATABASE_URL
+        sync: false
+      - key: PONDIQ_REDIS_URL
+        sync: false
