@@ -119,6 +119,54 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertEqual(self.page.locator("#sim-auth-status").inner_text(), "Not signed in")
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
+    def test_extended_fault_and_process_scenarios_are_explicit_and_recoverable(self):
+        self.page.locator("#btn-play").click()  # keep the scenario deterministic
+
+        self.page.locator("#scenario-overfeed").click()
+        overfeed = self.packet()
+        self.assertGreater(overfeed["feed_load_index"], 0)
+        before = overfeed["estimated_water_do_mg_l"]
+        self.page.evaluate("stepSimulation()")
+        after = self.packet()["estimated_water_do_mg_l"]
+        self.assertLess(after, before, "Elevated feed load must increase simulated oxygen demand")
+
+        self.page.locator("#scenario-aerator-failure").click()
+        failed_aerator = self.packet()
+        self.assertTrue(failed_aerator["aerator_command"])
+        self.assertFalse(failed_aerator["simulated_aerator_available"])
+        self.assertFalse(failed_aerator["simulated_aerator_effective"])
+        self.assertIn("unavailable", self.page.locator("#esp-led-text").inner_text().lower())
+
+        self.page.locator("#scenario-stale").click()
+        stale = self.packet()
+        self.assertEqual(stale["stale_seconds"], 600)
+        self.assertEqual(stale["risk_status"], "Fault")
+        self.assertIn("SENSOR_STALE", stale["quality_flags"])
+        frozen_sensor_value = stale["do_mg_l"]
+        modelled_water_value = stale["estimated_water_do_mg_l"]
+        self.page.evaluate("stepSimulation()")
+        stale_after_tick = self.packet()
+        self.assertEqual(stale_after_tick["do_mg_l"], frozen_sensor_value)
+        self.assertNotEqual(stale_after_tick["estimated_water_do_mg_l"], modelled_water_value)
+        self.assertIn("STALE TELEMETRY", self.page.locator("#simulation-integrity").inner_text())
+
+        self.page.locator("#scenario-drift").click()
+        drift = self.packet()
+        self.assertAlmostEqual(drift["sensor_bias_mg_l"], 2.0)
+        self.assertAlmostEqual(
+            drift["do_mg_l"] - drift["estimated_water_do_mg_l"], 2.0, places=2
+        )
+        self.assertIn("SENSOR BIAS INJECTED", self.page.locator("#simulation-integrity").inner_text())
+
+        self.page.locator("#scenario-clear-faults").click()
+        recovered = self.packet()
+        self.assertEqual(recovered["stale_seconds"], 0)
+        self.assertEqual(recovered["sensor_bias_mg_l"], 0)
+        self.assertEqual(recovered["feed_load_index"], 0)
+        self.assertTrue(recovered["simulated_aerator_available"])
+        self.assertEqual(recovered["quality_status"], "VALID_SYNTHETIC")
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
     def test_simulation_speed_advances_exact_five_minute_substeps(self):
         self.page.locator("#btn-play").click()  # pause wall-clock ticking
 

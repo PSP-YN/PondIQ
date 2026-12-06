@@ -199,6 +199,11 @@
           <button id="scenario-sensor-fault" class="btn btn-sm btn-fault" type="button">Sensor failure</button>
           <button id="scenario-sensor-recovery" class="btn btn-sm" type="button">Sensor recovery</button>
           <button id="scenario-high-do" class="btn btn-sm" type="button">High DO recovery</button>
+          <button id="scenario-overfeed" class="btn btn-sm btn-warning" type="button">Overfeeding load</button>
+          <button id="scenario-aerator-failure" class="btn btn-sm btn-fault" type="button">Aerator failure</button>
+          <button id="scenario-stale" class="btn btn-sm" type="button">Stale telemetry</button>
+          <button id="scenario-drift" class="btn btn-sm" type="button">Sensor drift</button>
+          <button id="scenario-clear-faults" class="btn btn-sm" type="button">Clear injected faults</button>
         </div>
         <p id="scenario-feedback" class="xs muted mt-1 mb-0" role="status" aria-live="polite">Choose a scenario to set the selected pond to a known test condition.</p>
       </div>
@@ -264,6 +269,7 @@
           <div id="decision-banner" class="mt-2 small" style="padding:0.7rem 0.9rem;border-radius:var(--radius-sm);background:var(--bg-input);border:1px solid var(--border);">
             Controller decision will appear here.
           </div>
+          <p id="simulation-integrity" class="xs muted mt-1 mb-0" role="status" aria-live="polite">Simulation integrity: all values and equipment states are synthetic.</p>
         </div>
 
         <!-- Contextual Sensors & Decision Log -->
@@ -372,11 +378,11 @@
     initThemeToggle();
 
     const INITIAL_PONDS = [
-      { id: "pond-01", code: "P-01", name: "Broodstock Alpha", species: "Catla", batch: "MY-CAT-2611-A", biomass: 480, do: 5.85, temp: 27.4, ph: 7.5, tds: 340, mode: "AUTO", aeratorOn: false, fault: false, respRate: 0.045 },
-      { id: "pond-02", code: "P-02", name: "Nursery Tank 02", species: "Rohu", batch: "MY-ROH-2611-B", biomass: 195, do: 3.72, temp: 28.6, ph: 7.2, tds: 410, mode: "AUTO", aeratorOn: true, fault: false, respRate: 0.055 },
-      { id: "pond-03", code: "P-03", name: "Rearing Pond 03", species: "GIFT Tilapia", batch: "MY-TIL-2611-C", biomass: 610, do: 2.68, temp: 29.8, ph: 6.9, tds: 485, mode: "AUTO", aeratorOn: true, fault: false, respRate: 0.072 },
-      { id: "pond-04", code: "P-04", name: "Fry Conditioning 04", species: "Mrigal", batch: "MY-MRI-2611-D", biomass: 110, do: 4.80, temp: 27.9, ph: 7.4, tds: 365, mode: "AUTO", aeratorOn: true, fault: true, respRate: 0.038 },
-      { id: "pond-05", code: "P-05", name: "Fingerling Grow-out 05", species: "Common Carp", batch: "MY-CRP-2611-E", biomass: 340, do: 6.24, temp: 26.8, ph: 7.6, tds: 310, mode: "AUTO", aeratorOn: false, fault: false, respRate: 0.042 },
+      { id: "pond-01", code: "P-01", name: "Broodstock Alpha", species: "Catla", batch: "MY-CAT-2611-A", biomass: 480, do: 5.85, temp: 27.4, ph: 7.5, tds: 340, mode: "AUTO", aeratorOn: false, fault: false, respRate: 0.045, feedLoad: 0, aeratorAvailable: true, staleSeconds: 0, sensorBias: 0, staleReadingDo: null },
+      { id: "pond-02", code: "P-02", name: "Nursery Tank 02", species: "Rohu", batch: "MY-ROH-2611-B", biomass: 195, do: 3.72, temp: 28.6, ph: 7.2, tds: 410, mode: "AUTO", aeratorOn: true, fault: false, respRate: 0.055, feedLoad: 0, aeratorAvailable: true, staleSeconds: 0, sensorBias: 0, staleReadingDo: null },
+      { id: "pond-03", code: "P-03", name: "Rearing Pond 03", species: "GIFT Tilapia", batch: "MY-TIL-2611-C", biomass: 610, do: 2.68, temp: 29.8, ph: 6.9, tds: 485, mode: "AUTO", aeratorOn: true, fault: false, respRate: 0.072, feedLoad: 0, aeratorAvailable: true, staleSeconds: 0, sensorBias: 0, staleReadingDo: null },
+      { id: "pond-04", code: "P-04", name: "Fry Conditioning 04", species: "Mrigal", batch: "MY-MRI-2611-D", biomass: 110, do: 4.80, temp: 27.9, ph: 7.4, tds: 365, mode: "AUTO", aeratorOn: true, fault: true, respRate: 0.038, feedLoad: 0, aeratorAvailable: true, staleSeconds: 0, sensorBias: 0, staleReadingDo: null },
+      { id: "pond-05", code: "P-05", name: "Fingerling Grow-out 05", species: "Common Carp", batch: "MY-CRP-2611-E", biomass: 340, do: 6.24, temp: 26.8, ph: 7.6, tds: 310, mode: "AUTO", aeratorOn: false, fault: false, respRate: 0.042, feedLoad: 0, aeratorAvailable: true, staleSeconds: 0, sensorBias: 0, staleReadingDo: null },
     ];
 
     let state = {
@@ -395,13 +401,14 @@
     function cloneInitialPonds() {
       return INITIAL_PONDS.map((p) => {
         const decision = evaluatePondControl({
-          do_mg_l: p.fault ? null : p.do,
+          do_mg_l: p.fault ? null : Number((p.do + p.sensorBias).toFixed(2)),
           previous_aerator_on: p.aeratorOn,
           mode: p.mode,
           temp_c: p.temp,
           ph: p.ph,
           tds_ppm: p.tds,
           fault_injected: p.fault,
+          stale_seconds: p.staleSeconds,
         });
         const hist = [];
         for (let i = 0; i < 16; i++) {
@@ -443,8 +450,11 @@
     function evaluateAndRecord(pond, sourceNote = null) {
       const prevAerator = pond.aeratorOn;
       const prevRisk = pond.risk;
+      const reportedDo = pond.staleSeconds > 180 && pond.staleReadingDo !== null
+        ? pond.staleReadingDo
+        : Number((pond.do + pond.sensorBias).toFixed(2));
       const decision = evaluatePondControl({
-        do_mg_l: pond.fault ? null : pond.do,
+        do_mg_l: pond.fault ? null : reportedDo,
         previous_aerator_on: prevAerator,
         mode: pond.mode,
         manual_aerator_on: pond.aeratorOn,
@@ -452,12 +462,13 @@
         ph: pond.ph,
         tds_ppm: pond.tds,
         fault_injected: pond.fault,
+        stale_seconds: pond.staleSeconds,
       });
       pond.aeratorOn = decision.aerator_command;
       pond.risk = decision.risk_status;
       pond.lastDecision = decision;
       pond.history.push({
-        do_mg_l: pond.fault ? null : Number(pond.do.toFixed(2)),
+        do_mg_l: pond.fault ? null : reportedDo,
         valid: decision.validation.valid ? 1 : 0,
         risk_status: decision.risk_status,
         aerator_commanded: decision.aerator_command ? 1 : 0,
@@ -489,8 +500,10 @@
           if (!p.fault) {
             const photosynthesis = 0.085 * sunFactor * weatherMult;
             const tempStress = (p.temp - 26) * 0.004;
-            const aeratorGain = p.aeratorOn ? 0.14 * Math.max(0.15, (8.2 - p.do) / 5.0) : 0;
-            const delta = photosynthesis + aeratorGain - p.respRate - tempStress - nightAlgaePenalty;
+            const aeratorGain = p.aeratorOn && p.aeratorAvailable ? 0.14 * Math.max(0.15, (8.2 - p.do) / 5.0) : 0;
+            const feedRespiration = p.feedLoad * 0.035;
+            const delta = photosynthesis + aeratorGain - p.respRate - feedRespiration - tempStress - nightAlgaePenalty;
+            p.feedLoad = Math.max(0, p.feedLoad - 0.015);
             p.do = Number(Math.max(1.2, Math.min(8.6, p.do + delta)).toFixed(2));
           }
           evaluateAndRecord(p);
@@ -594,7 +607,8 @@
           },
           body: JSON.stringify({
             pond_id: pond.id,
-            do_mg_l: pond.fault ? null : pond.do,
+            do_mg_l: pond.fault ? null : (pond.staleSeconds > 180 && pond.staleReadingDo !== null
+              ? pond.staleReadingDo : Number((pond.do + pond.sensorBias).toFixed(2))),
             temp_c: pond.temp,
             ph: pond.ph,
             tds_ppm: pond.tds,
@@ -602,6 +616,7 @@
             mode: pond.mode,
             manual_aerator_on: pond.aeratorOn,
             source: "WEB_SIMULATOR",
+            observed_at: new Date(Date.now() - Math.max(0, pond.staleSeconds) * 1000).toISOString(),
           }),
         });
         if (res.status === 401) {
@@ -666,6 +681,15 @@
       const markerPct = pond.fault ? 0 : Math.min(100, Math.max(0, (pond.do / 9.0) * 100));
       document.getElementById("hyst-marker").style.left = `${markerPct}%`;
       document.getElementById("decision-banner").textContent = pond.lastDecision.decision_reason;
+      const integrity = [];
+      if (pond.staleSeconds > 180) integrity.push("STALE TELEMETRY");
+      if (pond.sensorBias !== 0) integrity.push("SENSOR BIAS INJECTED");
+      if (pond.fault) integrity.push("SENSOR FAULT");
+      if (!pond.aeratorAvailable) integrity.push("SIMULATED AERATOR UNAVAILABLE");
+      if (pond.feedLoad > 0) integrity.push("ELEVATED FEED LOAD");
+      document.getElementById("simulation-integrity").textContent =
+        "Simulation integrity: " + (integrity.length ? integrity.join(" · ") : "nominal synthetic inputs") +
+        ". No physical equipment is connected; command state is not equipment feedback.";
 
       renderDOChart(document.getElementById("do-chart-box"), pond.history, 4.0, 5.2);
 
@@ -685,6 +709,8 @@
       led.className = `led-indicator ${pond.fault ? "led-fault" : pond.aeratorOn ? "led-on" : "led-off"}`;
       document.getElementById("esp-led-text").textContent = pond.fault
         ? `Fault active — holding simulated command ${pond.aeratorOn ? "ON" : "OFF"}`
+        : !pond.aeratorAvailable && pond.aeratorOn
+        ? "Command ON — simulated aerator unavailable; no oxygen transfer"
         : pond.aeratorOn
         ? "Simulated command state: ON (LED only)"
         : "Simulated command state: OFF (LED only)";
@@ -710,7 +736,14 @@
       const packet = {
         pond_id: pond.id,
         device_id: `PONDIQ-ESP32-0${pond.code.slice(-1)}`,
-        do_mg_l: pond.fault ? null : Number(pond.do.toFixed(2)),
+        do_mg_l: pond.fault ? null : (pond.staleSeconds > 180 && pond.staleReadingDo !== null
+          ? pond.staleReadingDo : Number((pond.do + pond.sensorBias).toFixed(2))),
+        estimated_water_do_mg_l: Number(pond.do.toFixed(2)),
+        sensor_bias_mg_l: pond.sensorBias,
+        stale_seconds: pond.staleSeconds,
+        feed_load_index: Number(pond.feedLoad.toFixed(2)),
+        simulated_aerator_available: pond.aeratorAvailable,
+        simulated_aerator_effective: Boolean(pond.aeratorOn && pond.aeratorAvailable),
         temp_c: pond.temp,
         ph: pond.ph,
         tds_ppm: pond.tds,
@@ -718,6 +751,9 @@
         mode: pond.mode,
         aerator_command: pond.aeratorOn,
         physical_feedback: "UNVERIFIED — simulation only",
+        quality_status: pond.lastDecision.validation.valid ? "VALID_SYNTHETIC" : "INVALID_SYNTHETIC",
+        quality_flags: pond.lastDecision.validation.flags,
+        sensor_status: pond.fault ? "FAULT" : pond.staleSeconds > 180 ? "STALE" : "SYNTHETIC_OK",
         risk_status: pond.risk,
       };
       document.getElementById("json-preview").textContent = JSON.stringify(packet, null, 2);
@@ -800,8 +836,38 @@
         feedback.textContent = "Recovery preset: synthetic sensing restored at 4.40 mg/L. Normal validation and control evaluation resume.";
       } else if (kind === "high-do") {
         p.fault = false;
+        p.staleSeconds = 0;
+        p.sensorBias = 0;
         p.do = 6.0;
         feedback.textContent = "High DO preset: synthetic reading set to 6.00 mg/L. The controller evaluates the configured OFF threshold.";
+      } else if (kind === "overfeed") {
+        p.fault = false;
+        p.staleSeconds = 0;
+        p.feedLoad = 2.5;
+        feedback.textContent = "Overfeeding preset: an elevated synthetic organic-load index increases respiration demand and accelerates oxygen decline. The index decays over simulated time.";
+      } else if (kind === "aerator-failure") {
+        p.fault = false;
+        p.aeratorAvailable = false;
+        p.do = Math.min(p.do, 3.8);
+        feedback.textContent = "Aerator-failure preset: the controller may request ON, but the simulated equipment is unavailable and contributes no oxygen transfer. Command is not equipment feedback.";
+      } else if (kind === "stale") {
+        p.fault = false;
+        p.staleSeconds = 600;
+        p.staleReadingDo = Number((p.do + p.sensorBias).toFixed(2));
+        feedback.textContent = "Stale telemetry preset: the last synthetic sample is 600 seconds old, exceeding the 180-second validation limit. The interlock holds the previous command.";
+      } else if (kind === "drift") {
+        p.fault = false;
+        p.staleSeconds = 0;
+        p.sensorBias = 2.0;
+        feedback.textContent = "Sensor-drift preset: the synthetic sensor reports 2.00 mg/L above the modelled water value. The packet exposes both values; this is an injected fault, not a calibrated drift model.";
+      } else if (kind === "clear-faults") {
+        p.fault = false;
+        p.staleSeconds = 0;
+        p.staleReadingDo = null;
+        p.sensorBias = 0;
+        p.feedLoad = 0;
+        p.aeratorAvailable = true;
+        feedback.textContent = "Injected conditions cleared: sensor freshness restored, bias removed, feed-load index reset, and simulated aerator availability restored.";
       }
       evaluateAndRecord(p, `Guided demo scenario applied: ${kind}`);
       renderAll();
@@ -812,6 +878,11 @@
     document.getElementById("scenario-sensor-fault").addEventListener("click", () => applyGuidedScenario("sensor-fault"));
     document.getElementById("scenario-sensor-recovery").addEventListener("click", () => applyGuidedScenario("sensor-recovery"));
     document.getElementById("scenario-high-do").addEventListener("click", () => applyGuidedScenario("high-do"));
+    document.getElementById("scenario-overfeed").addEventListener("click", () => applyGuidedScenario("overfeed"));
+    document.getElementById("scenario-aerator-failure").addEventListener("click", () => applyGuidedScenario("aerator-failure"));
+    document.getElementById("scenario-stale").addEventListener("click", () => applyGuidedScenario("stale"));
+    document.getElementById("scenario-drift").addEventListener("click", () => applyGuidedScenario("drift"));
+    document.getElementById("scenario-clear-faults").addEventListener("click", () => applyGuidedScenario("clear-faults"));
 
     document.getElementById("btn-cloudy").addEventListener("click", () => {
       state.weather = "cloudy";

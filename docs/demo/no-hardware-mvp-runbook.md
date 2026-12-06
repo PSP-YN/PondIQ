@@ -21,6 +21,11 @@
 | 5. Recovery | Choose **Sensor recovery** | Fault is cleared and a 4.40 mg/L synthetic reading is applied | Recovery re-enters normal validation and control evaluation |
 | 6. High oxygen | Choose **High DO recovery** | Reading is set to 6.00 mg/L and the configured OFF threshold is evaluated | This demonstrates the opposite side of the hysteresis band |
 | 7. Operational workflow | Open the operations app; inspect alerts, acknowledge an alert, verify recovery, and review audit history | Actions are permission-checked and recorded when backend persistence is enabled | The audit trail records software actions; it is not an independently certified immutable ledger |
+| 8. Overfeeding load | Choose **Overfeeding load** and advance the model | Synthetic organic-load index increases respiration demand and decays over simulated time | This is a tunable teaching coefficient, not a validated feed-to-oxygen model |
+| 9. Aerator failure | Choose **Aerator failure** | Controller command can be ON while simulated aerator availability is false and oxygen transfer remains zero | A command is not proof of equipment response |
+| 10. Stale telemetry | Choose **Stale telemetry** | Frozen last sample is marked 600 seconds old and rejected by the 180-second freshness rule | Freshness is distinct from plausible numeric value |
+| 11. Sensor drift | Choose **Sensor drift** | Reported DO differs from modelled water DO by an injected +2.00 mg/L bias | The bias is a test fault, not a calibrated drift prediction |
+| 12. Clear injected faults | Choose **Clear injected faults** | Stale age, bias, feed-load injection and simulated aerator outage are cleared | Reset conditions before the next scenario |
 
 ## Optional backend persistence demonstration
 
@@ -41,7 +46,9 @@ The Wokwi circuit is an optional visual teaching aid, not a requirement for the 
 - [ ] Landing page links to the simulator and operations app.
 - [ ] Simulator visibly states **SIMULATION ONLY — NO HARDWARE CONNECTED**.
 - [ ] Fleet cards render and pond selection works.
-- [ ] All five guided presets run without JavaScript errors.
+- [ ] All guided presets run without JavaScript errors, including overfeeding, aerator failure, stale telemetry and sensor drift.
+- [ ] Stale telemetry freezes the last reported sample while modelled water conditions continue to evolve.
+- [ ] Aerator command and simulated equipment availability/effectiveness are shown separately.
 - [ ] The boundary preset demonstrates the documented hysteresis behavior.
 - [ ] Sensor fault and recovery states are visibly distinguishable.
 - [ ] The simulated output is labelled as a command/indicator, never confirmed physical feedback.

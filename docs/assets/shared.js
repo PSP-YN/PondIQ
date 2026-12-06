@@ -33,9 +33,12 @@ function validateReading({
   ph = null,
   tds_ppm = null,
   fault_injected = false,
+  stale_seconds = 0,
+  max_stale_seconds = 180,
 }) {
   const flags = [];
   if (fault_injected) flags.push("FAULT_INJECTED");
+  if (Number(stale_seconds) > Number(max_stale_seconds)) flags.push("SENSOR_STALE");
 
   if (do_mg_l === null || do_mg_l === undefined || Number.isNaN(Number(do_mg_l))) {
     flags.push("DO_MISSING");
@@ -98,9 +101,10 @@ function evaluatePondControl({
   ph = null,
   tds_ppm = null,
   fault_injected = false,
+  stale_seconds = 0,
 }) {
   const normalizedMode = String(mode).toUpperCase() === "MANUAL" ? "MANUAL" : "AUTO";
-  const validation = validateReading({ do_mg_l, temp_c, ph, tds_ppm, fault_injected });
+  const validation = validateReading({ do_mg_l, temp_c, ph, tds_ppm, fault_injected, stale_seconds });
   const risk_status = classifyRisk(do_mg_l, validation.valid);
 
   if (normalizedMode === "MANUAL") {
