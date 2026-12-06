@@ -339,7 +339,11 @@ CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC);
 def _execute_sql_script(conn: sqlite3.Connection, script: str) -> None:
     """Execute a SQL script statement-by-statement without implicit commits."""
     if getattr(conn, "is_postgres", False):
-        for statement in script.split(";"):
+        postgres_script = script.replace(
+            "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
+        )
+        postgres_script = re.sub(r"\\bREAL\\b", "DOUBLE PRECISION", postgres_script)
+        for statement in postgres_script.split(";"):
             if statement.strip():
                 conn.execute(statement)
         return
