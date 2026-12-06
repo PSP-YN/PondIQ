@@ -706,6 +706,29 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(pond_row[2], "'+cmd|' /C calc'!A0")
         self.assertEqual(pond_row[3], "'\t@SUM(1,1)")
 
+    def test_device_key_rotation_and_revocation_roll_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        status, created = self.app.register_device(
+            {"pond_id": "pond-01", "hardware_id": "ROLLBACK-DEVICE-KEY-01"}, admin
+        )
+        self.assertEqual(status, 201)
+        device_id = created["device"]["id"]
+        original_key = created["api_key_once"]
+
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.app.rotate_device_key(device_id, admin)
+        self.assertIsNotNone(self.app.authenticate_device(original_key), "Failed rotation must preserve the old credential")
+        if hasattr(self.app.conn, "in_transaction"):
+            self.assertFalse(self.app.conn.in_transaction)
+
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.app.revoke_device_key(device_id, admin)
+        self.assertIsNotNone(self.app.authenticate_device(original_key), "Failed revocation must preserve the active credential")
+        if hasattr(self.app.conn, "in_transaction"):
+            self.assertFalse(self.app.conn.in_transaction)
+
     def test_membership_creation_rolls_back_when_audit_write_fails(self):
         admin = self.app.login("admin", "pondiq123")["user"]
         with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):

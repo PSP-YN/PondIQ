@@ -286,6 +286,25 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 201, created.text)
         user_id = created.json()["user"]["id"]
+        member_login = self._request(
+            "POST", "/api/auth/login",
+            json={"username": "asgi_member", "password": "a-strong-test-password"},
+        )
+        self.assertEqual(member_login.status_code, 200, member_login.text)
+        member_headers = {"Authorization": f"Bearer {member_login.json()['token']}"}
+
+        changed = self._request(
+            "POST", "/api/memberships",
+            json={"user_id": user_id, "role": "owner"},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(changed.status_code, 200, changed.text)
+        denied_after_downgrade = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0},
+            headers=member_headers,
+        )
+        self.assertEqual(denied_after_downgrade.status_code, 401, denied_after_downgrade.text)
 
         changed = self._request(
             "POST", "/api/memberships",
@@ -293,12 +312,27 @@ class TestPondIQAsgiApplication(unittest.TestCase):
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         self.assertEqual(changed.status_code, 200, changed.text)
+        allowed_after_upgrade = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0,
+                  "source": "MEMBERSHIP_SESSION_TEST", "sequence_id": "membership-session-upgrade"},
+            headers=member_headers,
+        )
+        self.assertEqual(allowed_after_upgrade.status_code, 200, allowed_after_upgrade.text)
 
         removed = self._request(
             "POST", f"/api/memberships/{user_id}",
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         self.assertEqual(removed.status_code, 200, removed.text)
+        denied_after_removal = self._request("GET", "/api/overview", headers=member_headers)
+        self.assertEqual(denied_after_removal.status_code, 401, denied_after_removal.text)
+        denied_telemetry_after_removal = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0},
+            headers=member_headers,
+        )
+        self.assertEqual(denied_telemetry_after_removal.status_code, 401, denied_telemetry_after_removal.text)
 
         registered = self._request(
             "POST", "/api/devices",
@@ -308,6 +342,13 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(registered.status_code, 201, registered.text)
         device_id = registered.json()["device"]["id"]
         first_key = registered.json()["api_key_once"]
+        first_ingest = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "device_id": device_id, "do_mg_l": 6.2,
+                  "source": "DEVICE_CREDENTIAL_LIFECYCLE", "sequence_id": "key-lifecycle-before-rotation"},
+            headers={"X-Device-Key": first_key},
+        )
+        self.assertEqual(first_ingest.status_code, 200, first_ingest.text)
 
         rotated = self._request(
             "POST", f"/api/devices/{device_id}/rotate-key",
@@ -318,6 +359,19 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertNotEqual(first_key, second_key)
         self.assertIsNone(self.pond_app.authenticate_device(first_key))
         self.assertIsNotNone(self.pond_app.authenticate_device(second_key))
+        old_key_denied = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "device_id": device_id, "do_mg_l": 6.1},
+            headers={"X-Device-Key": first_key},
+        )
+        self.assertEqual(old_key_denied.status_code, 401, old_key_denied.text)
+        new_key_ingest = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "device_id": device_id, "do_mg_l": 6.1,
+                  "source": "DEVICE_CREDENTIAL_LIFECYCLE", "sequence_id": "key-lifecycle-after-rotation"},
+            headers={"X-Device-Key": second_key},
+        )
+        self.assertEqual(new_key_ingest.status_code, 200, new_key_ingest.text)
 
         revoked = self._request(
             "POST", f"/api/devices/{device_id}/revoke-key",
@@ -325,6 +379,12 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         )
         self.assertEqual(revoked.status_code, 200, revoked.text)
         self.assertIsNone(self.pond_app.authenticate_device(second_key))
+        revoked_key_denied = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "device_id": device_id, "do_mg_l": 6.1},
+            headers={"X-Device-Key": second_key},
+        )
+        self.assertEqual(revoked_key_denied.status_code, 401, revoked_key_denied.text)
 
 
     def test_ingestion_only_user_cannot_override_control_policy_or_fault_state(self):

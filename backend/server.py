@@ -1536,7 +1536,7 @@ class PondIQApp:
         self, device_id: str, user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         """Replace a device credential and return the new high-entropy key once."""
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
             ).fetchone()
@@ -1565,7 +1565,7 @@ class PondIQApp:
         self, device_id: str, user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         """Revoke the active device credential without deleting device history."""
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
             ).fetchone()

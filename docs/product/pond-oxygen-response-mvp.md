@@ -80,3 +80,8 @@ A supplied `(device_id, sequence_id)` is an idempotency key. A replay whose comp
 ### Operations overview read model
 
 The overview API keeps the rolling 24-event reading history separate from `latest_accepted_reading`. The latter is selected from the latest non-`OUT_OF_ORDER` observation and remains available even when rejected packets fill the entire recent-history window. The dashboard uses that accepted reading for source, quality, and calibration metadata while retaining rejected packets as visible history markers.
+
+
+### Membership and device-credential lifecycle
+
+Authenticated requests resolve the user's current farm membership and role; permissions are not frozen at login. A role downgrade applies to an existing session on its next request, and removal of the user's last active farm membership makes that session unusable. Device-key rotation invalidates the previous key immediately and returns the replacement once; revocation clears the active key. Rotation and revocation changes are committed with their audit event so an audit-write failure leaves the previous credential state intact. Automated ASGI tests exercise existing-session downgrade, upgrade, and removal, plus HTTP telemetry rejection after key rotation and revocation.
