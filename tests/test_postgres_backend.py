@@ -1,0 +1,85 @@
+"""Integration coverage for the optional PostgreSQL persistence backend."""
+
+from __future__ import annotations
+
+import os
+import unittest
+
+from backend.database import init_db
+from backend.server import PondIQApp
+from backend.database import utc_now_iso
+
+
+DATABASE_URL = os.environ.get("PONDIQ_TEST_POSTGRES_URL", "").strip()
+
+
+@unittest.skipUnless(DATABASE_URL, "PONDIQ_TEST_POSTGRES_URL is not configured")
+class TestPostgresPersistence(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.connection = init_db(DATABASE_URL, seed=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.connection.close()
+
+    def test_migrations_seed_and_hybrid_row_access(self):
+        migrations = self.connection.execute(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        ).fetchall()
+        self.assertEqual([row["version"] for row in migrations], [1, 2])
+
+        farm = self.connection.execute(
+            "SELECT id, name FROM farms WHERE id = ?",
+            ("farm-mysuru-01",),
+        ).fetchone()
+        self.assertEqual(farm["id"], "farm-mysuru-01")
+        self.assertEqual(farm[0], "farm-mysuru-01")
+        self.assertIn("Kabini", farm["name"])
+
+        app = PondIQApp(db_path=DATABASE_URL, seed=False)
+        try:
+            self.assertEqual(app.farm_ids_for_user("usr-owner"), ["farm-mysuru-01"])
+        finally:
+            app.close()
+
+    def test_insert_or_ignore_and_serial_lastrowid(self):
+        self.connection.execute(
+            """
+            INSERT OR IGNORE INTO farm_memberships (user_id, farm_id, role, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            ("usr-owner", "farm-mysuru-01", "owner", utc_now_iso()),
+        )
+        count = self.connection.execute(
+            "SELECT COUNT(*) FROM farm_memberships WHERE user_id = ? AND farm_id = ?",
+            ("usr-owner", "farm-mysuru-01"),
+        ).fetchone()[0]
+        self.assertEqual(count, 1)
+
+        cursor = self.connection.execute(
+            """
+            INSERT INTO shift_handovers
+                (farm_id, shift_name, outgoing_user, incoming_user, priority_ponds, summary, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "farm-mysuru-01",
+                "Night",
+                "Raghavendra Rao",
+                "Meenakshi Devi",
+                "P-01",
+                "PostgreSQL adapter integration test",
+                utc_now_iso(),
+            ),
+        )
+        self.assertIsInstance(cursor.lastrowid, int)
+        row = self.connection.execute(
+            "SELECT summary FROM shift_handovers WHERE id = ?",
+            (cursor.lastrowid,),
+        ).fetchone()
+        self.assertEqual(row["summary"], "PostgreSQL adapter integration test")
+
+
+if __name__ == "__main__":
+    unittest.main()
