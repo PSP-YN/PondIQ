@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
-from backend.control_logic import evaluate_pond_control
+from backend.control_logic import ValidationResult, evaluate_pond_control
 from backend.sensors import ObservationError, normalize_observation_payload
 from backend.database import (
     DEFAULT_DB_PATH,
@@ -820,6 +820,21 @@ class PondIQApp:
                 if duplicate:
                     return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
 
+            # Pond state is shared by its devices, so order observations at pond scope.
+            # Retain delayed packets as evidence without moving operational state backwards.
+            latest_observation = self.conn.execute(
+                """SELECT observed_at FROM readings
+                   WHERE pond_id = ? AND quality_status != 'OUT_OF_ORDER'
+                   ORDER BY observed_at DESC, id DESC LIMIT 1""",
+                (pond["id"],),
+            ).fetchone()
+            out_of_order = False
+            if latest_observation and latest_observation["observed_at"]:
+                latest_dt = datetime.fromisoformat(
+                    str(latest_observation["observed_at"]).replace("Z", "+00:00")
+                ).astimezone(timezone.utc)
+                out_of_order = observed_dt < latest_dt
+
             decision = evaluate_pond_control(
                 do_mg_l=do_mg_l,
                 previous_aerator_on=bool(pond["aerator_commanded"]),
@@ -843,6 +858,15 @@ class PondIQApp:
                     decision_reason="Monitoring-only release: risk classified; no aerator command issued",
                     interlock_active=False,
                 )
+            if out_of_order:
+                decision = replace(
+                    decision,
+                    risk_status=pond["current_risk"],
+                    aerator_command=prev_cmd,
+                    decision_reason="Out-of-order observation retained for history; excluded from operational state",
+                    interlock_active=False,
+                    validation=ValidationResult(False, "OUT_OF_ORDER", ("OUT_OF_ORDER",)),
+                )
             new_cmd = decision.aerator_command
             feedback = "UNVERIFIED"  # Software command only; no independent actuator feedback is connected.
             ec_us_cm = round(float(tds_ppm) * 1.54, 1) if tds_ppm is not None else None
@@ -852,61 +876,26 @@ class PondIQApp:
             new_runtime = round(float(pond["runtime_hours"]) + add_hours, 3)
             new_energy = round(new_runtime * float(pond["aerator_kw"]), 2)
 
-            if device_id:
+            if device_id and not out_of_order:
                 self.conn.execute(
                     "UPDATE devices SET status = ?, last_heartbeat = ? WHERE id = ?",
                     ("FAULT" if not decision.validation.valid else "ONLINE", now, device_id),
                 )
-
-            self.conn.execute(
-                """
-                UPDATE ponds
-                SET mode = ?,
-                    aerator_commanded = ?,
-                    aerator_feedback = ?,
-                    runtime_hours = ?,
-                    energy_kwh = ?,
-                    current_do = ?,
-                    current_temp = ?,
-                    current_ph = ?,
-                    current_tds = ?,
-                    current_risk = ?,
-                    fault_active = ?,
-                    fault_reason = ?,
-                    last_reading_at = ?,
-                    updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    decision.mode,
-                    1 if new_cmd else 0,
-                    feedback,
-                    new_runtime,
-                    new_energy,
-                    float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else (None if fault_injected else do_mg_l),
-                    temp_c,
-                    ph,
-                    tds_ppm,
-                    decision.risk_status,
-                    0 if decision.validation.valid else 1,
-                    decision.validation.reason,
-                    now,
-                    now,
-                    pond["id"],
-                ),
-            )
 
             synthetic_source = (
                 "SIM" in source.upper() or "DEMO" in source.upper()
                 or (str(device_id or "").startswith("dev-esp32-0") and source.upper() == "EDGE_ESP32")
             )
             quality_status = (
-                "STALE" if age_seconds > 180
+                "OUT_OF_ORDER" if out_of_order
+                else ("STALE" if age_seconds > 180
                 else ("INVALID" if not decision.validation.valid
                       else ("SYNTHETIC" if synthetic_source
-                            else ("DELAYED" if age_seconds > 30 else "LIVE_UNVERIFIED")))
+                            else ("DELAYED" if age_seconds > 30 else "LIVE_UNVERIFIED"))))
             )
             quality_flags = list(decision.validation.flags)
+            if out_of_order:
+                quality_flags.append("OUT_OF_ORDER")
             if sensor_quality == "BAD":
                 quality_flags.append("SENSOR_QUALITY_BAD")
             elif sensor_quality == "UNCERTAIN":
@@ -968,45 +957,46 @@ class PondIQApp:
                 ).fetchone()
                 return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
 
-            self.conn.execute(
-                """
-                UPDATE ponds
-                SET mode = ?,
-                    aerator_commanded = ?,
-                    aerator_feedback = ?,
-                    runtime_hours = ?,
-                    energy_kwh = ?,
-                    current_do = ?,
-                    current_temp = ?,
-                    current_ph = ?,
-                    current_tds = ?,
-                    current_risk = ?,
-                    fault_active = ?,
-                    fault_reason = ?,
-                    last_reading_at = ?,
-                    updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    decision.mode,
-                    1 if new_cmd else 0,
-                    feedback,
-                    new_runtime,
-                    new_energy,
-                    float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else (None if fault_injected else do_mg_l),
-                    temp_c,
-                    ph,
-                    tds_ppm,
-                    decision.risk_status,
-                    0 if decision.validation.valid else 1,
-                    decision.validation.reason,
-                    observed_at,
-                    now,
-                    pond["id"],
-                ),
-            )
+            if not out_of_order:
+                self.conn.execute(
+                    """
+                    UPDATE ponds
+                    SET mode = ?,
+                        aerator_commanded = ?,
+                        aerator_feedback = ?,
+                        runtime_hours = ?,
+                        energy_kwh = ?,
+                        current_do = ?,
+                        current_temp = ?,
+                        current_ph = ?,
+                        current_tds = ?,
+                        current_risk = ?,
+                        fault_active = ?,
+                        fault_reason = ?,
+                        last_reading_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        decision.mode,
+                        1 if new_cmd else 0,
+                        feedback,
+                        new_runtime,
+                        new_energy,
+                        float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else (None if fault_injected else do_mg_l),
+                        temp_c,
+                        ph,
+                        tds_ppm,
+                        decision.risk_status,
+                        0 if decision.validation.valid else 1,
+                        decision.validation.reason,
+                        observed_at,
+                        now,
+                        pond["id"],
+                    ),
+                )
 
-            if new_cmd != prev_cmd:
+            if not out_of_order and new_cmd != prev_cmd:
                 self.conn.execute(
                     """
                     INSERT INTO commands (pond_id, requested_by, mode, target_state, feedback_state, reason, created_at, confirmed_at)
@@ -1034,7 +1024,7 @@ class PondIQApp:
                     created_at=now,
                 )
 
-            if decision.interlock_active and not pond["fault_active"]:
+            if not out_of_order and decision.interlock_active and not pond["fault_active"]:
                 append_audit(
                     self.conn,
                     "FAULT_INTERLOCK_HOLD",
@@ -1047,7 +1037,7 @@ class PondIQApp:
                 )
 
             created_alert = None
-            if decision.risk_status in ("Critical", "Warning", "Fault"):
+            if not out_of_order and decision.risk_status in ("Critical", "Warning", "Fault"):
                 existing = self.conn.execute(
                     """
                     SELECT id FROM alerts
@@ -1108,6 +1098,7 @@ class PondIQApp:
                     "payload_sha256": raw_hash,
                 },
                 "duplicate": False,
+                "out_of_order": out_of_order,
                 "alert_created_id": created_alert,
             }
 

@@ -60,3 +60,8 @@ Prefer reading from existing vendor-authorised DO probes/controllers through doc
 ## Commercial validation
 
 Interview hatchery owners, managers, operators, and technicians before selecting a pricing unit. Test willingness to pay for per-site and per-pond pricing against actual alternatives and installation/maintenance cost. A pilot is not product-market fit. Do not present TAM, savings, mortality reduction, accuracy, or retention as facts without sourced and measured evidence.
+
+
+### Telemetry ordering policy
+
+PondIQ compares each observation timestamp with the latest previously retained non-`OUT_OF_ORDER` observation for that pond, across its registered devices. An older observation is retained in reading history with quality status `OUT_OF_ORDER` and flag `OUT_OF_ORDER`, but it is excluded from operational pond-state changes, device heartbeat/status changes, controller decisions, alerts, commands, and audit side effects. It does not advance the pond's accepted-observation timestamp. A subsequent newer observation is processed normally. This policy assumes source clocks are sufficiently synchronized; it is not a clock-synchronization service. Source timestamps remain subject to timezone and future-skew validation.
