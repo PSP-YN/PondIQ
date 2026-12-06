@@ -14,7 +14,7 @@ from unittest.mock import patch
 import httpx
 
 from backend.asgi import create_asgi_app
-from backend.database import ROLE_PERMISSIONS, SCHEMA_VERSION, get_connection, init_db
+from backend.database import ROLE_PERMISSIONS, SCHEMA_VERSION, get_connection, hash_password, init_db
 from backend.server import PondIQApp, RateLimitUnavailable
 from backend.migrations import main as migration_cli_main
 
@@ -624,6 +624,22 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         alert_id = self.pond_app.conn.execute(
             "SELECT id FROM alerts WHERE pond_id = 'pond-asgi-isolated'"
         ).fetchone()["id"]
+        tenant_b_users = [
+            ("usr-asgi-b-manager", "asgi_b_manager", "Tenant B Manager", "manager"),
+            ("usr-asgi-b-admin", "asgi_b_admin", "Tenant B Admin", "admin"),
+            ("usr-asgi-b-tech", "asgi_b_tech", "Tenant B Technician", "technician"),
+        ]
+        with self.pond_app.lock, self.pond_app.conn:
+            for user_id, username, display_name, role in tenant_b_users:
+                self.pond_app.conn.execute(
+                    """INSERT INTO users (id, username, display_name, role, password_hash, active, created_at)
+                       VALUES (?, ?, ?, ?, ?, 1, ?)""",
+                    (user_id, username, display_name, role, hash_password("pondiq123"), now),
+                )
+                self.pond_app.conn.execute(
+                    "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, ?, ?, ?)",
+                    (user_id, "farm-asgi-isolated", role, now),
+                )
 
         auth_tech = {"Authorization": f"Bearer {technician_token}"}
         auth_admin = {"Authorization": f"Bearer {admin_token}"}
@@ -666,6 +682,96 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         response = self._request("GET", "/api/reports/export", headers=auth_admin)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("Isolated Pond", response.text)
+
+        # Repeat the attacks in the opposite direction with valid Tenant B roles.
+        manager_b = self._login("asgi_b_manager")
+        admin_b = self._login("asgi_b_admin")
+        tech_b = self._login("asgi_b_tech")
+        auth_manager_b = {"Authorization": f"Bearer {manager_b}"}
+        auth_admin_b = {"Authorization": f"Bearer {admin_b}"}
+        auth_tech_b = {"Authorization": f"Bearer {tech_b}"}
+
+        foreign_farm_selection = self._request(
+            "GET", "/api/overview",
+            headers={**auth_manager_b, "X-Farm-ID": "farm-mysuru-01"},
+        )
+        self.assertEqual(foreign_farm_selection.status_code, 401, foreign_farm_selection.text)
+        own_overview = self._request("GET", "/api/overview", headers=auth_manager_b)
+        self.assertEqual(own_overview.status_code, 200, own_overview.text)
+        self.assertEqual([p["id"] for p in own_overview.json()["ponds"]], ["pond-asgi-isolated"])
+        self.assertEqual(own_overview.json()["devices"], [])
+        self.assertEqual(own_overview.json()["calibrations"], [])
+
+        users_a = self._request("GET", "/api/users", headers=auth_admin)
+        self.assertEqual(users_a.status_code, 200, users_a.text)
+        self.assertFalse(any(u["id"].startswith("usr-asgi-b-") for u in users_a.json()["users"]))
+
+        # Tenant B cannot mutate or inspect Tenant A resources by guessing their IDs.
+        integrator_a = self._login("integrator")
+        low_a = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "do_mg_l": 2.0,
+                  "source": "REVERSE_TENANT_ISOLATION_TEST", "sequence_id": "reverse-tenant-low-a"},
+            headers={"Authorization": f"Bearer {integrator_a}"},
+        )
+        self.assertEqual(low_a.status_code, 200, low_a.text)
+        alert_a = low_a.json()["alert_created_id"]
+        self.assertIsNotNone(alert_a)
+
+        for path, payload, headers in (
+            ("/api/ponds/pond-01/command", {"mode": "MANUAL", "target_state": True}, auth_manager_b),
+            ("/api/ponds/pond-01/config", {"on_threshold": 3.8, "off_threshold": 5.4}, auth_manager_b),
+            ("/api/ponds/pond-01/fault", {"active": True, "reason": "cross tenant"}, auth_tech_b),
+            ("/api/calibrations", {"device_id": "dev-esp32-01", "reference_value": 8.0, "measured_value": 7.9}, auth_tech_b),
+            ("/api/devices", {"pond_id": "pond-01", "hardware_id": "CROSS-TENANT-DEVICE"}, auth_admin_b),
+            (f"/api/alerts/{alert_a}/acknowledge", {"note": "cross tenant"}, auth_manager_b),
+        ):
+            response = self._request("POST", path, json=payload, headers=headers)
+            self.assertEqual(response.status_code, 404, f"{path}: {response.text}")
+
+        for action in ("rotate-key", "revoke-key"):
+            response = self._request(
+                "POST", f"/api/devices/dev-esp32-01/{action}", json={}, headers=auth_admin_b,
+            )
+            self.assertEqual(response.status_code, 404, response.text)
+
+        cross_farm_membership_update = self._request(
+            "POST", "/api/memberships",
+            json={"user_id": "usr-owner", "role": "operator"}, headers=auth_admin_b,
+        )
+        self.assertEqual(cross_farm_membership_update.status_code, 404, cross_farm_membership_update.text)
+        cross_farm_membership_removal = self._request(
+            "POST", "/api/memberships/usr-owner", json={}, headers=auth_admin_b,
+        )
+        self.assertEqual(cross_farm_membership_removal.status_code, 404, cross_farm_membership_removal.text)
+
+        rotate_a = self._request(
+            "POST", "/api/devices/dev-esp32-01/rotate-key", json={}, headers=auth_admin,
+        )
+        self.assertEqual(rotate_a.status_code, 200, rotate_a.text)
+        key_a = rotate_a.json()["api_key_once"]
+        cross_farm_device_packet = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-asgi-isolated", "device_id": "dev-asgi-isolated", "do_mg_l": 6.0},
+            headers={"X-Device-Key": key_a},
+        )
+        self.assertEqual(cross_farm_device_packet.status_code, 403, cross_farm_device_packet.text)
+
+        # Handover creation is pinned to the authenticated membership; payload farm IDs are ignored.
+        handover = self._request(
+            "POST", "/api/handovers",
+            json={"summary": "Tenant B handover", "farm_id": "farm-mysuru-01", "pond_id": "pond-01"},
+            headers=auth_manager_b,
+        )
+        self.assertEqual(handover.status_code, 201, handover.text)
+        self.assertEqual(handover.json()["handover"]["farm_id"], "farm-asgi-isolated")
+
+        users_b = self._request("GET", "/api/users", headers=auth_admin_b)
+        self.assertEqual(users_b.status_code, 200, users_b.text)
+        self.assertTrue(all(u["id"].startswith("usr-asgi-b-") for u in users_b.json()["users"]))
+        export_b = self._request("GET", "/api/reports/export?format=json", headers=auth_admin_b)
+        self.assertEqual(export_b.status_code, 200, export_b.text)
+        self.assertNotIn("pond-01", [p["id"] for p in export_b.json()["ponds"]])
 
     def test_demo_reset_refuses_multiple_farms_without_deleting_data(self):
         admin_token = self._login("admin")
