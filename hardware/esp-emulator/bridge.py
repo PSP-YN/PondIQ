@@ -7,6 +7,7 @@ import os
 import re
 import socket
 import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -23,6 +24,19 @@ PARTS = {
     "fault_button": "part fault_button state",
     "mode_button": "part mode_button state",
 }
+
+
+
+
+EMULATOR_LOCK = threading.RLock()
+
+
+def serialized_emulator_access(fn):
+    """Serialize complete status reads and control transactions across HTTP threads."""
+    def wrapped(*args, **kwargs):
+        with EMULATOR_LOCK:
+            return fn(*args, **kwargs)
+    return wrapped
 
 
 class EmulatorUnavailable(RuntimeError):
@@ -85,6 +99,7 @@ def read_firmware_state() -> dict:
     return {"mode": mode, "fault": fault, "last_sample": sample, "events": events[-8:]}
 
 
+@serialized_emulator_access
 def status() -> dict:
     try:
         raw = {}
@@ -115,6 +130,7 @@ def status() -> dict:
         return {"connected": False, "error": str(exc)}
 
 
+@serialized_emulator_access
 def act(payload: dict) -> dict:
     action = payload.get("action")
     if action == "set_do":
