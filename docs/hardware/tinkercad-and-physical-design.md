@@ -91,6 +91,30 @@ The Uno uses 5 V logic; the ESP32 uses 3.3 V logic. This circuit is only a logic
 
 No exact sensor module, relay, fuse, conductor size, or motor rating is specified here. Those depend on the actual probe interfaces and aerator nameplate. Do not build mains wiring from a visual mock-up.
 
+
+## Candidate sensor stack and ESP32-S3 signal compatibility
+
+These are candidate modules for a later engineering prototype, not a final purchase list:
+
+| Measurement | Candidate module | Manufacturer-published interface | Integration note |
+|---|---|---|---|
+| Dissolved oxygen | DFRobot Gravity SEN0237-A | 3.3–5.5 V supply; 0–3.0 V analog output | Requires probe preparation, temperature compensation, and calibration |
+| pH | DFRobot Gravity SEN0161-V2 | 3.3–5.5 V supply; 0–3.0 V analog output | Two-point buffer calibration; probe care and cleaning required |
+| EC | DFRobot Gravity DFR0300 (K=1 variant) | 3.0–5.0 V supply; 0–3.4 V analog output | EC excitation can interfere with other water-quality probes; use an appropriate isolation stage |
+| Temperature | Waterproof DS18B20-compatible probe | 1-Wire digital interface | Verify probe encapsulation, cable quality, pull-up, and temperature calibration |
+
+Manufacturer references:
+- [DFRobot SEN0237-A dissolved oxygen sensor](https://wiki.dfrobot.com/sen0237-a/)
+- [DFRobot SEN0161-V2 pH sensor](https://wiki.dfrobot.com/sen0161-v2)
+- [DFRobot DFR0300 EC sensor](https://wiki.dfrobot.com/dfr0300/)
+- [DFRobot DFR0504 analog signal isolator guide](https://wiki.dfrobot.com/dfr0504/docs/19034)
+
+**Critical ESP32-S3 interface constraint:** Espressif documents an effective ADC measurement range of approximately 0–2.9 V at the highest attenuation setting for the ESP32-S3. The candidate DO and pH modules can output up to 3.0 V, and the EC module up to 3.4 V. Therefore none of these outputs should be wired directly to an ESP32-S3 ADC pin on the assumption that the board can safely read the full module range. Add a designed analog front-end (appropriate attenuation, buffering, filtering, protection and calibration) or a suitable external ADC/interface, and verify worst-case voltage before connection. See [Espressif ESP32-S3 hardware design guidelines](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html) and [ESP-IDF ADC documentation](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/peripherals/adc.html).
+
+DFRobot's isolation documentation specifically explains that the EC sensor's high-frequency excitation can disturb pH measurement and demonstrates use of its analog signal isolator. Treat the EC isolation requirement as part of the sensor-interface design, not as an optional cosmetic accessory. The exact isolation topology and grounding scheme must be validated against the final selected modules.
+
+The current Wokwi/ESP32 firmware demonstration still uses one potentiometer as a synthetic DO input. It does not yet read these candidate modules, perform their calibration curves, compensate DO for temperature, or implement the required analog isolation/conditioning.
+
 ## Commissioning gates before real pond use
 
 - Confirm probe manufacturer instructions, calibration, and temperature compensation.
