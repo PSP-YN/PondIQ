@@ -29,20 +29,18 @@ This is appropriate for a student project, a demo, and controlled evaluation. It
 
 ## Critical data-persistence constraint
 
-The current application uses Python's sqlite3 directly throughout backend/database.py and backend/server.py. Render Free web services have ephemeral filesystems and do not support persistent disks. SQLite on the Render service would therefore risk losing the live database after a restart, deploy, or spin-down.
+The main branch keeps SQLite for local development and self-hosted single-node use. PR #5 adds an optional psycopg-backed PostgreSQL adapter, PostgreSQL schema migrations, request-boundary transaction handling, and a PostgreSQL 16 integration-test service in CI. Render Free web services have ephemeral filesystems and do not support persistent disks, so the hosted service must use DATABASE_URL and must never use its local SQLite file as the authoritative database.
 
-**Do not deploy the current SQLite-backed API to Render Free with real or important data.**
+**Do not provision or deploy the hosted API until PR #5 is merged with a successful PostgreSQL integration-test run.**
 
-Before enabling the Render deployment, implement and test a PostgreSQL persistence backend:
-1. Add a database adapter and PostgreSQL driver without breaking local SQLite development/test workflows.
-2. Port schema creation and ordered migrations to PostgreSQL. Preserve the current tenant boundaries, session expiry/revocation, password/device-key hashing, and audit semantics.
-3. Port SQL behavior that currently depends on SQLite, including PRAGMA, BEGIN IMMEDIATE, INSERT OR IGNORE, AUTOINCREMENT, and cursor lastrowid.
-4. Add a tested, explicit SQLite-to-PostgreSQL migration/export-import command. Verify row counts, foreign keys, indexes, and representative farm/user/pond/telemetry/alert/audit data before switching.
-5. Add PostgreSQL integration tests in CI. Keep SQLite tests for local development.
-6. Configure connection pooling conservatively for the Render free service and Neon connection limits.
-7. Replace local SQLite backup/restore assumptions with pg_dump / pg_restore workflows and test a restore.
+Remaining requirements before using existing farm data or treating the hosted API as dependable:
+1. Add a tested, explicit SQLite-to-PostgreSQL migration/export-import command. Verify row counts, foreign keys, indexes, and representative farm/user/pond/telemetry/alert/audit data before switching.
+2. Add PostgreSQL backup and restore workflows using pg_dump / pg_restore and test a restore into a separate database.
+3. Verify connection behavior and rate-limit behavior on the actual Neon and Upstash free services.
+4. Configure conservative database connections for the Render free service and Neon connection limits.
+5. Run the complete hosted acceptance checklist below after the user has created the free Neon and Upstash resources.
 
-The existing PR #3 adds the frontend API-origin configuration, strict exact-origin CORS, and a hosted API runbook foundation. It does not implement PostgreSQL support.
+PR #3 (merged) adds the frontend API-origin configuration and strict exact-origin CORS. PR #5 adds the PostgreSQL runtime adapter and Render service blueprint; it must pass CI before it is merged or deployed.
 
 ## Render API service configuration (after PostgreSQL support is merged)
 
