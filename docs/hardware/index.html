@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Run PondIQ's ESP32 controller firmware in Espressif's open-source emulator." />
+  <title>PondIQ Hardware Lab — Open-source ESP32 Simulation</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <style>
+    .lab-hero { padding: 2.6rem 0 2rem; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+    .lab-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+    .pin-card { border: 1px solid var(--border); border-radius: 12px; padding: 1rem; background: var(--bg-card); }
+    .pin { font: 700 1.05rem var(--font-mono); color: var(--accent-bright); }
+    .command { padding: 1rem; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-input); overflow-x: auto; }
+    .command pre { margin: 0; white-space: pre; font-size: .86rem; line-height: 1.65; }
+    .compat-note { border-left: 4px solid var(--warning); background: var(--warning-soft); padding: 1rem 1.1rem; border-radius: 0 12px 12px 0; }
+    @media (max-width: 720px) { .lab-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="../" class="brand"><span class="brand-mark">PQ</span><span>PondIQ<span class="brand-sub">Hardware Lab</span></span></a>
+      <nav class="nav-links">
+        <a href="../" class="nav-link">Overview</a>
+        <a href="../simulator/" class="nav-link">Simulator</a>
+        <a href="./" class="nav-link active">Hardware Lab</a>
+        <a href="../app/" class="nav-link">Operations App</a>
+      </nav>
+      <div class="nav-actions"><button id="theme-toggle" class="btn btn-sm" type="button">Dark Control Room</button></div>
+    </div>
+  </header>
+  <section class="lab-hero"><div class="container">
+    <span class="eyebrow">Open-source firmware simulation</span>
+    <h1 class="mt-2">Test the controller without a physical board.</h1>
+    <p class="lead">PondIQ's hardware lab uses Espressif's official esp-emulator and virtual circuit parts to run compiled firmware, exercise inputs and inspect the aerator command output.</p>
+    <div class="flex flex-wrap gap-2 mt-3">
+      <a class="btn btn-primary" href="https://github.com/espressif/esp-emulator" target="_blank" rel="noopener noreferrer">Espressif source</a>
+      <a class="btn" href="https://github.com/espressif/esp-emulator/releases/tag/v1.3.0" target="_blank" rel="noopener noreferrer">Pinned v1.3.0 release</a>
+      <a class="btn" href="../simulator/">Open pond process simulator</a>
+    </div>
+    <p class="xs muted mt-2 mb-0">Free · Apache-2.0 · Local firmware execution · No paid simulator plan required</p>
+  </div></section>
+  <main class="container">
+    <section class="compat-note mb-2" role="note">
+      <strong>Compatibility boundary — read before running</strong>
+      <p class="small mb-0 mt-1">esp-emu v1.3.0 supports the original ESP32 CPU, but its release notes say the original ESP32 SAR ADC is not modelled yet. The physical reference target stays on its original GPIO map, while the emulator profile compiles the same controller logic for an ESP32-S3 ADC pin map. This is an explicit emulator profile—not a claim that the physical board is an S3.</p>
+    </section>
+    <section class="section" style="padding-top:1rem;">
+      <div class="section-header"><span class="eyebrow">Virtual circuit</span><h2 class="mt-2">Four components, one observable control loop</h2><p class="muted">The virtual potentiometer supplies a synthetic dissolved-oxygen input. Buttons exercise fault and manual-mode transitions. The LED observer reports the firmware's output pin state.</p></div>
+      <div class="lab-grid">
+        <article class="pin-card"><div class="flex items-center justify-between"><strong>DO input</strong><span class="pin">GPIO 4 · ADC</span></div><p class="small muted mt-1 mb-0">Virtual potentiometer, mapped to the illustrative 0–9 mg/L range.</p></article>
+        <article class="pin-card"><div class="flex items-center justify-between"><strong>Aerator command indicator</strong><span class="pin">GPIO 18</span></div><p class="small muted mt-1 mb-0">Active-high LED observer. It shows a software command, not a physical relay.</p></article>
+        <article class="pin-card"><div class="flex items-center justify-between"><strong>Sensor fault button</strong><span class="pin">GPIO 17</span></div><p class="small muted mt-1 mb-0">Active-low input; press/release to inject and clear a simulated sensor fault.</p></article>
+        <article class="pin-card"><div class="flex items-center justify-between"><strong>Auto/manual mode</strong><span class="pin">GPIO 16</span></div><p class="small muted mt-1 mb-0">Active-low input; toggles the firmware's mode state.</p></article>
+      </div>
+    </section>
+    <section class="section" style="padding-top:1rem;">
+      <div class="section-header"><span class="eyebrow">Run on Fedora / Linux</span><h2 class="mt-2">Build and launch the emulator</h2></div>
+      <div class="card mb-2">
+        <ol><li>Install the official Espressif esp-emu v1.3.0 release and Rust/Cargo with the wasm32-unknown-unknown target.</li><li>From the PondIQ repository root, build the emulator firmware and virtual parts:</li></ol>
+        <div class="command"><pre>rustup target add wasm32-unknown-unknown
+pio run -e esp32s3_emu
+./tools/run_esp_emulator.sh</pre></div>
+        <p class="xs muted mt-2 mb-0">The helper fetches only the pinned official Espressif v1.3.0 source, builds upstream potentiometer/button parts and PondIQ's LED observer, merges the firmware image, then starts the emulator. Build artifacts remain in the ignored hardware cache.</p>
+      </div>
+      <div class="card"><strong>Drive the virtual hardware</strong><p class="small muted mt-1">In another terminal, connect to the local control socket:</p><div class="command"><pre>nc 127.0.0.1 5556
+part do_sensor input set:position=20
+part aerator_led state</pre></div><p class="small muted mt-2">Increase the potentiometer to 80% to exercise the high-DO recovery transition. Use fault_button and mode_button press/release commands to exercise other firmware states.</p></div>
+    </section>
+    <section class="section" style="padding-top:1rem;">
+      <div class="section-header"><span class="eyebrow">Simulation boundaries</span><h2 class="mt-2">What is—and is not—being tested</h2></div>
+      <div class="grid grid-2">
+        <div class="card"><h3>Covered by this emulator profile</h3><ul class="small"><li>Compiled ESP32-S3 firmware boot and serial output</li><li>ADC input path through a virtual potentiometer</li><li>Button input and fault/manual state transitions</li><li>Shared controller hysteresis logic</li><li>Observable GPIO command output</li></ul></div>
+        <div class="card"><h3>Not validated by software simulation</h3><ul class="small"><li>Real dissolved-oxygen probe accuracy or calibration</li><li>Physical ESP32 Dev Module ADC behavior in esp-emu v1.3.0</li><li>Electrical isolation, relay contacts or aerator motor</li><li>Waterproofing, EMC, network coverage or field reliability</li><li>Biological performance or site-specific DO setpoints</li></ul></div>
+      </div>
+    </section>
+    <p class="xs muted">The browser pond simulator is a separate deterministic teaching model. It is not the ESP32 emulator and neither simulation is a substitute for supervised physical commissioning.</p>
+  </main>
+  <script src="../assets/shared.js"></script><script>initThemeToggle();</script>
+</body>
+</html>

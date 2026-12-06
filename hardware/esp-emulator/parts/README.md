@@ -1,0 +1,1 @@
+The PondIQ LED observer is original source built against Espressif's Apache-2.0 esp-part SDK. The run helper fetches that SDK from the pinned v1.3.0 tag into the ignored .cache directory. No upstream source or binary is copied into Git.

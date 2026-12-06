@@ -177,7 +177,7 @@ function riskBadgeClass(risk) {
 }
 
 function initThemeToggle(buttonId = "theme-toggle") {
-  const saved = localStorage.getItem("pondiq_theme") || "dark";
+  const saved = localStorage.getItem("pondiq_theme") || "light";
   document.documentElement.setAttribute("data-theme", saved);
   const btn = document.getElementById(buttonId);
   if (!btn) return;
