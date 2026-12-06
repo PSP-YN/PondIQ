@@ -56,7 +56,7 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "v3.db"
             released_migrations = database.MIGRATIONS
-            with patch.object(database, "MIGRATIONS", released_migrations[:-1]):
+            with patch.object(database, "MIGRATIONS", released_migrations[:3]):
                 legacy = init_db(path, seed=False)
                 try:
                     self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 3)
@@ -76,7 +76,8 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
 
             upgraded = init_db(path, seed=False)
             try:
-                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 4)
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+                self.assertIn("salinity_ppt", database._table_columns(upgraded, "readings"))
                 self.assertIn("sensor_vendor", database._table_columns(upgraded, "devices"))
                 self.assertIn("evidence_ref", database._table_columns(upgraded, "calibrations"))
                 statuses = upgraded.execute(

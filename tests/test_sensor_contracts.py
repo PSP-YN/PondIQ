@@ -5,7 +5,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.sensors import ObservationError, normalize_modbus_registers, normalize_observation_payload
+from backend.sensors import (
+    ObservationError,
+    normalize_modbus_registers,
+    normalize_observation_payload,
+    normalize_ysi_odo_rtu_registers,
+)
 from backend.server import PondIQApp
 
 
@@ -48,6 +53,13 @@ class TestSensorContracts(unittest.TestCase):
         payload["measurements"][0].update(value=5250, unit="ug/L")
         self.assertEqual(normalize_observation_payload(payload)["do_mg_l"], 5.25)
 
+    def test_canonical_range_covers_ysi_odo_rtu_full_0_to_50_mg_l_specification(self):
+        payload = observation()
+        payload["measurements"][0]["value"] = 40
+        self.assertEqual(normalize_observation_payload(payload)["do_mg_l"], 40)
+        payload["measurements"][0].update(value=50000, unit="ug/L")
+        self.assertEqual(normalize_observation_payload(payload)["do_mg_l"], 50)
+
     def test_rejects_invalid_units_and_timezone_naive_timestamps(self):
         payload = observation()
         payload["measurements"][0]["unit"] = "ppm"
@@ -63,9 +75,61 @@ class TestSensorContracts(unittest.TestCase):
         with self.assertRaisesRegex(ObservationError, "exactly one"):
             normalize_observation_payload(payload)
         payload = observation()
-        payload["measurements"][0]["value"] = 31
+        payload["measurements"][0]["value"] = 51
         with self.assertRaises(ObservationError):
             normalize_observation_payload(payload)
+
+    def test_ysi_odo_rtu_profile_decodes_manufacturer_input_register_float_pairs(self):
+        # Manufacturer map: input registers 0x0002-0x0003 = DO mg/L;
+        # 0x0006-0x0007 = water temperature °C. IEEE-754 big-endian.
+        registers = {
+            0x0002: 0x40A8, 0x0003: 0x0000,  # 5.25 mg/L
+            0x0006: 0x41DC, 0x0007: 0x0000,  # 27.5 °C
+        }
+        result = normalize_ysi_odo_rtu_registers(
+            registers,
+            pond_id="pond-01",
+            device_id="dev-esp32-01",
+            sequence_id="ysi-0001",
+            observed_at="2026-12-06T10:00:00Z",
+            sensor_serial="YSI-123",
+            salinity_ppt=0.0,
+        )
+        self.assertEqual(result["do_mg_l"], 5.25)
+        self.assertEqual(result["temp_c"], 27.5)
+        self.assertEqual(result["sensor_vendor"], "YSI (Xylem)")
+        self.assertEqual(result["sensor_model"], "ODO RTU")
+        self.assertEqual(result["source"], "YSI_ODO_RTU_MODBUS_INPUT_REGISTERS")
+        self.assertEqual(result["modbus_function_code"], 4)
+        self.assertEqual(result["salinity_ppt"], 0.0)
+
+    def test_ysi_odo_rtu_profile_rejects_missing_invalid_and_nonfinite_registers(self):
+        with self.assertRaisesRegex(ObservationError, "requires registers"):
+            normalize_ysi_odo_rtu_registers(
+                {0x0002: 0x40A8, 0x0003: 0, 0x0006: 0x41DC},
+                pond_id="pond-01", device_id="dev-esp32-01",
+                sequence_id="ysi-missing", observed_at="2026-12-06T10:00:00Z", salinity_ppt=0.0,
+            )
+        with self.assertRaisesRegex(ObservationError, "unsigned 16-bit"):
+            normalize_ysi_odo_rtu_registers(
+                {0x0002: -1, 0x0003: 0, 0x0006: 0x41DC, 0x0007: 0},
+                pond_id="pond-01", device_id="dev-esp32-01",
+                sequence_id="ysi-invalid", observed_at="2026-12-06T10:00:00Z", salinity_ppt=0.0,
+            )
+        with self.assertRaisesRegex(ObservationError, "non-finite"):
+            normalize_ysi_odo_rtu_registers(
+                {0x0002: 0x7F80, 0x0003: 0, 0x0006: 0x41DC, 0x0007: 0},
+                pond_id="pond-01", device_id="dev-esp32-01",
+                sequence_id="ysi-nan", observed_at="2026-12-06T10:00:00Z", salinity_ppt=0.0,
+            )
+
+    def test_ysi_odo_t_rejects_temperature_outside_do_compensation_range(self):
+        registers = {0x0002: 0x40A8, 0x0003: 0, 0x0006: 0x424C, 0x0007: 0}  # 51 °C
+        with self.assertRaisesRegex(ObservationError, "compensation range"):
+            normalize_ysi_odo_rtu_registers(
+                registers, pond_id="p", device_id="d", sequence_id="ysi-hot",
+                observed_at="2026-12-06T10:00:00Z", salinity_ppt=0.0,
+            )
 
     def test_modbus_adapter_scales_do_and_decodes_signed_temperature(self):
         result = normalize_modbus_registers(

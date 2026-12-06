@@ -737,6 +737,7 @@ class PondIQApp:
 
             do_mg_l = payload.get("do_mg_l")
             temp_c = payload.get("temp_c", pond["current_temp"])
+            salinity_ppt = payload.get("salinity_ppt")
             ph = payload.get("ph", pond["current_ph"])
             tds_ppm = payload.get("tds_ppm", pond["current_tds"])
             sensor_quality = str(payload.get("sensor_quality") or "UNSPECIFIED").upper()
@@ -935,8 +936,9 @@ class PondIQApp:
                     except ValueError:
                         not_expired = False
                 calibration_status = (
-                    "VERIFIED" if calibration["verification_status"] == "VERIFIED" and not_expired
-                    else "RECORDED_UNVERIFIED"
+                    "SYNTHETIC" if calibration["verification_status"] == "SYNTHETIC"
+                    else ("VERIFIED" if calibration["verification_status"] == "VERIFIED" and not_expired
+                          else "RECORDED_UNVERIFIED")
                 )
             raw_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()
             insert_sql = """
@@ -945,8 +947,8 @@ class PondIQApp:
                     valid, validation_reason, risk_status, aerator_commanded,
                     aerator_feedback, source, recorded_at, observed_at, received_at,
                     observed_at_source, measurement_unit, quality_status, quality_flags,
-                    calibration_status, sequence_id, payload_sha256
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    calibration_status, sequence_id, payload_sha256, salinity_ppt
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(device_id, sequence_id) DO NOTHING
             """
             cursor = self.conn.execute(
@@ -956,7 +958,7 @@ class PondIQApp:
                     1 if decision.validation.valid else 0, decision.validation.reason,
                     decision.risk_status, 1 if new_cmd else 0, feedback, source, now,
                     observed_at, received_at, observed_at_source, "mg/L", quality_status,
-                    json.dumps(quality_flags), calibration_status, sequence_id, raw_hash,
+                    json.dumps(quality_flags), calibration_status, sequence_id, raw_hash, salinity_ppt,
                 ),
             )
             if sequence_id and device_id and cursor.rowcount == 0:

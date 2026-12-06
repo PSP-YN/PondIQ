@@ -64,3 +64,8 @@ The potentiometer maps ADC input to a synthetic 0–9 mg/L display value. It is 
 ## Tinkercad physical design companion
 
 See [Tinkercad physical design and hardware reference](tinkercad-and-physical-design.md) for the full pond-side hardware concept, component zones, bill of materials, commissioning gates, and Tinkercad workflow. The companion files are in [hardware/tinkercad](../../hardware/tinkercad/README.md) and [hardware/cad](../../hardware/cad/pondiq_controller_enclosure.scad). Tinkercad Circuits is used only for an Arduino Uno logic demonstration; the ESP32-S3 firmware remains in Wokwi.
+
+
+## Manufacturer-specific DO gateway prototype
+
+The YSI ODO RTU profile and read-only Linux serial gateway are documented in ysi-odo-rtu-gateway.md. This is a separate physical-integration prototype; the Wokwi potentiometer remains synthetic and is not connected to this gateway. No physical probe has been tested.

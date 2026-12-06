@@ -500,6 +500,13 @@ def _migration_4_sensor_identity_and_calibration_evidence(conn: sqlite3.Connecti
     """)
 
 
+def _migration_5_reading_salinity(conn: sqlite3.Connection) -> None:
+    """Persist site salinity context for oxygen readings without rewriting history."""
+    columns = _table_columns(conn, "readings")
+    if "salinity_ppt" not in columns:
+        conn.execute("ALTER TABLE readings ADD COLUMN salinity_ppt REAL")
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
@@ -507,6 +514,7 @@ MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (2, "Downgrade unverified actuator feedback claims", _migration_2_unverified_actuator_feedback),
     (3, "Add immutable-reading provenance and device sequence idempotency", _migration_3_reading_provenance),
     (4, "Add sensor identity and calibration evidence provenance", _migration_4_sensor_identity_and_calibration_evidence),
+    (5, "Persist salinity context on sensor readings", _migration_5_reading_salinity),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

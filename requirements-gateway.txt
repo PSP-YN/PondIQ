@@ -1,0 +1,3 @@
+# Isolated field-gateway dependencies; do not install into the hosted API runtime.
+pymodbus==3.8.6
+pyserial==3.5

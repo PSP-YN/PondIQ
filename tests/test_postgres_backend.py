@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from backend.database import hash_device_api_key, init_db, migrate_device_api_keys
+from backend.database import SCHEMA_VERSION, hash_device_api_key, init_db, migrate_device_api_keys
 from backend.server import PondIQApp
 from backend.database import utc_now_iso
 
@@ -27,7 +27,9 @@ class TestPostgresPersistence(unittest.TestCase):
         migrations = self.connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
-        self.assertEqual([row["version"] for row in migrations], [1, 2])
+        self.assertEqual([row["version"] for row in migrations], list(range(1, SCHEMA_VERSION + 1)))
+        # The latest append-only migration persists the site salinity context.
+        self.connection.execute("SELECT salinity_ppt FROM readings LIMIT 0")
 
         farm = self.connection.execute(
             "SELECT id, name FROM farms WHERE id = ?",

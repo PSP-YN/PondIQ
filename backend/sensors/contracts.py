@@ -7,6 +7,7 @@ It normalizes decoded measurements from vendor gateways into PondIQ's canonical 
 from __future__ import annotations
 
 import math
+import struct
 from datetime import datetime
 from typing import Any, Mapping
 
@@ -66,21 +67,24 @@ def normalize_observation_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     do_item = do_items[0]
     unit = str(do_item.get("unit") or "").strip().lower().replace("µ", "u").replace(" ", "")
     if unit in ("mg/l", "mgl-1"):
-        value = _finite_number(do_item.get("value"), "dissolved_oxygen.value", minimum=0, maximum=30)
+        value = _finite_number(do_item.get("value"), "dissolved_oxygen.value", minimum=0, maximum=50)
         do_mg_l = value
     elif unit in ("ug/l", "ugl-1"):
-        value = _finite_number(do_item.get("value"), "dissolved_oxygen.value", minimum=0, maximum=30000)
+        value = _finite_number(do_item.get("value"), "dissolved_oxygen.value", minimum=0, maximum=50000)
         do_mg_l = value / 1000.0
     else:
         raise ObservationError("dissolved_oxygen.unit must be mg/L or ug/L")
-    if not math.isfinite(do_mg_l) or not 0 <= do_mg_l <= 30:
-        raise ObservationError("normalized dissolved oxygen must be between 0 and 30 mg/L")
+    if not math.isfinite(do_mg_l) or not 0 <= do_mg_l <= 50:
+        raise ObservationError("normalized dissolved oxygen must be between 0 and 50 mg/L")
     environment = payload.get("environment") or {}
     if not isinstance(environment, Mapping):
         raise ObservationError("environment must be an object")
     temp_c = environment.get("temperature_c")
     if temp_c is not None:
         temp_c = _finite_number(temp_c, "environment.temperature_c", minimum=-5, maximum=60)
+    salinity_ppt = environment.get("salinity_ppt")
+    if salinity_ppt is not None:
+        salinity_ppt = _finite_number(salinity_ppt, "environment.salinity_ppt", minimum=0, maximum=70)
     quality = str(do_item.get("quality") or "UNSPECIFIED").upper()
     if quality not in {"GOOD", "UNCERTAIN", "BAD", "UNSPECIFIED"}:
         raise ObservationError("measurement quality must be GOOD, UNCERTAIN, BAD or UNSPECIFIED")
@@ -92,6 +96,7 @@ def normalize_observation_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         "source": str(payload.get("source") or "SENSOR_GATEWAY")[:64],
         "do_mg_l": do_mg_l,
         "temp_c": temp_c,
+        "salinity_ppt": salinity_ppt,
         "unit": "mg/L",
         "sensor_vendor": str(sensor["vendor"]).strip()[:100],
         "sensor_model": str(sensor["model"]).strip()[:100],
@@ -156,3 +161,70 @@ def normalize_modbus_registers(
         "environment": environment,
     }
     return normalize_observation_payload(envelope)
+
+
+def _decode_float32_register_pair(registers: Mapping[int, int], address: int, field: str) -> float:
+    """Decode a big-endian IEEE-754 float from two consecutive Modbus registers."""
+    if address not in registers or address + 1 not in registers:
+        raise ObservationError(f"{field} requires registers {address} and {address + 1}")
+    high, low = registers[address], registers[address + 1]
+    for register in (high, low):
+        if isinstance(register, bool) or not isinstance(register, int) or not 0 <= register <= 65535:
+            raise ObservationError(f"{field} registers must be unsigned 16-bit integers")
+    value = struct.unpack(">f", struct.pack(">HH", high, low))[0]
+    if not math.isfinite(value):
+        raise ObservationError(f"{field} decoded to a non-finite float")
+    return value
+
+
+def normalize_ysi_odo_rtu_registers(
+    input_registers: Mapping[int, int],
+    *,
+    pond_id: str,
+    device_id: str,
+    sequence_id: str,
+    observed_at: str,
+    sensor_serial: str | None = None,
+    slave_address: int = 1,
+    salinity_ppt: float,
+) -> dict[str, Any]:
+    """Decode YSI ODO RTU input registers using the manufacturer's published map.
+
+    Read function: Modbus function code 0x04 (Read Input Registers).
+    Zero-based addresses: DO mg/L = 0x0002–0x0003; temperature °C = 0x0006–0x0007.
+    Each pair is a big-endian IEEE-754 float. No transport I/O is performed here.
+    """
+    if isinstance(slave_address, bool) or not isinstance(slave_address, int) or not 1 <= slave_address <= 247:
+        raise ObservationError("slave_address must be between 1 and 247")
+    do_mg_l = _decode_float32_register_pair(input_registers, 0x0002, "YSI ODO dissolved oxygen")
+    temperature_c = _decode_float32_register_pair(input_registers, 0x0006, "YSI ODO temperature")
+    # YSI ODO/T mg/L compensation is specified for -5..50 °C.
+    if not -5 <= temperature_c <= 50:
+        raise ObservationError("YSI ODO/T temperature is outside the -5..50 °C dissolved-oxygen compensation range")
+    salinity = _finite_number(salinity_ppt, "salinity_ppt", minimum=0, maximum=70)
+    envelope = {
+        "schema_version": "1.0",
+        "pond_id": pond_id,
+        "device_id": device_id,
+        "sequence_id": sequence_id,
+        "observed_at": observed_at,
+        "source": "YSI_ODO_RTU_MODBUS_INPUT_REGISTERS",
+        "sensor": {
+            "vendor": "YSI (Xylem)",
+            "model": "ODO RTU",
+            "serial_number": sensor_serial,
+            "interface": "MODBUS_RTU_RS485",
+        },
+        "measurements": [{
+            "parameter": "dissolved_oxygen",
+            "value": do_mg_l,
+            "unit": "mg/L",
+            "quality": "UNSPECIFIED",
+        }],
+        "environment": {"temperature_c": temperature_c, "salinity_ppt": salinity},
+    }
+    normalized = normalize_observation_payload(envelope)
+    normalized["source"] = "YSI_ODO_RTU_MODBUS_INPUT_REGISTERS"
+    normalized["modbus_slave_address"] = slave_address
+    normalized["modbus_function_code"] = 4
+    return normalized
