@@ -5,7 +5,7 @@
 PondIQ is building a vendor-neutral monitoring and operations layer for freshwater hatcheries. The first product focuses on trustworthy dissolved-oxygen (DO) observations and accountable pond-response workflows: Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover. The current release remains an engineering prototype; the commercial MVP is read-only.
 
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
-2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
+2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`src/main.cpp`) with two explicit pin maps: the physical ESP32 Dev Module profile and an ESP32-S3 simulation profile. The Wokwi circuit (`diagram.json`) runs the compiled `esp32s3_emu` firmware with GPIO 4 DO potentiometer, GPIO 18 aerator LED, GPIO 17 fault button, and GPIO 16 mode button.
 3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
 4. **Layer 4 — Backend & Persistence**: Python HTTP+JSON development server (`backend/server.py`) plus FastAPI/Uvicorn production ASGI entry point (`backend/asgi.py`). Local development uses SQLite; the hosted API uses Neon PostgreSQL and Upstash Redis-backed login throttling. Persistence covers farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
 5. **Layer 5 — Operator Application & Simulator**:
@@ -17,7 +17,7 @@ PondIQ is building a vendor-neutral monitoring and operations layer for freshwat
 
 The first commercial product is deliberately narrow: DO-first monitoring, measurement quality/freshness, calibration history, incident acknowledgement, response records, recovery verification, and shift handover. Existing vendor-authorised sensors and gateways are preferred over proprietary hardware lock-in.
 
-The simulator uses synthetic data. The ESP32 potentiometer and LED are bench demonstrations, not a DO probe or aerator controller. Production actuation is disabled by default with `PONDIQ_ENABLE_ACTUATION=false`; enabling this flag is not a safety approval. Do not use the prototype to control live equipment.
+The software MVP and repeatable demo do not require physical hardware. Browser and Wokwi simulations use synthetic readings and simulated outputs; they are not real DO probes, aerator feedback, or field validation. Real sensor integration is a separate bench-validated step before a supervised field pilot. Do not wire this prototype to live aerators or mains equipment. Production actuation is disabled by default with `PONDIQ_ENABLE_ACTUATION=false`; enabling this flag is not a safety approval.
 
 See [PondIQ 1.0 product definition](docs/product/pond-oxygen-response-mvp.md) and [release gates/evidence register](docs/product/release-gates.md).
 
@@ -64,7 +64,7 @@ The operations app and simulator backend streaming require explicit username/pas
 
 ## No-hardware demo guide
 
-Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only.
+Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only. To run it in the actual electronics simulator, follow [the Wokwi Hardware Simulation guide](docs/hardware/README.md).
 
 ## Product and engineering readiness
 
@@ -81,4 +81,9 @@ The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md)
 **Current stage:** engineering prototype / pre-pilot. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the release-gates and production-readiness documents before presenting or deploying the project.
 
 
-- Hardware Lab (Espressif esp-emu firmware simulation): docs/hardware/ and hardware/esp-emulator/README.md
+- External Wokwi electronics simulation: `diagram.json`, `wokwi.toml`, and [Wokwi setup guide](docs/hardware/README.md). The optional Espressif esp-emu bridge remains documented in [hardware/esp-emulator](hardware/esp-emulator/README.md).
+
+
+## Physical hardware concept
+
+The future enclosure, pond installation concept, Tinkercad 3D workflow, and optional Arduino logic demonstration are documented in [Tinkercad physical design and hardware reference](docs/hardware/tinkercad-and-physical-design.md). This is a design target, not a built or field-validated system.
