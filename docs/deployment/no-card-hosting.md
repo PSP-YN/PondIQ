@@ -64,6 +64,28 @@ PR #3 (merged) adds the frontend API-origin configuration and strict exact-origi
 
 After Render provides the API HTTPS origin, set docs/assets/config.js to that exact origin and deploy the Vercel frontend. Keep FastAPI CORS limited to the exact production frontend origin.
 
+## First administrator setup on Render Free
+
+Render Free does not provide shell access to the running service. PondIQ therefore exposes a one-time, token-gated remote bootstrap endpoint at POST /api/bootstrap.
+
+1. Generate a random token on your own computer: `openssl rand -hex 32`.
+2. Set that value as the secret environment variable `PONDIQ_BOOTSTRAP_TOKEN` in the Render service. The Render Blueprint declares it as a manual secret.
+3. In a local terminal, load the token without putting it in shell history and run the interactive bootstrap client:
+
+   ```bash
+   read -rsp "PondIQ bootstrap token: " PONDIQ_BOOTSTRAP_TOKEN
+   export PONDIQ_BOOTSTRAP_TOKEN
+   echo
+   python tools/bootstrap_remote.py --api-url https://YOUR-RENDER-SERVICE.onrender.com
+   unset PONDIQ_BOOTSTRAP_TOKEN
+   ```
+
+4. The script prompts for farm details, administrator username, display name, and a password. The password is entered with hidden terminal input and is sent only over HTTPS.
+5. Remove `PONDIQ_BOOTSTRAP_TOKEN` from the Render service environment and redeploy.
+6. Sign in through the Operations App. Do not create demo users or use the public demo password on the hosted service.
+
+The endpoint is disabled when the token is absent, rejects incorrect tokens, and refuses to create a second farm or administrator. The database check is serialized across concurrent bootstrap requests. Never commit the token or paste it into a repository file.
+
 ## Free-tier operational limits
 
 ### Render
