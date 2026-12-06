@@ -86,7 +86,7 @@ PondProof (built on the pre-existing PondIQ codebase) is submitted as an open-pr
 
 See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md). See the [TATVA competitive and feasibility research](docs/hackathons/COMPETITIVE-RESEARCH.md) for competitor evidence, local market context and explicit feasibility boundaries.
 
-[Watch the silent simulator walkthrough](docs/demo/pondiq-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondiq-tatva-simulator.png).
+[Watch the silent simulator walkthrough](docs/demo/pondproof-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondproof-tatva-simulator.png).
 
 ## Documentation and startup plan
 
