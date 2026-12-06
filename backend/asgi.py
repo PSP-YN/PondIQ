@@ -44,6 +44,16 @@ class APIError(Exception):
 
 def _client_ip(request: Request, pond_app: PondIQApp) -> str:
     remote = request.client.host if request.client else "unknown"
+
+    # Render routes public traffic through Cloudflare. Render documents that
+    # CF-Connecting-IP is overwritten at its edge, unlike caller-controlled XFF.
+    if os.environ.get("PONDIQ_TRUST_RENDER_CLIENT_IP", "").strip().lower() == "true":
+        forwarded_client = request.headers.get("cf-connecting-ip", "").strip()
+        try:
+            return str(ipaddress.ip_address(forwarded_client))
+        except ValueError:
+            pass
+
     try:
         remote_ip = ipaddress.ip_address(remote)
     except ValueError:
