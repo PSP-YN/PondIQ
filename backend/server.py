@@ -1895,6 +1895,13 @@ def make_handler(app: PondIQApp):
             content = target.read_bytes()
             if (mime or "").startswith("text/html"):
                 self.response_csp = build_content_security_policy(content.decode("utf-8", errors="replace"))
+                # The local Hardware Lab may talk only to its loopback emulator bridge.
+                # Keep deployed pages same-origin and do not expose this allowance remotely.
+                if self.headers.get("Host", "").split(":", 1)[0] in {"127.0.0.1", "localhost"}:
+                    self.response_csp = self.response_csp.replace(
+                        "connect-src 'self';",
+                        "connect-src 'self' http://127.0.0.1:8766 http://localhost:8766;",
+                    )
             self.send_response(200)
             self.send_header("Content-Type", mime or "application/octet-stream")
             self.send_header("Content-Length", str(len(content)))

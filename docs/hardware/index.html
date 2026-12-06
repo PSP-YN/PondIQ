@@ -1,82 +1,159 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Run PondIQ's ESP32 controller firmware in Espressif's open-source emulator." />
-  <title>PondIQ Hardware Lab — Open-source ESP32 Simulation</title>
+  <meta name="theme-color" content="#071b1d" />
+  <meta name="description" content="Interactive PondIQ ESP32 hardware lab. Explore dissolved oxygen sensing, controller logic, fault handling and aerator command feedback." />
+  <title>Hardware Lab · PondIQ</title>
   <link rel="stylesheet" href="../assets/styles.css" />
-  <style>
-    .lab-hero { padding: 2.6rem 0 2rem; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
-    .lab-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
-    .pin-card { border: 1px solid var(--border); border-radius: 12px; padding: 1rem; background: var(--bg-card); }
-    .pin { font: 700 1.05rem var(--font-mono); color: var(--accent-bright); }
-    .command { padding: 1rem; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-input); overflow-x: auto; }
-    .command pre { margin: 0; white-space: pre; font-size: .86rem; line-height: 1.65; }
-    .compat-note { border-left: 4px solid var(--warning); background: var(--warning-soft); padding: 1rem 1.1rem; border-radius: 0 12px 12px 0; }
-    @media (max-width: 720px) { .lab-grid { grid-template-columns: 1fr; } }
-  </style>
+  <link rel="stylesheet" href="./lab.css" />
 </head>
-<body>
+<body class="hardware-page">
   <header class="topbar">
     <div class="topbar-inner">
       <a href="../" class="brand"><span class="brand-mark">PQ</span><span>PondIQ<span class="brand-sub">Hardware Lab</span></span></a>
-      <nav class="nav-links">
+      <nav class="nav-links" aria-label="Main navigation">
         <a href="../" class="nav-link">Overview</a>
-        <a href="../simulator/" class="nav-link">Simulator</a>
-        <a href="./" class="nav-link active">Hardware Lab</a>
+        <a href="../simulator/" class="nav-link">Pond Simulator</a>
+        <a href="./" class="nav-link active" aria-current="page">Hardware Lab</a>
         <a href="../app/" class="nav-link">Operations App</a>
       </nav>
-      <div class="nav-actions"><button id="theme-toggle" class="btn btn-sm" type="button">Dark Control Room</button></div>
+      <div class="nav-actions"><span class="lab-version">ESP32 · S3 emulation profile</span><button id="theme-toggle" class="btn btn-sm" type="button">Daylight mode</button></div>
     </div>
   </header>
-  <section class="lab-hero"><div class="container">
-    <span class="eyebrow">Open-source firmware simulation</span>
-    <h1 class="mt-2">Test the controller without a physical board.</h1>
-    <p class="lead">PondIQ's hardware lab uses Espressif's official esp-emulator and virtual circuit parts to run compiled firmware, exercise inputs and inspect the aerator command output.</p>
-    <div class="flex flex-wrap gap-2 mt-3">
-      <a class="btn btn-primary" href="https://github.com/espressif/esp-emulator" target="_blank" rel="noopener noreferrer">Espressif source</a>
-      <a class="btn" href="https://github.com/espressif/esp-emulator/releases/tag/v1.3.0" target="_blank" rel="noopener noreferrer">Pinned v1.3.0 release</a>
-      <a class="btn" href="../simulator/">Open pond process simulator</a>
-    </div>
-    <p class="xs muted mt-2 mb-0">Free · Apache-2.0 · Local firmware execution · No paid simulator plan required</p>
-  </div></section>
-  <main class="container">
-    <section class="compat-note mb-2" role="note">
-      <strong>Compatibility boundary — read before running</strong>
-      <p class="small mb-0 mt-1">esp-emu v1.3.0 supports the original ESP32 CPU, but its release notes say the original ESP32 SAR ADC is not modelled yet. The physical reference target stays on its original GPIO map, while the emulator profile compiles the same controller logic for an ESP32-S3 ADC pin map. This is an explicit emulator profile—not a claim that the physical board is an S3.</p>
-    </section>
-    <section class="section" style="padding-top:1rem;">
-      <div class="section-header"><span class="eyebrow">Virtual circuit</span><h2 class="mt-2">Four components, one observable control loop</h2><p class="muted">The virtual potentiometer supplies a synthetic dissolved-oxygen input. Buttons exercise fault and manual-mode transitions. The LED observer reports the firmware's output pin state.</p></div>
-      <div class="lab-grid">
-        <article class="pin-card"><div class="flex items-center justify-between"><strong>DO input</strong><span class="pin">GPIO 4 · ADC</span></div><p class="small muted mt-1 mb-0">Virtual potentiometer, mapped to the illustrative 0–9 mg/L range.</p></article>
-        <article class="pin-card"><div class="flex items-center justify-between"><strong>Aerator command indicator</strong><span class="pin">GPIO 18</span></div><p class="small muted mt-1 mb-0">Active-high LED observer. It shows a software command, not a physical relay.</p></article>
-        <article class="pin-card"><div class="flex items-center justify-between"><strong>Sensor fault button</strong><span class="pin">GPIO 17</span></div><p class="small muted mt-1 mb-0">Active-low input; press/release to inject and clear a simulated sensor fault.</p></article>
-        <article class="pin-card"><div class="flex items-center justify-between"><strong>Auto/manual mode</strong><span class="pin">GPIO 16</span></div><p class="small muted mt-1 mb-0">Active-low input; toggles the firmware's mode state.</p></article>
+
+  <main class="lab-shell">
+    <section class="lab-intro">
+      <div class="intro-copy">
+        <div class="eyebrow"><span class="pulse-dot"></span> PondIQ / Field systems / Lab 01</div>
+        <h1>From water signal<br><span>to aerator action.</span></h1>
+        <p>Explore the embedded control loop. Change a simulated dissolved-oxygen signal, inject a sensor fault and watch the compiled ESP32 firmware respond.</p>
+        <div class="intro-meta">
+          <span><i class="meta-dot green"></i> Open-source firmware emulator</span>
+          <span><i class="meta-dot"></i> Deterministic demo circuit</span>
+          <span><i class="meta-dot amber"></i> Illustrative setpoints</span>
+        </div>
       </div>
+      <aside class="connection-card" aria-live="polite">
+        <div class="connection-top"><span class="overline">HARDWARE LINK</span><span id="connection-pill" class="state-pill state-offline"><i></i> Connecting</span></div>
+        <div class="connection-main"><div class="connection-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h2"/></svg></div><div><strong id="connection-title">Looking for local emulator</strong><p id="connection-description">Checking the loopback hardware bridge.</p></div></div>
+        <div class="connection-foot"><span id="connection-source">ESP-IDF · ESP32-S3</span><button id="reconnect-button" class="text-button" type="button">Reconnect ↗</button></div>
+      </aside>
     </section>
-    <section class="section" style="padding-top:1rem;">
-      <div class="section-header"><span class="eyebrow">Run on Fedora / Linux</span><h2 class="mt-2">Build and launch the emulator</h2></div>
-      <div class="card mb-2">
-        <ol><li>Install the official Espressif esp-emu v1.3.0 release and Rust/Cargo with the wasm32-unknown-unknown target.</li><li>From the PondIQ repository root, build the emulator firmware and virtual parts:</li></ol>
-        <div class="command"><pre>rustup target add wasm32-unknown-unknown
-pio run -e esp32s3_emu
-./tools/run_esp_emulator.sh</pre></div>
-        <p class="xs muted mt-2 mb-0">The helper fetches only the pinned official Espressif v1.3.0 source, builds upstream potentiometer/button parts and PondIQ's LED observer, merges the firmware image, then starts the emulator. Build artifacts remain in the ignored hardware cache.</p>
+
+    <section class="metrics-strip" aria-label="Live hardware metrics">
+      <article class="metric-tile"><span class="metric-label">DISSOLVED OXYGEN</span><div class="metric-value"><strong id="do-value">—</strong><span>mg/L</span></div><div class="metric-foot"><span id="do-status" class="metric-tag">Awaiting signal</span><span class="metric-hint">ADC · GPIO 4</span></div></article>
+      <article class="metric-tile"><span class="metric-label">CONTROLLER MODE</span><div class="metric-value"><strong id="mode-value">AUTO</strong></div><div class="metric-foot"><span id="mode-status" class="metric-tag">Hysteresis enabled</span><span class="metric-hint">GPIO 16</span></div></article>
+      <article class="metric-tile"><span class="metric-label">AERATOR COMMAND</span><div class="metric-value"><strong id="aerator-value">—</strong></div><div class="metric-foot"><span id="aerator-status" class="metric-tag">Output unverified</span><span class="metric-hint">GPIO 18 · LED</span></div></article>
+      <article class="metric-tile"><span class="metric-label">SENSOR INTEGRITY</span><div class="metric-value"><strong id="integrity-value">—</strong></div><div class="metric-foot"><span id="integrity-status" class="metric-tag">Awaiting status</span><span class="metric-hint">Fault input · GPIO 17</span></div></article>
+    </section>
+
+    <section class="workspace-grid">
+      <article class="panel circuit-panel">
+        <div class="panel-heading"><div><span class="overline">01 / SYSTEM TOPOLOGY</span><h2>Live circuit</h2><p>Signal path from sensor input through controller logic to the aerator output.</p></div><span class="live-label"><i></i> LIVE VIEW</span></div>
+        <div class="circuit-stage">
+          <div class="circuit-watermark">PONDIQ / EDGE CONTROL</div>
+          <svg class="circuit-svg" viewBox="0 0 900 430" role="img" aria-labelledby="circuit-title circuit-desc">
+            <title id="circuit-title">PondIQ embedded control circuit</title>
+            <desc id="circuit-desc">A simulated dissolved oxygen sensor feeds an ESP32 controller, which drives an aerator command LED. Two buttons inject sensor faults and switch operating mode.</desc>
+            <defs>
+              <linearGradient id="waterGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#103b3b"/><stop offset="1" stop-color="#0b292f"/></linearGradient>
+              <linearGradient id="boardGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#164a42"/><stop offset="1" stop-color="#0c302e"/></linearGradient>
+              <filter id="glow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            </defs>
+            <g class="circuit-grid"><path d="M0 40H900M0 100H900M0 160H900M0 220H900M0 280H900M0 340H900M0 400H900M60 0V430M120 0V430M180 0V430M240 0V430M300 0V430M360 0V430M420 0V430M480 0V430M540 0V430M600 0V430M660 0V430M720 0V430M780 0V430M840 0V430"/></g>
+            <path class="wire wire-signal" d="M212 174H330Q350 174 350 194V206H400"/>
+            <path class="wire wire-output" d="M590 206H662Q682 206 682 186V172H716"/>
+            <path class="wire wire-fault" d="M212 328H292Q312 328 312 306V284H400"/>
+            <path class="wire wire-mode" d="M590 284H650Q670 284 670 306V328H716"/>
+            <circle class="wire-node" cx="350" cy="174" r="4"/><circle class="wire-node" cx="682" cy="206" r="4"/>
+            <g class="circuit-node sensor-node" transform="translate(34 110)">
+              <rect class="node-card" width="178" height="126" rx="15"/>
+              <rect class="node-icon-bg" x="14" y="14" width="42" height="42" rx="11"/>
+              <path class="node-icon" d="M35 21c-7 11-12 16-12 22a12 12 0 0 0 24 0c0-6-5-11-12-22Z"/>
+              <text class="node-kicker" x="68" y="30">INPUT SENSOR</text><text class="node-title" x="68" y="47">DO signal</text>
+              <text class="node-value" id="svg-do-value" x="16" y="83">— mg/L</text><text class="node-sub" x="16" y="105">Potentiometer · GPIO 4</text>
+            </g>
+            <g class="circuit-node controller-node" transform="translate(400 112)">
+              <rect class="board-outline" width="190" height="206" rx="18"/>
+              <rect class="board-core" x="13" y="13" width="164" height="180" rx="13"/>
+              <path class="board-trace" d="M26 36H47V52M164 36H145V52M26 168H47V151M164 168H145V151"/>
+              <rect class="chip" x="51" y="49" width="88" height="88" rx="9"/>
+              <path class="chip-lines" d="M61 39V49M75 39V49M89 39V49M103 39V49M117 39V49M131 39V49M61 137V147M75 137V147M89 137V147M103 137V147M117 137V147M131 137V147"/>
+              <text class="chip-brand" x="95" y="82" text-anchor="middle">ESP32</text><text class="chip-sub" x="95" y="101" text-anchor="middle">PONDIQ CORE</text><text class="board-label" x="95" y="174" text-anchor="middle">CONTROL UNIT</text>
+              <circle class="board-led" cx="155" cy="23" r="4"/>
+            </g>
+            <g class="circuit-node output-node" transform="translate(716 110)">
+              <rect class="node-card" width="150" height="126" rx="15"/>
+              <rect class="node-icon-bg output-icon-bg" x="14" y="14" width="42" height="42" rx="11"/>
+              <circle class="output-bulb" id="svg-output-bulb" cx="35" cy="35" r="11"/>
+              <text class="node-kicker" x="68" y="30">OUTPUT</text><text class="node-title" x="68" y="47">Aerator</text>
+              <text class="node-value" id="svg-output-value" x="16" y="83">OFF</text><text class="node-sub" x="16" y="105">LED observer · GPIO 18</text>
+            </g>
+            <g class="circuit-node fault-node" transform="translate(34 280)">
+              <rect class="node-card node-card-small" width="178" height="96" rx="13"/>
+              <circle class="button-visual" cx="35" cy="35" r="15"/><circle class="button-center" cx="35" cy="35" r="8"/>
+              <text class="node-kicker" x="63" y="29">FAULT INPUT</text><text class="node-title" x="63" y="48">Sensor fault</text><text class="node-sub" x="16" y="78">GPIO 17 · Active low</text>
+            </g>
+            <g class="circuit-node mode-node" transform="translate(716 280)">
+              <rect class="node-card node-card-small" width="150" height="96" rx="13"/>
+              <circle class="button-visual mode-visual" cx="35" cy="35" r="15"/><circle class="button-center" cx="35" cy="35" r="8"/>
+              <text class="node-kicker" x="63" y="29">MODE INPUT</text><text class="node-title" x="63" y="48">Auto / manual</text><text class="node-sub" x="16" y="78">GPIO 16 · Active low</text>
+            </g>
+            <text class="wire-label" x="270" y="157">ANALOG IN</text><text class="wire-label" x="620" y="157">GPIO OUT</text>
+          </svg>
+          <div class="circuit-legend"><span><i class="legend-dot signal"></i> Sensor signal</span><span><i class="legend-dot output"></i> Output command</span><span><i class="legend-dot fault"></i> Fault input</span><span><i class="legend-dot mode"></i> Mode input</span></div>
+        </div>
+        <div class="panel-foot"><span><b>Shared controller logic</b> · Physical and emulator pin maps are separate.</span><a href="https://github.com/PSP-YN/PondIQ/tree/feature/complete-operations-platform/src" target="_blank" rel="noopener">Inspect firmware ↗</a></div>
+      </article>
+
+      <aside class="panel controls-panel">
+        <div class="panel-heading"><div><span class="overline">02 / OPERATOR CONSOLE</span><h2>Run a scenario</h2><p>Adjust the signal or trigger a controlled input event.</p></div><span class="console-icon">⌘</span></div>
+        <div class="control-section">
+          <div class="control-title"><div><span class="control-index">A</span><strong>Dissolved oxygen input</strong></div><strong class="control-reading"><span id="control-do">—</span><small>mg/L</small></strong></div>
+          <input id="do-slider" class="do-slider" type="range" min="0" max="100" step="1" value="20" aria-label="Simulated dissolved oxygen level" />
+          <div class="range-labels"><span>0 mg/L · Low</span><span>9 mg/L · High</span></div>
+          <div class="threshold-track"><span class="threshold-on"></span><span class="threshold-hold"></span><span class="threshold-off"></span><i class="threshold-marker" id="threshold-marker"></i></div>
+          <div class="threshold-legend"><span><i class="legend-dot critical"></i> Below 4.0 · ON</span><span><i class="legend-dot warning"></i> 4.0–5.2 · HOLD</span><span><i class="legend-dot normal"></i> Above 5.2 · OFF</span></div>
+        </div>
+        <div class="scenario-section">
+          <div class="scenario-heading"><strong>Quick scenarios</strong><span>ONE-TAP DEMOS</span></div>
+          <div class="scenario-grid">
+            <button class="scenario-button" data-scenario="low"><span class="scenario-icon low">↓</span><span><b>Low oxygen</b><small>Trigger aerator ON</small></span><kbd>01</kbd></button>
+            <button class="scenario-button" data-scenario="recovery"><span class="scenario-icon recovery">↑</span><span><b>Recovery</b><small>Release aerator OFF</small></span><kbd>02</kbd></button>
+            <button class="scenario-button" data-scenario="hold"><span class="scenario-icon hold">↔</span><span><b>Hysteresis hold</b><small>Keep previous state</small></span><kbd>03</kbd></button>
+            <button class="scenario-button" data-scenario="fault"><span class="scenario-icon fault">!</span><span><b>Sensor fault</b><small>Hold safe command</small></span><kbd>04</kbd></button>
+          </div>
+        </div>
+        <div class="mode-row"><div><strong>Operating mode</strong><p>Switch between automatic logic and manual state hold.</p></div><button id="mode-button" class="mode-switch" type="button" aria-pressed="false"><span></span><b>AUTO</b></button></div>
+        <div class="control-actions"><button id="fault-button" class="btn btn-danger-soft" type="button">Inject sensor fault</button><button id="reset-button" class="btn btn-quiet" type="button">Reset demo</button></div>
+        <p class="control-disclaimer">Demo-only signal. No physical aerator or relay is connected.</p>
+      </aside>
+    </section>
+
+    <section class="lower-grid">
+      <article class="panel logic-panel"><div class="panel-heading"><div><span class="overline">03 / DECISION TRACE</span><h2>Why the controller acted</h2><p>Explainable rule evaluation for every signal change.</p></div><span class="trace-badge">RULE ENGINE</span></div>
+        <div class="decision-state"><div class="decision-icon" id="decision-icon">◌</div><div><span class="overline">CURRENT DECISION</span><strong id="decision-title">Waiting for controller sample</strong><p id="decision-reason">The firmware samples the ADC and evaluates the configured demonstration thresholds.</p></div></div>
+        <div class="logic-steps"><div class="logic-step" id="step-valid"><span class="step-number">01</span><div><b>Validate sensor</b><small>Check reading and fault input</small></div><span class="step-state">WAITING</span></div><div class="logic-step" id="step-mode"><span class="step-number">02</span><div><b>Evaluate mode</b><small>Automatic control or manual hold</small></div><span class="step-state">WAITING</span></div><div class="logic-step" id="step-threshold"><span class="step-number">03</span><div><b>Apply hysteresis</b><small>ON below 4.0 · OFF above 5.2 mg/L</small></div><span class="step-state">WAITING</span></div><div class="logic-step" id="step-output"><span class="step-number">04</span><div><b>Observe GPIO output</b><small>LED state reflects command pin</small></div><span class="step-state">WAITING</span></div></div>
+      </article>
+      <article class="panel event-panel"><div class="panel-heading"><div><span class="overline">04 / EVENT STREAM</span><h2>System activity</h2><p>Recent inputs and output transitions.</p></div><button id="clear-events" class="text-button" type="button">Clear view</button></div><ol id="event-list" class="event-list" aria-live="polite"><li class="event-empty">Connect the emulator or start a preview scenario to populate the event stream.</li></ol><div class="event-footer"><span><i class="pulse-dot"></i> <span id="event-live-label">Awaiting activity</span></span><span id="event-count">0 EVENTS</span></div></article>
+    </section>
+
+    <section class="judge-strip"><div class="judge-icon">✳</div><div><strong>Built for transparent evaluation.</strong><p>Firmware behavior, simulation assumptions and physical limitations are disclosed. Judges can change inputs and inspect each resulting decision.</p></div><a href="./#validation">Review validation boundaries ↗</a></section>
+
+    <section class="validation-section" id="validation">
+      <div class="validation-heading"><div><span class="overline">05 / ENGINEERING TRANSPARENCY</span><h2>What this demo proves</h2><p>Evidence is separated from assumptions. No simulated result is presented as a field measurement.</p></div><a href="https://github.com/espressif/esp-emulator" target="_blank" rel="noopener">Espressif open-source project ↗</a></div>
+      <div class="validation-grid">
+        <article class="validation-card verified"><span class="validation-icon">✓</span><div><span class="validation-label">SOFTWARE VERIFIED</span><h3>Compiled firmware behavior</h3><p>ESP32-S3 emulator profile boots the compiled firmware and exercises ADC, GPIO, fault and mode transitions.</p></div></article>
+        <article class="validation-card simulated"><span class="validation-icon">≈</span><div><span class="validation-label">SIMULATED INPUT</span><h3>Illustrative DO signal</h3><p>The potentiometer maps to a synthetic 0–9 mg/L value. It is not a calibrated dissolved-oxygen probe.</p></div></article>
+        <article class="validation-card not-tested"><span class="validation-icon">!</span><div><span class="validation-label">NOT FIELD-VALIDATED</span><h3>Physical aerator safety</h3><p>No motor, mains circuit or relay is connected. Electrical isolation and commissioning require physical testing.</p></div></article>
       </div>
-      <div class="card"><strong>Drive the virtual hardware</strong><p class="small muted mt-1">In another terminal, connect to the local control socket:</p><div class="command"><pre>nc 127.0.0.1 5556
-part do_sensor input set:position=20
-part aerator_led state</pre></div><p class="small muted mt-2">Increase the potentiometer to 80% to exercise the high-DO recovery transition. Use fault_button and mode_button press/release commands to exercise other firmware states.</p></div>
+      <div class="compatibility-note"><strong>Compatibility note</strong><p>Espressif esp-emu v1.3.0 does not model the original ESP32 SAR ADC. The emulator profile uses an ESP32-S3 ADC pin map with shared controller logic. The physical ESP32 reference profile retains its own GPIO map.</p></div>
     </section>
-    <section class="section" style="padding-top:1rem;">
-      <div class="section-header"><span class="eyebrow">Simulation boundaries</span><h2 class="mt-2">What is—and is not—being tested</h2></div>
-      <div class="grid grid-2">
-        <div class="card"><h3>Covered by this emulator profile</h3><ul class="small"><li>Compiled ESP32-S3 firmware boot and serial output</li><li>ADC input path through a virtual potentiometer</li><li>Button input and fault/manual state transitions</li><li>Shared controller hysteresis logic</li><li>Observable GPIO command output</li></ul></div>
-        <div class="card"><h3>Not validated by software simulation</h3><ul class="small"><li>Real dissolved-oxygen probe accuracy or calibration</li><li>Physical ESP32 Dev Module ADC behavior in esp-emu v1.3.0</li><li>Electrical isolation, relay contacts or aerator motor</li><li>Waterproofing, EMC, network coverage or field reliability</li><li>Biological performance or site-specific DO setpoints</li></ul></div>
-      </div>
-    </section>
-    <p class="xs muted">The browser pond simulator is a separate deterministic teaching model. It is not the ESP32 emulator and neither simulation is a substitute for supervised physical commissioning.</p>
+    <footer class="lab-footer"><span>PONDIQ · HARDWARE LAB</span><span>ESPRESSIF ESP-EMU v1.3.0 · APACHE-2.0</span><a href="https://github.com/PSP-YN/PondIQ" target="_blank" rel="noopener">SOURCE REPOSITORY ↗</a></footer>
   </main>
-  <script src="../assets/shared.js"></script><script>initThemeToggle();</script>
+  <script src="../assets/shared.js"></script>
+  <script src="./lab.js" defer></script>
 </body>
 </html>
