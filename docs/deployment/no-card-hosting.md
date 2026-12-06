@@ -40,7 +40,7 @@ PR #6 adds PostgreSQL custom-format backup/restore tooling and a real PostgreSQL
 4. Configure conservative database connections for the Render free service and Neon connection limits.
 5. Run the complete hosted acceptance checklist below after the user has created the free Neon and Upstash resources.
 
-PR #3 (merged) adds frontend API-origin configuration and strict exact-origin CORS. PR #5 (merged) adds PostgreSQL runtime support and the Render service blueprint. PR #6 adds backup/restore tooling; it must pass CI before merge.
+PR #3, #5, and #6 are merged. The latest post-merge CI run passed the PostgreSQL integration and backup/restore tests, browser tests, Docker/Compose checks, Caddy validation, production-container smoke test, and ESP32 firmware build. The hosted API still needs Neon and Upstash resources before it can be deployed.
 
 ## Render API service configuration (after Neon and Upstash are configured)
 
