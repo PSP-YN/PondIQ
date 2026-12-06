@@ -201,7 +201,7 @@ class PondIQApp:
     """Application state & SQLite operations for PondIQ."""
 
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
-        self.db_path = Path(db_path)
+        self.db_path = str(db_path)
         self.demo_reset_enabled = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
         self.lock = threading.RLock()
         redis_url = os.environ.get("PONDIQ_REDIS_URL", "").strip()
