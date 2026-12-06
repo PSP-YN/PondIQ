@@ -132,8 +132,8 @@ echo
 read -rsp "Direct target database URL: " PONDIQ_RESTORE_DATABASE_URL
 export PONDIQ_RESTORE_DATABASE_URL
 echo
-python tools/postgres_backup.py restore \\
-  --archive backups/pondiq-YYYYMMDDTHHMMSSZ.dump \\
+python tools/postgres_backup.py restore \
+  --archive backups/pondiq-YYYYMMDDTHHMMSSZ.dump \
   --confirm-target pondiq_restore_test
 unset PONDIQ_BACKUP_DATABASE_URL PONDIQ_RESTORE_DATABASE_URL
 ```
