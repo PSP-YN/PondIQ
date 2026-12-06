@@ -52,9 +52,9 @@ module lid() {
 module probe(x, labelColor=[0.1,0.5,0.7]) {
   // Probe is suspended from a cable; tip is below the pond surface.
   color([0.15,0.18,0.19]) translate([x,112,-18]) cylinder(h=54,r=2.5);
-  color(labelColor) translate([x,112,43]) cylinder(h=9,r=4);
-  color([0.20,0.23,0.24]) translate([x,112,52]) cylinder(h=5,r=3);
-  color([0.12,0.14,0.15]) translate([x,112,8]) cylinder(h=3,r=3.5);
+  color(labelColor) translate([x,112,36]) cylinder(h=9,r=4);
+  color([0.20,0.23,0.24]) translate([x,112,45]) cylinder(h=5,r=3);
+  color([0.12,0.14,0.15]) translate([x,112,-18]) cylinder(h=3,r=3.5);
 }
 
 module aerator() {
