@@ -200,8 +200,8 @@
 
   <main class="container">
     <div id="offline-banner" class="card mb-2" style="display:none;border-color:var(--warning);background:var(--warning-soft);">
-      <strong>Backend Server Required for Live Writes:</strong>
-      Start the local PondIQ backend with <code>python backend/server.py</code> from the project root and open <code>http://127.0.0.1:8080/app/</code> to enable SQLite persistence, role authentication, and alert verification.
+      <strong>API connection unavailable:</strong>
+      PondIQ cannot reach its configured backend. Check the API service and network connection. For local development, start <code>python -m backend.server --port 8080</code> and open <code>http://127.0.0.1:8080/app/</code>.
     </div>
 
     <!-- Top KPI Strip -->

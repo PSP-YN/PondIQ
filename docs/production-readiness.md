@@ -6,14 +6,24 @@
 
 | Area | Current state | What this does not prove |
 |---|---|---|
-| Landing page | Static HTML/CSS on GitHub Pages | No live farm integration |
+| Landing page | Static HTML/CSS on Vercel (`https://pondiq.vercel.app`) | No live farm integration by itself |
 | Operations application | Browser client using the Python HTTP API | Not a hardened multi-tenant commercial service |
-| Backend | FastAPI ASGI application served by Uvicorn (single worker), SQLite persistence (WAL, full synchronous durability, bounded busy timeout) | Single-node only; no multi-worker/shared-state architecture or production field validation |
-| Seed data | Five illustrative ponds, devices, readings, users and alerts | Not measurements from a real hatchery |
+| Backend | Hosted FastAPI/Uvicorn API on Render Free, Neon PostgreSQL persistence, Upstash Redis shared login throttling; local development retains SQLite | Single free instance with cold starts and no high availability; free-tier database lifetime/backup operations need active management; no production field validation |
+| Seed data | Five illustrative ponds, devices, readings, users and alerts are available only in the local demo profile; production startup disables demo seeding | Hosted Neon database is initialized separately; first farm/admin bootstrap is still pending. No hosted sample records are claimed as live farm data |
 | Simulator | Synthetic pond dynamics, injected faults and simulated commands | No physical DO probe, relay, aerator, or cloud telemetry |
 | ESP32 firmware | Bench proof-of-concept using a potentiometer as a simulated DO input and LED as a relay indicator | No calibrated DO sensor or electrically isolated motor control |
 | Control logic | Deterministic hysteresis, validation and fault-hold behavior | Thresholds are not universal aquaculture recommendations |
 | Reports | Export of stored demonstration records | No independently verified energy savings or fish-health outcomes |
+
+## Hosted evaluation deployment — 6 December 2026
+
+- Frontend: `https://pondiq.vercel.app` (Vercel).
+- API: `https://pondiq-api-gg5w.onrender.com` (Render Free, Singapore).
+- Database: Neon PostgreSQL (Singapore); Redis: Upstash TLS endpoint.
+- The API deployment reached `live`; `/api/health/ready` returned HTTP 200 and the browser-origin CORS preflight returned HTTP 200 for `https://pondiq.vercel.app`. The frontend runtime configuration points to the hosted API.
+- Hosted database connectivity and Redis readiness were verified by the readiness endpoint. The initial farm administrator has not yet been provisioned; authenticated workflows are therefore not yet available to an operator.
+- Render Free can sleep after inactivity, has no persistent local filesystem, and can restart. The free Neon database has an expiry limit. This environment is suitable for a controlled evaluation/demo, not an always-on production service.
+- The PostgreSQL backup/restore utility exists, but a scheduled encrypted off-host backup, retention policy, and verified restore drill have not yet been completed.
 
 ## MVP scope — simulation only
 
@@ -112,6 +122,8 @@ This is still an initial tenant-enforcement layer, **not a completed enterprise 
 - [ ] Thresholds approved by qualified site personnel.
 
 ## Latest verified engineering status — 6 December 2026
+
+The hosted code currently deployed is commit `2c5f9b98af11d76645befdc2c984d4cadb73c895`; the static frontend runtime API-origin update is commit `2e2c136`. The API health/readiness and CORS checks passed after deployment. A local full test run on the continuation branch reported 122 passed and 9 skipped; the skips are PostgreSQL integration tests without `PONDIQ_TEST_POSTGRES_URL`/`pg_dump`/`pg_restore`, and Redis integration tests without `PONDIQ_TEST_REDIS_URL`. A local PlatformIO ESP32 firmware build completed successfully. These checks do not replace a hosted end-to-end sign-in and farm workflow test.
 
 GitHub Actions run #498 for commit `d37d6feb96f062871a20fd932a4764ccd681863e` completed successfully: Python unit/integration and Chromium tests, JavaScript syntax checks, Compose validation, production image build, Caddy validation, Compose/Redis and production-container smoke tests, and ESP32 firmware compilation all passed. The deployment job was skipped by design. This result applies to that exact commit; later commits require their own CI run.
 
