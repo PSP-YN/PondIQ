@@ -38,6 +38,10 @@ def bootstrap_first_admin(
 
     conn = init_db(db_path, seed=False)
     try:
+        if getattr(conn, "is_postgres", False):
+            conn.execute("SELECT pg_advisory_xact_lock(?)", (7319042103,)).fetchone()
+        else:
+            conn.execute("BEGIN IMMEDIATE")
         farm_id = "farm-" + secrets.token_hex(12)
         user_id = "usr-" + secrets.token_hex(12)
         now = utc_now_iso()
