@@ -4,7 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 import urllib.error
 import urllib.request
@@ -213,6 +213,51 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertIn("OPERATOR_RECORDED", action_log["details_json"])
         self.assertIn("RECOVERY_VERIFIED", audit_types)
         self.assertIn("SHIFT_HANDOVER", audit_types)
+
+    def test_out_of_order_telemetry_is_exposed_without_changing_authenticated_overview_state(self):
+        token = self._login("integrator")
+        headers = {"Authorization": f"Bearer {token}"}
+        anchor = datetime.now(timezone.utc)
+        newer_at = (anchor + timedelta(seconds=10)).isoformat().replace("+00:00", "Z")
+        older_at = (anchor + timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
+        self.app.conn.execute(
+            """INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol,
+               firmware_version, status, last_heartbeat, api_key, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("dev-esp32-01-alt-api", "pond-01", "TEST-ALT-API-01", "DO_SENSOR", "HTTP",
+             "test", "ONLINE", None, "", datetime.now(timezone.utc).isoformat()),
+        )
+        self.app.conn.commit()
+
+        status, accepted = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.3,
+             "source": "API_ORDER_TEST", "observed_at": newer_at, "sequence_id": "api-order-newer"},
+            headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(accepted["out_of_order"])
+
+        status, rejected = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01-alt-api", "do_mg_l": 2.0,
+             "source": "API_ORDER_TEST", "observed_at": older_at, "sequence_id": "api-order-older"},
+            headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(rejected["out_of_order"])
+        self.assertEqual(rejected["reading"]["quality_status"], "OUT_OF_ORDER")
+
+        status, overview = self._request("GET", "/api/overview", headers=headers)
+        self.assertEqual(status, 200)
+        pond = next(item for item in overview["ponds"] if item["id"] == "pond-01")
+        self.assertEqual(pond["current_do"], 6.3)
+        self.assertEqual(pond["last_reading_at"], accepted["reading"]["observed_at"])
+        self.assertEqual(pond["recent_readings"][-1]["quality_status"], "OUT_OF_ORDER")
+        self.assertTrue(any(
+            row["quality_status"] != "OUT_OF_ORDER" and row["do_mg_l"] == 6.3
+            for row in pond["recent_readings"]
+        ))
 
     def test_corrective_action_requires_acknowledgement_and_nonempty_text(self):
         integrator_tok = self._login("integrator")
