@@ -1030,28 +1030,33 @@
           </div>
         </div>
 
+        <p class="xs muted mb-1">Device health is based on the latest reported heartbeat. Calibration timestamps below show the latest matching record in the recent calibration history; PondIQ does not invent a due date. Follow the probe manufacturer's calibration interval and the hatchery's approved SOP.</p>
         <div class="table-wrap mb-2">
           <table>
             <thead>
-              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Key actions</th></tr>
+              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Latest calibration</th><th>Key actions</th></tr>
             </thead>
             <tbody>
               ${devices
                 .map(
-                  (d) => `<tr>
+                  (d) => {
+                    const latestCalibration = cals.find((calibration) => calibration.device_id === d.id);
+                    return `<tr>
                     <td class="mono"><strong>${d.hardware_id}</strong></td>
                     <td>${d.pond_code} · ${d.pond_name}</td>
                     <td class="xs muted">${d.protocol}</td>
                     <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
                     <td><span class="badge ${d.credential_status === "ACTIVE" ? "badge-normal" : "badge-warning"}">${d.credential_status || "UNKNOWN"}</span></td>
                     <td class="xs muted">${formatTimeShort(d.last_heartbeat)}</td>
+                    <td><span class="badge ${latestCalibration ? "badge-normal" : "badge-warning"}">${latestCalibration ? formatTimeShort(latestCalibration.calibrated_at) : "No recent record"}</span></td>
                     <td>
                       <div class="flex flex-wrap gap-1">
                         <button class="btn btn-sm" type="button" data-device-rotate="${d.id}" ${canReg ? "" : "disabled"}>Rotate key</button>
                         <button class="btn btn-danger btn-sm" type="button" data-device-revoke="${d.id}" ${canReg && d.credential_status === "ACTIVE" ? "" : "disabled"}>Revoke</button>
                       </div>
                     </td>
-                  </tr>`
+                  </tr>`;
+                  }
                 )
                 .join("")}
             </tbody>

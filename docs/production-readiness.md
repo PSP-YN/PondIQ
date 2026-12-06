@@ -82,7 +82,8 @@ This is still an initial tenant-enforcement layer, **not a completed enterprise 
 ### Phase 2 — Operational workflow
 - Complete alert acknowledgement, assignment, escalation, recovery verification, and closure.
 - [x] Add risk-prioritised pond sorting and reading-age/source indicators to the operations worklist.
-- [ ] Add device health diagnostics and calibration-due indicators.
+- [x] Show the latest recorded calibration timestamp and flag devices without a recent calibration record in the device table; do not infer a due date without a configured sensor-specific interval.
+- [ ] Add configurable calibration intervals, calibration-due alerts, and deeper device diagnostics.
 - Add mobile-first operator workflows and Kannada/English localisation.
 - Add audit-safe exports and shift handover review.
 
