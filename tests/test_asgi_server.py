@@ -14,7 +14,7 @@ from unittest.mock import patch
 import httpx
 
 from backend.asgi import create_asgi_app
-from backend.database import SCHEMA_VERSION, get_connection, init_db
+from backend.database import ROLE_PERMISSIONS, SCHEMA_VERSION, get_connection, init_db
 from backend.server import PondIQApp, RateLimitUnavailable
 from backend.migrations import main as migration_cli_main
 
@@ -100,6 +100,75 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
         self.assertIn("required_permission", response.json())
+
+    def test_role_permission_matrix_denies_unauthorized_sensitive_routes(self):
+        integrator_token = self._login("integrator")
+        low_do = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "do_mg_l": 2.0,
+                  "source": "ROLE_MATRIX_TEST", "sequence_id": "role-matrix-low-do"},
+            headers={"Authorization": f"Bearer {integrator_token}"},
+        )
+        self.assertEqual(low_do.status_code, 200, low_do.text)
+        alert_id = low_do.json()["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+
+        protected_routes = [
+            ("GET", "/api/users", "manage_users", None),
+            ("POST", "/api/users", "manage_users",
+             {"username": "role_matrix_user", "display_name": "Role Matrix User", "password": "long-enough-test-password", "role": "operator"}),
+            ("POST", "/api/memberships", "manage_users", {"user_id": "usr-owner", "role": "manager"}),
+            ("POST", "/api/reset-demo", "manage_users", {}),
+            ("POST", "/api/devices", "manage_devices", {"pond_id": "pond-01", "hardware_id": "ROLE-MATRIX-DEVICE"}),
+            ("POST", "/api/devices/dev-esp32-01/rotate-key", "manage_devices", {}),
+            ("POST", "/api/calibrations", "calibrate_sensor", {"device_id": "dev-esp32-01", "reference_value": 8.0, "measured_value": 7.9}),
+            ("POST", "/api/handovers", "create_handover", {"summary": "role matrix test"}),
+            ("POST", "/api/ponds/pond-01/command", "command_aerator", {"mode": "MANUAL", "target_state": True}),
+            ("POST", "/api/ponds/pond-01/config", "configure_pond", {"on_threshold": 3.8, "off_threshold": 5.4}),
+            ("POST", "/api/ponds/pond-01/fault", "manage_faults", {"active": True, "reason": "role matrix test"}),
+            ("POST", f"/api/alerts/{alert_id}/acknowledge", "ack_alert", {"note": "role matrix test"}),
+            ("POST", f"/api/alerts/{alert_id}/corrective-action", "ack_alert", {"action": "role matrix test"}),
+            ("POST", f"/api/alerts/{alert_id}/verify", "verify_recovery", {"note": "role matrix test"}),
+            ("GET", "/api/reports/export", "export_reports", None),
+        ]
+
+        for role in sorted(ROLE_PERMISSIONS):
+            token = self._login(role)
+            headers = {"Authorization": f"Bearer {token}"}
+            overview = self._request("GET", "/api/overview", headers=headers)
+            self.assertEqual(overview.status_code, 200, overview.text)
+            if "view_devices" in ROLE_PERMISSIONS[role]:
+                self.assertTrue(overview.json()["devices"], role)
+            else:
+                self.assertEqual(overview.json()["devices"], [], role)
+                self.assertEqual(overview.json()["calibrations"], [], role)
+            if "export_reports" in ROLE_PERMISSIONS[role]:
+                exported = self._request("GET", "/api/reports/export?format=json", headers=headers)
+                self.assertEqual(exported.status_code, 200, exported.text)
+                if "view_devices" not in ROLE_PERMISSIONS[role]:
+                    self.assertEqual(exported.json()["devices"], [], role)
+                    self.assertEqual(exported.json()["calibrations"], [], role)
+            for method, path, required_permission, payload in protected_routes:
+                if required_permission in ROLE_PERMISSIONS[role]:
+                    continue
+                with self.subTest(role=role, method=method, path=path, permission=required_permission):
+                    response = self._request(method, path, json=payload, headers=headers)
+                    self.assertEqual(response.status_code, 403, response.text)
+                    self.assertEqual(response.json().get("required_permission"), required_permission)
+
+    def test_active_farm_membership_role_overrides_legacy_global_user_role(self):
+        manager_token = self._login("manager")
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                "UPDATE users SET role = 'owner' WHERE id = 'usr-manager'"
+            )
+        response = self._request(
+            "GET", "/api/auth/me", headers={"Authorization": f"Bearer {manager_token}"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["user"]["role"], "manager")
+        self.assertIn("command_aerator", response.json()["user"]["permissions"])
+        self.assertNotIn("manage_users", response.json()["user"]["permissions"])
 
     def test_readiness_returns_503_when_redis_is_unavailable(self):
         from unittest.mock import patch

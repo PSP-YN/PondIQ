@@ -223,7 +223,7 @@ Permission: `manage_users`. Destructive demo-only operation. Always refused with
 | admin | View, configure pond, manage users/devices, view devices/audit/reports, export |
 | integrator | View ponds/devices, ingest telemetry, manage devices, audit |
 
-The exact permission sets are defined in `backend/database.py`; this table is a human-readable summary.
+The exact permission sets are defined in `backend/database.py`; this table is a human-readable summary. The overview API also filters device inventory and calibration evidence unless the active farm membership has `view_devices`; hiding a navigation tab is not treated as an authorization boundary. The same projection is applied to JSON report exports.
 
 ## 11. Known API limitations before production
 

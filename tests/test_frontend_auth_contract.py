@@ -71,6 +71,15 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_navigation_tabs_are_filtered_by_role_permissions(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('devices: "view_devices"', html)
+        self.assertIn('reports: "view_reports"', html)
+        self.assertIn('handovers: "create_handover"', html)
+        self.assertIn('integrator: "ingest_telemetry"', html)
+        self.assertIn('!tabPermissions[t.id] || hasPerm(tabPermissions[t.id])', html)
+
     def test_recovery_verification_button_requires_acknowledged_alert(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")

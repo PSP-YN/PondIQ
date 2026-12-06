@@ -565,7 +565,9 @@ class PondIQApp:
             self.conn.commit()
             return 200, {"ok": True}
 
-    def get_overview(self, farm_id: Optional[str] = None) -> dict[str, Any]:
+    def get_overview(
+        self, farm_id: Optional[str] = None, permissions: Optional[list[str] | set[str]] = None
+    ) -> dict[str, Any]:
         with self.lock:
             if farm_id is None:
                 default_farm = self.conn.execute(
@@ -707,7 +709,7 @@ class PondIQApp:
             open_alerts = sum(1 for a in alerts if a["status"] == "OPEN")
             acked_alerts = sum(1 for a in alerts if a["status"] == "ACKNOWLEDGED")
 
-            return {
+            overview = {
                 "farm": farm,
                 "capabilities": {"actuation_enabled": self.actuation_enabled, "telemetry_mode": "CONTROL_ENABLED" if self.actuation_enabled else "READ_ONLY"},
                 "summary": {
@@ -728,6 +730,12 @@ class PondIQApp:
                 "commands": commands,
                 "audit_logs": audit_logs,
             }
+            if permissions is not None and "view_devices" not in permissions:
+                # Device inventory and calibration evidence are a distinct
+                # permission surface; hiding the tab is not an API boundary.
+                overview["devices"] = []
+                overview["calibrations"] = []
+            return overview
 
     def ingest_telemetry(
         self,
@@ -1899,7 +1907,7 @@ def make_handler(app: PondIQApp):
                 user = self._require_permission("view_ponds")
                 if not user:
                     return
-                self._send_json(200, app.get_overview(user["farm_id"]))
+                self._send_json(200, app.get_overview(user["farm_id"], user["permissions"]))
                 return
             if path == "/api/users":
                 user = self._require_permission("manage_users")
@@ -1921,7 +1929,7 @@ def make_handler(app: PondIQApp):
                 qs = parse_qs(parsed.query)
                 fmt = qs.get("format", ["csv"])[0]
                 if fmt == "json":
-                    self._send_json(200, app.get_overview(user["farm_id"]))
+                    self._send_json(200, app.get_overview(user["farm_id"], user["permissions"]))
                 else:
                     csv_data = app.export_report_csv(user["farm_id"])
                     body = csv_data.encode("utf-8")

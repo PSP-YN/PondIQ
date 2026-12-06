@@ -247,6 +247,21 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(pond["latest_accepted_reading"]["sequence_id"], "api-overview-latest-accepted")
         self.assertEqual(pond["latest_accepted_reading"]["observed_at"], accepted["reading"]["observed_at"])
 
+    def test_legacy_overview_filters_device_inventory_by_active_role(self):
+        owner = self._login("owner")
+        technician = self._login("technician")
+        owner_status, owner_overview = self._request(
+            "GET", "/api/overview", headers={"Authorization": f"Bearer {owner}"},
+        )
+        technician_status, technician_overview = self._request(
+            "GET", "/api/overview", headers={"Authorization": f"Bearer {technician}"},
+        )
+        self.assertEqual(owner_status, 200)
+        self.assertEqual(owner_overview["devices"], [])
+        self.assertEqual(owner_overview["calibrations"], [])
+        self.assertEqual(technician_status, 200)
+        self.assertTrue(technician_overview["devices"])
+
     def test_cross_farm_tenant_isolation_for_overview_telemetry_and_alerts(self):
         farm_id = "farm-tenant-b"
         pond_id = "pond-tenant-b-01"

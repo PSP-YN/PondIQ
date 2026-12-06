@@ -352,7 +352,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     def overview(request: Request):
         pond_app = get_app(request)
         user = _require_permission(request, pond_app, "view_ponds")
-        return pond_app.get_overview(user["farm_id"])
+        return pond_app.get_overview(user["farm_id"], user["permissions"])
 
     @api.get("/api/users")
     def users(request: Request):
@@ -372,7 +372,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         pond_app = get_app(request)
         user = _require_permission(request, pond_app, "export_reports")
         if format == "json":
-            return pond_app.get_overview(user["farm_id"])
+            return pond_app.get_overview(user["farm_id"], user["permissions"])
         csv_data = pond_app.export_report_csv(user["farm_id"])
         return Response(
             csv_data,

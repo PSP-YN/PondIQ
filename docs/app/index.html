@@ -517,7 +517,14 @@
 
     function renderTabs() {
       const bar = document.getElementById("tab-bar");
-      const visibleTabs = TABS.filter((t) => t.id !== "access" || hasPerm("manage_users"));
+      const tabPermissions = {
+        handovers: "create_handover",
+        devices: "view_devices",
+        reports: "view_reports",
+        integrator: "ingest_telemetry",
+        access: "manage_users",
+      };
+      const visibleTabs = TABS.filter((t) => !tabPermissions[t.id] || hasPerm(tabPermissions[t.id]));
       if (!visibleTabs.some((t) => t.id === appState.activeTab)) appState.activeTab = "ponds";
       bar.innerHTML = visibleTabs.map(
         (t) => `<button type="button" class="tab-btn ${appState.activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`
