@@ -70,3 +70,8 @@ PondIQ compares each observation timestamp with the latest previously retained n
 ### Telemetry transaction boundary
 
 A telemetry ingest and its operational side effects are one database transaction. SQLite begins with `BEGIN IMMEDIATE` so separate local processes serialize pond-state decisions; PostgreSQL locks the target pond row with `FOR UPDATE` so independent API workers serialize updates for the same pond. Reading persistence, pond state, device heartbeat, command/alert records, and audit events commit together. An exception rolls the transaction back; a later request must not commit partial work from the failed ingest. SQLite rollback and two-connection ordering are covered by automated tests. PostgreSQL rollback and two-worker row-lock ordering have also passed against a disposable PostgreSQL 16 instance; the hosted Neon service still requires its own release-gate verification.
+
+
+### Device sequence-idempotency policy
+
+A supplied `(device_id, sequence_id)` is an idempotency key. A replay whose compact canonical JSON payload hash matches the stored `payload_sha256` returns the original reading without repeating side effects. Reusing that key with a different payload returns HTTP 409 with code `SEQUENCE_REUSE_CONFLICT`; it does not overwrite the original reading or change pond state. The SHA-256 value is an integrity comparison, not a digital signature or proof of device authenticity.

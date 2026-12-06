@@ -121,6 +121,35 @@ class TestPostgresPersistence(unittest.TestCase):
         finally:
             app.close()
 
+    def test_postgres_rejects_sequence_reuse_with_different_payload(self):
+        app = PondIQApp(db_path=DATABASE_URL, seed=False)
+        app.actuation_enabled = False
+        sequence_id = "pg-sequence-conflict-" + uuid.uuid4().hex
+        try:
+            status, accepted = app.ingest_telemetry(
+                {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.1,
+                 "source": "POSTGRES_SEQUENCE_TEST", "sequence_id": sequence_id},
+                "postgres-test", "integrator",
+            )
+            self.assertEqual(status, 200)
+            pond_before = dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+            status, conflict = app.ingest_telemetry(
+                {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.0,
+                 "source": "POSTGRES_SEQUENCE_TEST", "sequence_id": sequence_id},
+                "postgres-test", "integrator",
+            )
+            self.assertEqual(status, 409)
+            self.assertEqual(conflict["code"], "SEQUENCE_REUSE_CONFLICT")
+            self.assertEqual(dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone()), pond_before)
+            stored = app.conn.execute(
+                "SELECT do_mg_l, payload_sha256 FROM readings WHERE device_id='dev-esp32-01' AND sequence_id = ?",
+                (sequence_id,),
+            ).fetchone()
+            self.assertEqual(stored["do_mg_l"], accepted["reading"]["do_mg_l"])
+            self.assertEqual(stored["payload_sha256"], accepted["reading"]["payload_sha256"])
+        finally:
+            app.close()
+
     def test_concurrent_postgres_workers_serialize_same_pond_observations(self):
         pond_id = "pg-order-" + uuid.uuid4().hex[:12]
         code = "PG-" + uuid.uuid4().hex[:8]

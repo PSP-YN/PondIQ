@@ -214,6 +214,27 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertIn("RECOVERY_VERIFIED", audit_types)
         self.assertIn("SHIFT_HANDOVER", audit_types)
 
+    def test_api_rejects_sequence_id_reuse_with_different_payload(self):
+        token = self._login("integrator")
+        headers = {"Authorization": f"Bearer {token}"}
+        payload = {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.1,
+                   "source": "API_SEQUENCE_TEST", "sequence_id": "api-sequence-conflict-1"}
+        status, accepted = self._request("POST", "/api/telemetry", payload, headers)
+        self.assertEqual(status, 200)
+        status, conflict = self._request(
+            "POST", "/api/telemetry", {**payload, "do_mg_l": 2.0}, headers
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["code"], "SEQUENCE_REUSE_CONFLICT")
+        status, overview = self._request("GET", "/api/overview", headers=headers)
+        self.assertEqual(status, 200)
+        pond = next(item for item in overview["ponds"] if item["id"] == "pond-01")
+        self.assertEqual(pond["current_do"], 6.1)
+        self.assertEqual(pond["last_reading_at"], accepted["reading"]["observed_at"])
+        self.assertEqual(self.app.conn.execute(
+            "SELECT COUNT(*) FROM readings WHERE sequence_id='api-sequence-conflict-1'"
+        ).fetchone()[0], 1)
+
     def test_out_of_order_telemetry_is_exposed_without_changing_authenticated_overview_state(self):
         token = self._login("integrator")
         headers = {"Authorization": f"Bearer {token}"}

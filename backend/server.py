@@ -726,6 +726,9 @@ class PondIQApp:
         pond_id = payload.get("pond_id")
         if not pond_id:
             return 400, {"error": "pond_id is required"}
+        raw_hash = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest()
 
         with self.lock, self.conn:
             if not getattr(self.conn, "is_postgres", False):
@@ -807,6 +810,20 @@ class PondIQApp:
                     stored = device_row[field]
                     if stored and incoming and stored != incoming:
                         return 409, {"error": f"{field} does not match the registered sensor identity"}
+            if sequence_id and device_id:
+                duplicate = self.conn.execute(
+                    "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
+                    (device_id, sequence_id),
+                ).fetchone()
+                if duplicate:
+                    if duplicate["payload_sha256"] and duplicate["payload_sha256"] != raw_hash:
+                        return 409, {
+                            "error": "sequence_id was already used with a different telemetry payload",
+                            "code": "SEQUENCE_REUSE_CONFLICT",
+                        }
+                    return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
+
+            if canonical_observation and device_row:
                 self.conn.execute(
                     """UPDATE devices SET
                         sensor_vendor = COALESCE(sensor_vendor, ?),
@@ -817,13 +834,6 @@ class PondIQApp:
                     (identity["sensor_vendor"], identity["sensor_model"], identity["sensor_serial"],
                      identity["sensor_interface"], device_id),
                 )
-            if sequence_id and device_id:
-                duplicate = self.conn.execute(
-                    "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
-                    (device_id, sequence_id),
-                ).fetchone()
-                if duplicate:
-                    return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
 
             # Pond state is shared by its devices, so order observations at pond scope.
             # Retain delayed packets as evidence without moving operational state backwards.
@@ -934,7 +944,6 @@ class PondIQApp:
                     else ("VERIFIED" if calibration["verification_status"] == "VERIFIED" and not_expired
                           else "RECORDED_UNVERIFIED")
                 )
-            raw_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()
             insert_sql = """
                 INSERT INTO readings (
                     pond_id, device_id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm,
@@ -960,7 +969,14 @@ class PondIQApp:
                     "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
                     (device_id, sequence_id),
                 ).fetchone()
-                return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
+                if duplicate and duplicate["payload_sha256"] and duplicate["payload_sha256"] != raw_hash:
+                    return 409, {
+                        "error": "sequence_id was already used with a different telemetry payload",
+                        "code": "SEQUENCE_REUSE_CONFLICT",
+                    }
+                if duplicate:
+                    return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
+                raise RuntimeError("Telemetry sequence conflict occurred but the original reading could not be loaded")
 
             if not out_of_order:
                 self.conn.execute(

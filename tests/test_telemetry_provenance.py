@@ -133,7 +133,7 @@ class TestTelemetryProvenance(unittest.TestCase):
         self.assertEqual(status, 200)
         readings_before = self.app.conn.execute("SELECT COUNT(*) FROM readings WHERE sequence_id='seq-replay-1'").fetchone()[0]
         status, replay = self.app.ingest_telemetry(
-            {"pond_id": "pond-01", "do_mg_l": 9.0, "sequence_id": "seq-replay-1", "source": "TEST_PROBE"},
+            {"pond_id": "pond-01", "do_mg_l": 2.2, "sequence_id": "seq-replay-1", "source": "TEST_PROBE"},
             "probe-01", "integrator",
         )
         readings_after = self.app.conn.execute("SELECT COUNT(*) FROM readings WHERE sequence_id='seq-replay-1'").fetchone()[0]
@@ -219,7 +219,7 @@ class TestTelemetryProvenance(unittest.TestCase):
         }
         pond_before = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
         status, replay = self.app.ingest_telemetry(
-            {"pond_id": "pond-01", "do_mg_l": 9.0, "sequence_id": "seq-replay-effects-1", "source": "TEST_PROBE"},
+            {"pond_id": "pond-01", "do_mg_l": 2.2, "sequence_id": "seq-replay-effects-1", "source": "TEST_PROBE"},
             "probe-01", "integrator",
         )
         self.assertEqual(status, 200)
@@ -228,6 +228,28 @@ class TestTelemetryProvenance(unittest.TestCase):
         for table, count in before.items():
             self.assertEqual(self.app.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], count)
         self.assertEqual(dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone()), pond_before)
+
+    def test_sequence_id_reuse_with_different_payload_is_rejected(self):
+        status, first = self.ingest(sequence_id="seq-payload-conflict-1")
+        self.assertEqual(status, 200)
+        pond_before = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        counts_before = {
+            table: self.app.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("readings", "alerts", "commands", "audit_logs")
+        }
+
+        status, conflict = self.app.ingest_telemetry(
+            {"pond_id": "pond-01", "do_mg_l": 8.0, "sequence_id": "seq-payload-conflict-1", "source": "TEST_PROBE"},
+            "probe-01", "integrator",
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["code"], "SEQUENCE_REUSE_CONFLICT")
+        self.assertEqual(dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone()), pond_before)
+        for table, count in counts_before.items():
+            self.assertEqual(self.app.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], count)
+        self.assertEqual(first["reading"]["payload_sha256"], self.app.conn.execute(
+            "SELECT payload_sha256 FROM readings WHERE sequence_id='seq-payload-conflict-1'"
+        ).fetchone()["payload_sha256"])
 
     def test_seeded_demo_readings_are_explicitly_synthetic(self):
         row = self.app.conn.execute(
