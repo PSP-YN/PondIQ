@@ -13,6 +13,8 @@ services:
         value: production
       - key: PONDIQ_ALLOWED_ORIGINS
         value: https://pondiq.vercel.app
+      - key: PONDIQ_TRUST_RENDER_CLIENT_IP
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: PONDIQ_REDIS_URL
