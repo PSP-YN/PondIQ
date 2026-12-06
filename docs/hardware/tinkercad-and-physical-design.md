@@ -55,7 +55,7 @@ The current firmware proof-of-concept does not implement this full sensor stack.
 7. Add labels for each component and use the design's front-panel cutouts for the display and indicators. A transparent cover is a visual presentation choice; it does not establish an IP rating.
 8. Capture an overall pond-side view, an enclosure-front view, and an exploded/interior view for the project presentation.
 
-The SCAD model is a dimensioned starting envelope, not a certified enclosure. Check the actual selected ESP32 board, glands, display, connectors, thermal load, bend radii, mounting loads, and ingress-protection requirements before fabrication.
+For a whole-system presentation, also import hardware/cad/pondiq_pond_installation.scad as one reduced-scale STL. It shows the pond water volume, pole-mounted controller, four probe placeholders below the water surface, cable representations, aerator placeholder, and optional solar panel. Use the separate enclosure model when you need a closer interior/exploded view.\n\nThe SCAD model is a dimensioned starting envelope, not a certified enclosure. Check the actual selected ESP32 board, glands, display, connectors, thermal load, bend radii, mounting loads, and ingress-protection requirements before fabrication.
 
 ## Tinkercad Circuits: optional logic-only demonstration
 
