@@ -586,7 +586,7 @@
           const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
           const readingHistory = Array.isArray(p.recent_readings) ? p.recent_readings : [];
           const latestReceived = readingHistory.length ? readingHistory[readingHistory.length - 1] : null;
-          const latest = [...readingHistory].reverse().find((reading) => reading.quality_status !== "OUT_OF_ORDER") || null;
+          const latest = p.latest_accepted_reading || [...readingHistory].reverse().find((reading) => reading.quality_status !== "OUT_OF_ORDER") || null;
           const outOfOrderCount = readingHistory.filter((reading) => reading.quality_status === "OUT_OF_ORDER").length;
           const source = escapeHtml(latest?.source || "source not recorded");
           const quality = escapeHtml(latest?.quality_status || "UNKNOWN");

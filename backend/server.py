@@ -598,6 +598,20 @@ class PondIQApp:
                     ).fetchall()
                 )
                 p["recent_readings"] = list(reversed(recent))
+                latest_accepted = self.conn.execute(
+                    """SELECT id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm, valid,
+                              validation_reason, risk_status, aerator_commanded,
+                              aerator_feedback, source, recorded_at, observed_at,
+                              received_at, observed_at_source, measurement_unit,
+                              quality_status, quality_flags, calibration_status,
+                              sequence_id, payload_sha256
+                       FROM readings
+                       WHERE pond_id = ? AND quality_status != 'OUT_OF_ORDER'
+                       ORDER BY observed_at DESC, id DESC
+                       LIMIT 1""",
+                    (p["id"],),
+                ).fetchone()
+                p["latest_accepted_reading"] = dict(latest_accepted) if latest_accepted else None
 
             alerts = self._rows_to_dicts(
                 self.conn.execute(

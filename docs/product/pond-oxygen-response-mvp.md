@@ -75,3 +75,8 @@ A telemetry ingest and its operational side effects are one database transaction
 ### Device sequence-idempotency policy
 
 A supplied `(device_id, sequence_id)` is an idempotency key. A replay whose compact canonical JSON payload hash matches the stored `payload_sha256` returns the original reading without repeating side effects. Reusing that key with a different payload returns HTTP 409 with code `SEQUENCE_REUSE_CONFLICT`; it does not overwrite the original reading or change pond state. The SHA-256 value is an integrity comparison, not a digital signature or proof of device authenticity.
+
+
+### Operations overview read model
+
+The overview API keeps the rolling 24-event reading history separate from `latest_accepted_reading`. The latter is selected from the latest non-`OUT_OF_ORDER` observation and remains available even when rejected packets fill the entire recent-history window. The dashboard uses that accepted reading for source, quality, and calibration metadata while retaining rejected packets as visible history markers.

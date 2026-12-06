@@ -74,6 +74,7 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
     def test_dashboard_distinguishes_out_of_order_history_from_latest_accepted_reading(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("p.latest_accepted_reading ||", html)
         shared = (root / "docs" / "assets" / "shared.js").read_text(encoding="utf-8")
         self.assertIn('reading.quality_status !== "OUT_OF_ORDER"', html)
         self.assertIn('latestReceived?.quality_status === "OUT_OF_ORDER"', html)

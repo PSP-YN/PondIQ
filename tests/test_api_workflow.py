@@ -214,6 +214,39 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertIn("RECOVERY_VERIFIED", audit_types)
         self.assertIn("SHIFT_HANDOVER", audit_types)
 
+    def test_overview_preserves_latest_accepted_reading_after_out_of_order_history_fills_window(self):
+        token = self._login("integrator")
+        headers = {"Authorization": f"Bearer {token}"}
+        status, accepted = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.3,
+             "source": "API_HISTORY_WINDOW_TEST", "sequence_id": "api-overview-latest-accepted"},
+            headers,
+        )
+        self.assertEqual(status, 200)
+        old_anchor = datetime.now(timezone.utc) - timedelta(minutes=10)
+        for index in range(30):
+            observed_at = (old_anchor - timedelta(seconds=index)).isoformat().replace("+00:00", "Z")
+            status, rejected = self._request(
+                "POST", "/api/telemetry",
+                {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.0,
+                 "source": "API_HISTORY_WINDOW_TEST", "sequence_id": f"api-overview-out-of-order-{index}",
+                 "observed_at": observed_at},
+                headers,
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(rejected["out_of_order"])
+
+        status, overview = self._request("GET", "/api/overview", headers=headers)
+        self.assertEqual(status, 200)
+        pond = next(item for item in overview["ponds"] if item["id"] == "pond-01")
+        self.assertEqual(len(pond["recent_readings"]), 24)
+        self.assertTrue(all(row["quality_status"] == "OUT_OF_ORDER" for row in pond["recent_readings"]))
+        self.assertEqual(pond["current_do"], 6.3)
+        self.assertEqual(pond["latest_accepted_reading"]["do_mg_l"], 6.3)
+        self.assertEqual(pond["latest_accepted_reading"]["sequence_id"], "api-overview-latest-accepted")
+        self.assertEqual(pond["latest_accepted_reading"]["observed_at"], accepted["reading"]["observed_at"])
+
     def test_api_rejects_sequence_id_reuse_with_different_payload(self):
         token = self._login("integrator")
         headers = {"Authorization": f"Bearer {token}"}
