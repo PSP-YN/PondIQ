@@ -231,7 +231,29 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             return {"type": "http.request", "body": request._body, "more_body": False}
 
         request._receive = replay_body
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            pond_app_for_transaction = api.state.pond_app
+            if pond_app_for_transaction is not None and getattr(
+                pond_app_for_transaction.conn, "is_postgres", False
+            ):
+                with pond_app_for_transaction.lock:
+                    pond_app_for_transaction.conn.rollback()
+            raise
+
+        pond_app_for_transaction = api.state.pond_app
+        if pond_app_for_transaction is not None and getattr(
+            pond_app_for_transaction.conn, "is_postgres", False
+        ):
+            # psycopg starts a transaction for reads as well as writes. Close it at
+            # the request boundary so idle requests do not retain stale snapshots.
+            with pond_app_for_transaction.lock:
+                if response.status_code < 400:
+                    pond_app_for_transaction.conn.commit()
+                else:
+                    pond_app_for_transaction.conn.rollback()
+
         response.headers["X-Request-ID"] = request_id
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
