@@ -71,6 +71,14 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_calibration_table_marks_expired_verified_evidence_as_expired(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('c.verification_status === "VERIFIED" && c.expires_at', html)
+        self.assertIn('expired ? "EXPIRED"', html)
+        self.assertIn('!Number.isFinite(expiryTime)', html)
+        self.assertIn('Calibration expiry has passed', html)
+
     def test_dashboard_distinguishes_out_of_order_history_from_latest_accepted_reading(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")

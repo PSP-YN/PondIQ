@@ -957,11 +957,12 @@ class PondIQApp:
                         not_expired = expiry_dt.tzinfo is not None and expiry_dt >= datetime.now(timezone.utc)
                     except ValueError:
                         not_expired = False
-                calibration_status = (
-                    "SYNTHETIC" if calibration["verification_status"] == "SYNTHETIC"
-                    else ("VERIFIED" if calibration["verification_status"] == "VERIFIED" and not_expired
-                          else "RECORDED_UNVERIFIED")
-                )
+                if calibration["verification_status"] == "SYNTHETIC":
+                    calibration_status = "SYNTHETIC"
+                elif calibration["verification_status"] == "VERIFIED":
+                    calibration_status = "VERIFIED" if not_expired else "EXPIRED"
+                else:
+                    calibration_status = "RECORDED_UNVERIFIED"
             insert_sql = """
                 INSERT INTO readings (
                     pond_id, device_id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm,

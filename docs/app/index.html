@@ -1122,19 +1122,23 @@
             </thead>
             <tbody>
               ${cals
-                .map(
-                  (c) => `<tr>
-                    <td class="mono">${c.hardware_id}</td>
-                    <td>${c.pond_code}</td>
-                    <td>${c.parameter}</td>
+                .map((c) => {
+                  const expiryTime = c.expires_at ? Date.parse(c.expires_at) : null;
+                  const expired = c.verification_status === "VERIFIED" && c.expires_at && (!Number.isFinite(expiryTime) || expiryTime < Date.now());
+                  const evidenceStatus = expired ? "EXPIRED" : (c.verification_status || "RECORDED_UNVERIFIED");
+                  const evidenceClass = evidenceStatus === "VERIFIED" ? "badge-normal" : "badge-warning";
+                  return `<tr>
+                    <td class="mono">${escapeHtml(c.hardware_id)}</td>
+                    <td>${escapeHtml(c.pond_code)}</td>
+                    <td>${escapeHtml(c.parameter)}</td>
                     <td class="mono">${c.offset_value >= 0 ? "+" : ""}${c.offset_value}</td>
-                    <td><span class="badge ${c.verification_status === "VERIFIED" ? "badge-normal" : "badge-warning"}">${escapeHtml(c.verification_status || "RECORDED_UNVERIFIED")}</span></td>
+                    <td><span class="badge ${evidenceClass}" title="${expired ? "Calibration expiry has passed" : "Calibration evidence status"}">${escapeHtml(evidenceStatus)}</span></td>
                     <td class="xs">${escapeHtml(c.reference_instrument_id || "Not supplied")}</td>
                     <td class="xs">${escapeHtml(c.method || "Not supplied")}</td>
                     <td>${escapeHtml(c.performed_by)}</td>
                     <td class="xs muted">${escapeHtml(c.notes || "")}</td>
-                  </tr>`
-                )
+                  </tr>`;
+                })
                 .join("")}
             </tbody>
           </table>

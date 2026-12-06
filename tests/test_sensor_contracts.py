@@ -1,7 +1,7 @@
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -198,6 +198,36 @@ class TestSensorIngestion(unittest.TestCase):
         status, result = self.app.ingest_telemetry(payload, "gateway", "integrator")
         self.assertEqual(status, 409)
         self.assertIn("sensor_serial", result["error"])
+
+    def _record_and_apply_calibration(self, verification_status, expires_at, sequence_id):
+        user = {"display_name": "Technician", "role": "technician"}
+        status, record = self.app.record_calibration({
+            "device_id": "dev-esp32-01", "reference_value": 8.0, "measured_value": 7.9,
+            "expires_at": expires_at,
+        }, user)
+        self.assertEqual(status, 201, record)
+        self.app.conn.execute(
+            "UPDATE calibrations SET verification_status = ? WHERE id = ?",
+            (verification_status, record["id"]),
+        )
+        self.app.conn.commit()
+        payload = observation(sequence_id=sequence_id,
+                              observed_at=(datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")))
+        status, result = self.app.ingest_telemetry(payload, "gateway", "integrator")
+        self.assertEqual(status, 200, result)
+        return result["reading"]["calibration_status"]
+
+    def test_calibration_record_remains_unverified_in_telemetry_until_verified(self):
+        self.assertEqual(self._record_and_apply_calibration("RECORDED_UNVERIFIED", None, "cal-unverified-1"),
+                         "RECORDED_UNVERIFIED")
+
+    def test_expired_verified_calibration_is_distinguished_from_unverified(self):
+        expiry = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat().replace("+00:00", "Z")
+        self.assertEqual(self._record_and_apply_calibration("VERIFIED", expiry, "cal-expired-1"), "EXPIRED")
+
+    def test_current_verified_calibration_is_reported_verified(self):
+        expiry = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
+        self.assertEqual(self._record_and_apply_calibration("VERIFIED", expiry, "cal-current-1"), "VERIFIED")
 
     def test_seed_calibrations_are_explicitly_synthetic(self):
         rows = self.app.conn.execute(

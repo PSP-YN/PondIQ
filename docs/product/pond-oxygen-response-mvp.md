@@ -90,3 +90,8 @@ Authenticated requests resolve the user's current farm membership and role; perm
 ### Audit-coupled write atomicity
 
 Operator actions that mutate pond configuration or command state, acknowledge/resolve alerts, record corrective actions or calibrations, register devices, rotate/revoke credentials, and create handovers execute inside a database transaction with their audit event. If audit persistence fails, the operational mutation is rolled back rather than left pending for a later request to commit. Failure-injection coverage currently exercises telemetry, calibration, credentials, membership changes, and session revocation; other audited workflows share the same transaction boundary and remain candidates for additional targeted failure tests.
+
+
+### Calibration evidence status
+
+A technician-entered calibration is always `RECORDED_UNVERIFIED`; it is not promoted by the act of saving. Only an independently verified record may carry `VERIFIED`. If a verified record's explicit expiry has passed or is malformed, telemetry reports `EXPIRED` rather than silently downgrading it to an ordinary unverified record, and the operations table displays an expiry warning. Synthetic seed records remain `SYNTHETIC`. No calibration due date is invented when an expiry is absent.
