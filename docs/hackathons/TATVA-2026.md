@@ -7,7 +7,7 @@
 
 **Category:** Software Development · Open Problem Statement · Individual
 
-- **Official event:** https://unstop.com/o/9sLW7l8
+- **Official event:** https://unstop.com/p/tatva-hackathon-2026-devharbour-1787978
 - **Live demo:** https://pondproof-tatva-2026.vercel.app (legacy PondIQ alias retained)
 - **Simulator:** https://pondproof-tatva-2026.vercel.app/simulator/
 - **Protected operations app (account required):** https://pondproof-tatva-2026.vercel.app/app/
