@@ -467,12 +467,46 @@ def _migration_3_reading_provenance(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_readings_device_sequence ON readings(device_id, sequence_id)")
 
 
+def _migration_4_sensor_identity_and_calibration_evidence(conn: sqlite3.Connection) -> None:
+    """Persist vendor-neutral sensor identity and evidence-backed calibration metadata."""
+    device_columns = _table_columns(conn, "devices")
+    device_additions = {
+        "sensor_vendor": "TEXT",
+        "sensor_model": "TEXT",
+        "sensor_serial": "TEXT",
+        "sensor_interface": "TEXT",
+    }
+    for name, definition in device_additions.items():
+        if name not in device_columns:
+            conn.execute(f"ALTER TABLE devices ADD COLUMN {name} {definition}")
+
+    calibration_columns = _table_columns(conn, "calibrations")
+    calibration_additions = {
+        "method": "TEXT",
+        "reference_instrument_id": "TEXT",
+        "uncertainty_mg_l": "REAL",
+        "temperature_c": "REAL",
+        "expires_at": "TEXT",
+        "evidence_ref": "TEXT",
+        "verification_status": "TEXT NOT NULL DEFAULT 'RECORDED_UNVERIFIED'",
+    }
+    for name, definition in calibration_additions.items():
+        if name not in calibration_columns:
+            conn.execute(f"ALTER TABLE calibrations ADD COLUMN {name} {definition}")
+    # Demo fixtures are not field evidence and must never appear as verified calibration.
+    conn.execute("""
+        UPDATE calibrations SET verification_status = 'SYNTHETIC'
+        WHERE device_id LIKE 'dev-esp32-0%'
+    """)
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (1, "Baseline schema and legacy data upgrades", _migration_1_baseline),
     (2, "Downgrade unverified actuator feedback claims", _migration_2_unverified_actuator_feedback),
     (3, "Add immutable-reading provenance and device sequence idempotency", _migration_3_reading_provenance),
+    (4, "Add sensor identity and calibration evidence provenance", _migration_4_sensor_identity_and_calibration_evidence),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -899,8 +933,10 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
 
         conn.execute(
             """
-            INSERT INTO calibrations (device_id, pond_id, parameter, offset_value, reference_value, measured_value, performed_by, notes, calibrated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO calibrations (
+                device_id, pond_id, parameter, offset_value, reference_value, measured_value,
+                performed_by, notes, calibrated_at, verification_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNTHETIC')
             """,
             (
                 device_id,

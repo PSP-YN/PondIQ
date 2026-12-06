@@ -52,6 +52,40 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_existing_v3_database_upgrades_sensor_metadata_and_marks_seed_calibration_synthetic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "v3.db"
+            released_migrations = database.MIGRATIONS
+            with patch.object(database, "MIGRATIONS", released_migrations[:-1]):
+                legacy = init_db(path, seed=False)
+                try:
+                    self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 3)
+                    columns = database._table_columns(legacy, "calibrations")
+                    self.assertNotIn("verification_status", columns)
+                    legacy.execute("PRAGMA foreign_keys = OFF")
+                    legacy.execute(
+                        """INSERT INTO calibrations (
+                            device_id, pond_id, parameter, offset_value, reference_value,
+                            measured_value, performed_by, notes, calibrated_at
+                        ) VALUES ('dev-esp32-01', 'pond-01', 'DO (mg/L)', 0.1, 8.0, 7.9,
+                                  'Seed technician', 'Legacy synthetic fixture', '2026-12-01T00:00:00Z')"""
+                    )
+                    legacy.commit()
+                finally:
+                    legacy.close()
+
+            upgraded = init_db(path, seed=False)
+            try:
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 4)
+                self.assertIn("sensor_vendor", database._table_columns(upgraded, "devices"))
+                self.assertIn("evidence_ref", database._table_columns(upgraded, "calibrations"))
+                statuses = upgraded.execute(
+                    "SELECT DISTINCT verification_status FROM calibrations WHERE device_id LIKE 'dev-esp32-0%'"
+                ).fetchall()
+                self.assertEqual({row["verification_status"] for row in statuses}, {"SYNTHETIC"})
+            finally:
+                upgraded.close()
+
     def test_reopening_database_does_not_duplicate_migration_record(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "pondiq.db"

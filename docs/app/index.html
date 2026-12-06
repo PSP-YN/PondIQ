@@ -989,10 +989,19 @@
                   <input name="measured_value" type="number" step="0.01" value="8.05" ${canCal ? "" : "disabled"} />
                 </div>
               </div>
+              <div class="grid grid-2" style="gap:0.65rem;">
+                <div><label>Calibration Method</label><input name="method" placeholder="Two-point / air-saturation check" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Reference Instrument ID</label><input name="reference_instrument_id" placeholder="Reference meter serial" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Uncertainty (mg/L)</label><input name="uncertainty_mg_l" type="number" min="0" max="30" step="0.001" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Calibration Temperature (°C)</label><input name="temperature_c" type="number" min="-5" max="60" step="0.1" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Expiry (local time)</label><input name="expires_at" type="datetime-local" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Evidence Reference</label><input name="evidence_ref" placeholder="Logbook / certificate / file reference" ${canCal ? "" : "disabled"} /></div>
+              </div>
               <div>
                 <label>Calibration Notes</label>
                 <input name="notes" value="Cleaned optical cap and verified zero-DO check" ${canCal ? "" : "disabled"} />
               </div>
+              <p class="xs muted">Saving creates a RECORDED_UNVERIFIED entry. An operator-submitted record is not proof of calibration; independent verification is not yet enabled.</p>
               <button class="btn btn-primary btn-sm" type="submit" ${canCal ? "" : "disabled"}>Save Calibration Record</button>
             </form>
           </div>
@@ -1041,21 +1050,25 @@
         <div class="table-wrap mb-2">
           <table>
             <thead>
-              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Latest calibration</th><th>Key actions</th></tr>
+              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Sensor identity</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Latest calibration evidence</th><th>Key actions</th></tr>
             </thead>
             <tbody>
               ${devices
                 .map(
                   (d) => {
                     const latestCalibration = cals.find((calibration) => calibration.device_id === d.id);
+                    const calibrationState = latestCalibration?.verification_status || "NO RECORD";
+                    const sensorIdentity = [d.sensor_vendor, d.sensor_model, d.sensor_serial, d.sensor_interface]
+                      .filter(Boolean).map(escapeHtml);
                     return `<tr>
-                    <td class="mono"><strong>${d.hardware_id}</strong></td>
-                    <td>${d.pond_code} · ${d.pond_name}</td>
-                    <td class="xs muted">${d.protocol}</td>
-                    <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
-                    <td><span class="badge ${d.credential_status === "ACTIVE" ? "badge-normal" : "badge-warning"}">${d.credential_status || "UNKNOWN"}</span></td>
+                    <td class="mono"><strong>${escapeHtml(d.hardware_id)}</strong></td>
+                    <td>${escapeHtml(d.pond_code)} · ${escapeHtml(d.pond_name)}</td>
+                    <td class="xs muted">${escapeHtml(d.protocol)}</td>
+                    <td class="xs">${sensorIdentity.length ? sensorIdentity.join("<br>") : '<span class="muted">Not identified</span>'}</td>
+                    <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${escapeHtml(d.status)}</span></td>
+                    <td><span class="badge ${d.credential_status === "ACTIVE" ? "badge-normal" : "badge-warning"}">${escapeHtml(d.credential_status || "UNKNOWN")}</span></td>
                     <td class="xs muted">${formatTimeShort(d.last_heartbeat)}</td>
-                    <td><span class="badge ${latestCalibration ? "badge-normal" : "badge-warning"}">${latestCalibration ? formatTimeShort(latestCalibration.calibrated_at) : "No recent record"}</span></td>
+                    <td><span class="badge ${calibrationState === "VERIFIED" ? "badge-normal" : "badge-warning"}">${escapeHtml(calibrationState)}</span><div class="xs muted">${latestCalibration ? formatTimeShort(latestCalibration.calibrated_at) : "No record"}</div></td>
                     <td>
                       <div class="flex flex-wrap gap-1">
                         <button class="btn btn-sm" type="button" data-device-rotate="${d.id}" ${canReg ? "" : "disabled"}>Rotate key</button>
@@ -1073,7 +1086,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Device</th><th>Pond</th><th>Parameter</th><th>Offset</th><th>By</th><th>Notes</th></tr>
+              <tr><th>Device</th><th>Pond</th><th>Parameter</th><th>Offset</th><th>Evidence status</th><th>Reference instrument</th><th>Method</th><th>By</th><th>Notes</th></tr>
             </thead>
             <tbody>
               ${cals
@@ -1083,8 +1096,11 @@
                     <td>${c.pond_code}</td>
                     <td>${c.parameter}</td>
                     <td class="mono">${c.offset_value >= 0 ? "+" : ""}${c.offset_value}</td>
-                    <td>${c.performed_by}</td>
-                    <td class="xs muted">${c.notes || ""}</td>
+                    <td><span class="badge ${c.verification_status === "VERIFIED" ? "badge-normal" : "badge-warning"}">${escapeHtml(c.verification_status || "RECORDED_UNVERIFIED")}</span></td>
+                    <td class="xs">${escapeHtml(c.reference_instrument_id || "Not supplied")}</td>
+                    <td class="xs">${escapeHtml(c.method || "Not supplied")}</td>
+                    <td>${escapeHtml(c.performed_by)}</td>
+                    <td class="xs muted">${escapeHtml(c.notes || "")}</td>
                   </tr>`
                 )
                 .join("")}
@@ -1115,9 +1131,15 @@
               reference_value: Number(fd.get("reference_value")),
               measured_value: Number(fd.get("measured_value")),
               notes: fd.get("notes"),
+              method: fd.get("method"),
+              reference_instrument_id: fd.get("reference_instrument_id"),
+              uncertainty_mg_l: fd.get("uncertainty_mg_l") === "" ? null : Number(fd.get("uncertainty_mg_l")),
+              temperature_c: fd.get("temperature_c") === "" ? null : Number(fd.get("temperature_c")),
+              expires_at: fd.get("expires_at") ? new Date(fd.get("expires_at")).toISOString() : null,
+              evidence_ref: fd.get("evidence_ref"),
             }),
           });
-          showToast("Calibration logged & device status set ONLINE.");
+          showToast("Calibration record saved as unverified evidence.");
           await loadOverview();
         } catch (err) {
           showToast(err.message, "error");

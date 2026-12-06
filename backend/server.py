@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import mimetypes
+import math
 import os
 import re
 import secrets
@@ -27,6 +28,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 from backend.control_logic import evaluate_pond_control
+from backend.sensors import ObservationError, normalize_observation_payload
 from backend.database import (
     DEFAULT_DB_PATH,
     ROLE_PERMISSIONS,
@@ -617,6 +619,7 @@ class PondIQApp:
                     """
                     SELECT d.id, d.pond_id, d.hardware_id, d.device_type, d.protocol,
                            d.firmware_version, d.status, d.last_heartbeat, d.created_at,
+                           d.sensor_vendor, d.sensor_model, d.sensor_serial, d.sensor_interface,
                            CASE WHEN COALESCE(d.api_key_hash, '') != '' THEN 'ACTIVE' ELSE 'REVOKED' END AS credential_status,
                            p.code AS pond_code, p.name AS pond_name
                     FROM devices d
@@ -714,6 +717,12 @@ class PondIQApp:
         actor_name: str,
         actor_role: str,
     ) -> tuple[int, dict[str, Any]]:
+        canonical_observation = "schema_version" in payload
+        if canonical_observation:
+            try:
+                payload = normalize_observation_payload(payload)
+            except ObservationError as exc:
+                return 400, {"error": str(exc)}
         pond_id = payload.get("pond_id")
         if not pond_id:
             return 400, {"error": "pond_id is required"}
@@ -730,7 +739,8 @@ class PondIQApp:
             temp_c = payload.get("temp_c", pond["current_temp"])
             ph = payload.get("ph", pond["current_ph"])
             tds_ppm = payload.get("tds_ppm", pond["current_tds"])
-            fault_injected = bool(payload.get("fault_injected", False))
+            sensor_quality = str(payload.get("sensor_quality") or "UNSPECIFIED").upper()
+            fault_injected = bool(payload.get("fault_injected", False) or sensor_quality == "BAD")
             source = str(payload.get("source") or "API_INGEST")[:64]
             mode = str(payload.get("mode") or pond["mode"]).upper()
             manual_target = payload.get("manual_aerator_on")
@@ -762,10 +772,45 @@ class PondIQApp:
             received_dt = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
             observed_dt = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
             age_seconds = max(0.0, (received_dt - observed_dt).total_seconds())
-            device_row = self.conn.execute(
-                "SELECT id FROM devices WHERE pond_id = ? LIMIT 1", (pond["id"],)
-            ).fetchone()
-            device_id = payload.get("device_id") or (device_row["id"] if device_row else None)
+            requested_device_id = payload.get("device_id")
+            if requested_device_id:
+                device_row = self.conn.execute(
+                    "SELECT id, pond_id, sensor_vendor, sensor_model, sensor_serial, sensor_interface FROM devices WHERE id = ?",
+                    (requested_device_id,),
+                ).fetchone()
+                if not device_row or device_row["pond_id"] != pond["id"]:
+                    return 404, {"error": "Device not found for this pond"}
+            else:
+                if canonical_observation:
+                    return 400, {"error": "device_id is required for canonical sensor observations"}
+                device_row = self.conn.execute(
+                    "SELECT id, pond_id, sensor_vendor, sensor_model, sensor_serial, sensor_interface FROM devices WHERE pond_id = ? LIMIT 1",
+                    (pond["id"],),
+                ).fetchone()
+            device_id = requested_device_id or (device_row["id"] if device_row else None)
+            if canonical_observation and not device_row:
+                return 404, {"error": "A registered device is required for canonical sensor observations"}
+            if canonical_observation and device_row:
+                identity = {
+                    "sensor_vendor": payload.get("sensor_vendor"),
+                    "sensor_model": payload.get("sensor_model"),
+                    "sensor_serial": payload.get("sensor_serial"),
+                    "sensor_interface": payload.get("sensor_interface"),
+                }
+                for field, incoming in identity.items():
+                    stored = device_row[field]
+                    if stored and incoming and stored != incoming:
+                        return 409, {"error": f"{field} does not match the registered sensor identity"}
+                self.conn.execute(
+                    """UPDATE devices SET
+                        sensor_vendor = COALESCE(sensor_vendor, ?),
+                        sensor_model = COALESCE(sensor_model, ?),
+                        sensor_serial = COALESCE(sensor_serial, ?),
+                        sensor_interface = COALESCE(sensor_interface, ?)
+                    WHERE id = ?""",
+                    (identity["sensor_vendor"], identity["sensor_model"], identity["sensor_serial"],
+                     identity["sensor_interface"], device_id),
+                )
             if sequence_id and device_id:
                 duplicate = self.conn.execute(
                     "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
@@ -861,15 +906,38 @@ class PondIQApp:
                             else ("DELAYED" if age_seconds > 30 else "LIVE_UNVERIFIED")))
             )
             quality_flags = list(decision.validation.flags)
+            if sensor_quality == "BAD":
+                quality_flags.append("SENSOR_QUALITY_BAD")
+            elif sensor_quality == "UNCERTAIN":
+                quality_flags.append("SENSOR_QUALITY_UNCERTAIN")
+            elif sensor_quality == "UNSPECIFIED":
+                quality_flags.append("SENSOR_QUALITY_UNSPECIFIED")
             if synthetic_source:
                 quality_flags.append("SYNTHETIC_SOURCE")
             if observed_at_source == "SERVER_RECEIVED_FALLBACK":
                 quality_flags.append("OBSERVED_TIME_NOT_SUPPLIED")
             calibration = self.conn.execute(
-                "SELECT 1 FROM calibrations WHERE device_id = ? AND lower(parameter) LIKE '%do%' LIMIT 1",
+                """SELECT verification_status, expires_at FROM calibrations
+                   WHERE device_id = ? AND lower(parameter) LIKE '%do%'
+                   ORDER BY calibrated_at DESC, id DESC LIMIT 1""",
                 (device_id,),
             ).fetchone() if device_id else None
-            calibration_status = "SYNTHETIC" if synthetic_source else ("RECORDED" if calibration else "UNKNOWN")
+            calibration_status = "UNKNOWN"
+            if synthetic_source:
+                calibration_status = "SYNTHETIC"
+            elif calibration:
+                expiry = calibration["expires_at"]
+                not_expired = True
+                if expiry:
+                    try:
+                        expiry_dt = datetime.fromisoformat(str(expiry).replace("Z", "+00:00"))
+                        not_expired = expiry_dt.tzinfo is not None and expiry_dt >= datetime.now(timezone.utc)
+                    except ValueError:
+                        not_expired = False
+                calibration_status = (
+                    "VERIFIED" if calibration["verification_status"] == "VERIFIED" and not_expired
+                    else "RECORDED_UNVERIFIED"
+                )
             raw_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()
             insert_sql = """
                 INSERT INTO readings (
@@ -1275,13 +1343,38 @@ class PondIQApp:
         self, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         device_id = payload.get("device_id")
-        parameter = str(payload.get("parameter") or "DO (mg/L)")
+        parameter = str(payload.get("parameter") or "DO (mg/L)").strip()
         ref_val = payload.get("reference_value")
         meas_val = payload.get("measured_value")
-        notes = str(payload.get("notes") or "")
+        notes = str(payload.get("notes") or "")[:2000]
+        method = str(payload.get("method") or "").strip()[:120] or None
+        reference_instrument_id = str(payload.get("reference_instrument_id") or "").strip()[:120] or None
+        evidence_ref = str(payload.get("evidence_ref") or "").strip()[:500] or None
+        uncertainty = payload.get("uncertainty_mg_l")
+        temperature_c = payload.get("temperature_c")
+        expires_at = payload.get("expires_at")
         if not device_id or ref_val is None or meas_val is None:
             return 400, {"error": "device_id, reference_value, and measured_value are required"}
-
+        try:
+            ref_val = float(ref_val)
+            meas_val = float(meas_val)
+            if not math.isfinite(ref_val) or not math.isfinite(meas_val) or not 0 <= ref_val <= 30 or not 0 <= meas_val <= 30:
+                raise ValueError
+            if uncertainty is not None:
+                uncertainty = float(uncertainty)
+                if not math.isfinite(uncertainty) or uncertainty < 0 or uncertainty > 30:
+                    raise ValueError
+            if temperature_c is not None:
+                temperature_c = float(temperature_c)
+                if not math.isfinite(temperature_c) or not -5 <= temperature_c <= 60:
+                    raise ValueError
+            if expires_at:
+                expiry_dt = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+                if expiry_dt.tzinfo is None:
+                    raise ValueError
+                expires_at = expiry_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        except (TypeError, ValueError, OverflowError):
+            return 400, {"error": "Calibration values must be finite and in range; expiry must include a timezone"}
         with self.lock:
             dev = self.conn.execute("SELECT * FROM devices WHERE id = ?", (device_id,)).fetchone()
             if not dev:
@@ -1290,8 +1383,11 @@ class PondIQApp:
             now = utc_now_iso()
             cur = self.conn.execute(
                 """
-                INSERT INTO calibrations (device_id, pond_id, parameter, offset_value, reference_value, measured_value, performed_by, notes, calibrated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO calibrations (
+                    device_id, pond_id, parameter, offset_value, reference_value, measured_value,
+                    performed_by, notes, calibrated_at, method, reference_instrument_id,
+                    uncertainty_mg_l, temperature_c, expires_at, evidence_ref, verification_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECORDED_UNVERIFIED')
                 """,
                 (
                     device_id,
@@ -1303,6 +1399,12 @@ class PondIQApp:
                     user["display_name"],
                     notes,
                     now,
+                    method,
+                    reference_instrument_id,
+                    uncertainty,
+                    temperature_c,
+                    expires_at,
+                    evidence_ref,
                 ),
             )
             self.conn.execute(
@@ -1316,11 +1418,14 @@ class PondIQApp:
                 user["role"],
                 f"Calibrated {dev['hardware_id']} ({parameter}, offset {offset_val:+.3f})",
                 pond_id=dev["pond_id"],
-                details={"calibration_id": cur.lastrowid, "offset": offset_val, "notes": notes},
+                details={"calibration_id": cur.lastrowid, "offset": offset_val, "notes": notes,
+                         "verification_status": "RECORDED_UNVERIFIED", "reference_instrument_id": reference_instrument_id,
+                         "method": method, "evidence_ref": evidence_ref},
                 created_at=now,
             )
             self.conn.commit()
-            return 201, {"id": cur.lastrowid, "offset_value": offset_val}
+            return 201, {"id": cur.lastrowid, "offset_value": offset_val,
+                         "verification_status": "RECORDED_UNVERIFIED"}
 
     def register_device(
         self, payload: dict[str, Any], user: dict[str, Any]

@@ -44,8 +44,12 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn("Latest calibration", html)
         self.assertIn("calibration.device_id === d.id", html)
-        self.assertIn("No recent record", html)
+        self.assertIn("No record", html)
+        self.assertIn("verification_status", html)
+        self.assertIn("RECORDED_UNVERIFIED", html)
         self.assertIn("does not invent a due date", html)
+        self.assertIn('name="reference_instrument_id"', html)
+        self.assertIn('name="evidence_ref"', html)
 
     def test_operations_dashboard_exposes_data_boundary_and_triage_order(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
