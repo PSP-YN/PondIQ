@@ -13,7 +13,7 @@ from unittest.mock import patch
 import psycopg
 
 from backend.database import get_connection, init_db
-        self.assertEqual(_pgpass_escape(r"pass:word\value"), r"pass\:word\\value")
+from tools.postgres_backup import _pgpass_escape, backup_database, parse_database_url, restore_database
 
 
 DATABASE_URL = os.environ.get("PONDIQ_TEST_POSTGRES_URL", "").strip()
@@ -39,7 +39,7 @@ class TestPostgresBackupHelpers(unittest.TestCase):
             )
 
     def test_pgpass_escaping(self):
-        self.assertEqual(_pgpass_escape(r"pass:word\\value"), r"pass\\:word\\\\value")
+        self.assertEqual(_pgpass_escape(r"pass:word\value"), r"pass\:word\\value")
 
 
 @unittest.skipUnless(DATABASE_URL and HAS_PG_CLIENT, "PostgreSQL URL and pg_dump/pg_restore are required")
