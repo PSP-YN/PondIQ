@@ -38,6 +38,12 @@ class TestPostgresPersistence(unittest.TestCase):
         self.assertEqual(dict(farm)["id"], "farm-mysuru-01")
         self.assertIn("Kabini", farm["name"])
 
+        duplicate_labels = self.connection.execute(
+            "SELECT farms.id, users.id FROM farms CROSS JOIN users LIMIT 1"
+        ).fetchone()
+        self.assertEqual(duplicate_labels["id"], duplicate_labels[0])
+        self.assertNotEqual(duplicate_labels[0], duplicate_labels[1])
+
         app = PondIQApp(db_path=DATABASE_URL, seed=False)
         try:
             self.assertEqual(app.farm_ids_for_user("usr-owner"), ["farm-mysuru-01"])
