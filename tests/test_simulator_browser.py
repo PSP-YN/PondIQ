@@ -389,5 +389,69 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
 
+    def test_deterministic_24_hour_run_is_repeatable_and_bounded(self):
+        self.page.locator("#btn-play").click()  # pause wall-clock ticking
+        self.page.locator("#sim-speed").select_option("1")
+
+        def run_day():
+            return self.page.evaluate("""() => {
+              const started = performance.now();
+              for (let tick = 0; tick < 288; tick += 1) stepSimulation();
+              const elapsedMs = performance.now() - started;
+              const snapshot = {
+                clock: formatClock(state.minutesOfDay),
+                ponds: state.ponds.map((pond) => ({
+                  code: pond.code,
+                  do: pond.do,
+                  risk: pond.risk,
+                  command: pond.aeratorOn,
+                  available: pond.aeratorAvailable,
+                  historyLength: pond.history.length,
+                  logLength: pond.logs.length,
+                  decisionFlags: [...(pond.lastDecision.validation.flags || [])],
+                })),
+              };
+              const finite = state.ponds.every((pond) =>
+                Number.isFinite(pond.do) && Number.isFinite(pond.temp) &&
+                pond.do >= 1.2 && pond.do <= 8.6 &&
+                pond.history.length <= 28 && pond.logs.length <= 30 &&
+                pond.history.every((sample) => sample.do_mg_l === null || Number.isFinite(sample.do_mg_l))
+              );
+              return { snapshot, elapsedMs, finite };
+            }""")
+
+        first = run_day()
+        self.assertEqual(first["snapshot"]["clock"], "05:15", "288 five-minute ticks must complete exactly 24 simulated hours")
+        self.assertTrue(first["finite"], "All pond values and retained traces must remain finite and bounded")
+        self.assertLess(first["elapsedMs"], 15000, f"A deterministic 24-hour simulation took too long: {first['elapsedMs']:.0f} ms")
+        self.assertTrue(all(item["historyLength"] <= 28 and item["logLength"] <= 30 for item in first["snapshot"]["ponds"]))
+
+        self.page.locator("#btn-reset").click()
+        second = run_day()
+        self.assertEqual(second["snapshot"], first["snapshot"], "Same initial fixtures and inputs must produce the same 24-hour trace summary")
+        self.assertTrue(second["finite"])
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
+    def test_repeated_fault_injection_and_clear_are_idempotent(self):
+        self.page.locator("#btn-play").click()  # pause wall-clock ticking
+        self.page.locator("#scenario-stale").click()
+        first = self.packet()
+        self.page.locator("#scenario-stale").click()
+        repeated = self.packet()
+        self.assertEqual(repeated["stale_seconds"], first["stale_seconds"])
+        self.assertEqual(repeated["do_mg_l"], first["do_mg_l"])
+        self.assertEqual(repeated["quality_flags"], first["quality_flags"])
+
+        self.page.locator("#scenario-clear-faults").click()
+        cleared_once = self.packet()
+        self.page.locator("#scenario-clear-faults").click()
+        cleared_twice = self.packet()
+        for key in ("stale_seconds", "sensor_bias_mg_l", "feed_load_index", "simulated_aerator_available", "quality_status", "quality_flags"):
+            self.assertEqual(cleared_twice[key], cleared_once[key], f"Clearing faults twice must be idempotent for {key}")
+        self.assertEqual(cleared_twice["stale_seconds"], 0)
+        self.assertEqual(cleared_twice["quality_status"], "VALID_SYNTHETIC")
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -41,6 +41,16 @@ The browser tests exercise both sides of the hysteresis band, inclusive boundari
 
 No minimum ON/OFF dwell timer, physical feedback loop, relay interlock, or independently validated aquaculture control profile is implemented in this MVP. Do not infer those capabilities from the hysteresis demonstration.
 
+## Deterministic simulation and endurance evidence
+
+- One model tick represents five simulated minutes. A 24-hour run is 288 deterministic ticks; at 1x/5x/15x, the selected speed changes the number of five-minute substeps per browser timer callback, not the model equations.
+- The browser regression suite runs a full simulated day twice from the same initial fixtures and compares the resulting pond state/decision summary. This verifies repeatability for the current deterministic model; it is not a stochastic or field-calibrated forecast.
+- The endurance check verifies finite values, modelled DO bounds (1.2–8.6 mg/L), bounded in-memory history (28 samples), bounded event logs (30 entries), and completion within a generous local-browser test budget.
+- Repeated stale-fault injection and repeated fault clearing are checked for idempotent resulting telemetry state. Backend API tests separately cover duplicate device-sequence delivery, stale-data persistence, alert acknowledgement, recovery verification, and handover audit ordering.
+- The browser model currently contains no random-number generator, so a random seed is not applicable. Reproducibility is obtained from fixed initial fixtures, fixed inputs, and explicit simulation ticks.
+
+These are software regression and local-browser endurance checks. They do not establish long-duration reliability in a deployed browser, biological accuracy, sensor accuracy, or hatchery outcomes.
+
 ## Optional backend persistence demonstration
 
 1. Follow [Developer and deployment guide](../guides/developer-and-deployment.md) to start the local backend.
