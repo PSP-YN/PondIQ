@@ -463,7 +463,11 @@ def _migration_3_reading_provenance(conn: sqlite3.Connection) -> None:
             calibration_status = COALESCE(calibration_status, 'UNKNOWN')
     """)
     # NULL sequence IDs remain repeatable; a supplied device sequence is unique.
-    conn.execute("UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', quality_flags = '[\"SYNTHETIC_SEED_DATA\"]' WHERE device_id LIKE 'dev-esp32-0%' AND source = 'EDGE_ESP32'")
+    conn.execute(
+        "UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', "
+        "quality_flags = ? WHERE device_id LIKE ? AND source = ?",
+        ('["SYNTHETIC_SEED_DATA"]', "dev-esp32-0%", "EDGE_ESP32"),
+    )
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_readings_device_sequence ON readings(device_id, sequence_id)")
 
 
@@ -494,10 +498,10 @@ def _migration_4_sensor_identity_and_calibration_evidence(conn: sqlite3.Connecti
         if name not in calibration_columns:
             conn.execute(f"ALTER TABLE calibrations ADD COLUMN {name} {definition}")
     # Demo fixtures are not field evidence and must never appear as verified calibration.
-    conn.execute("""
-        UPDATE calibrations SET verification_status = 'SYNTHETIC'
-        WHERE device_id LIKE 'dev-esp32-0%'
-    """)
+    conn.execute(
+        "UPDATE calibrations SET verification_status = 'SYNTHETIC' WHERE device_id LIKE ?",
+        ("dev-esp32-0%",),
+    )
 
 
 def _migration_5_reading_salinity(conn: sqlite3.Connection) -> None:
@@ -1066,6 +1070,10 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
     )
 
     # Demo seed readings are synthetic by construction; never label them as live telemetry.
-    conn.execute("UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', quality_flags = '[\"SYNTHETIC_SEED_DATA\"]' WHERE device_id LIKE 'dev-esp32-0%' AND source = 'EDGE_ESP32'")
+    conn.execute(
+        "UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', "
+        "quality_flags = ? WHERE device_id LIKE ? AND source = ?",
+        ('["SYNTHETIC_SEED_DATA"]', "dev-esp32-0%", "EDGE_ESP32"),
+    )
 
     conn.commit()

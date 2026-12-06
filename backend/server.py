@@ -919,9 +919,9 @@ class PondIQApp:
                 quality_flags.append("OBSERVED_TIME_NOT_SUPPLIED")
             calibration = self.conn.execute(
                 """SELECT verification_status, expires_at FROM calibrations
-                   WHERE device_id = ? AND lower(parameter) LIKE '%do%'
+                   WHERE device_id = ? AND lower(parameter) LIKE ?
                    ORDER BY calibrated_at DESC, id DESC LIMIT 1""",
-                (device_id,),
+                (device_id, "%do%"),
             ).fetchone() if device_id else None
             calibration_status = "UNKNOWN"
             if synthetic_source:
