@@ -1,8 +1,8 @@
-# PondIQ — Freshwater Hatchery Operations Prototype
+# PondIQ — Dissolved-Oxygen Monitoring & Pond Response Platform
 
 > **Know the pond. Understand the risk. Trace the response.**
 
-PondIQ is an engineering prototype exploring a freshwater hatchery operations and oxygen-safety workflow across five connected layers:
+PondIQ is building a vendor-neutral monitoring and operations layer for freshwater hatcheries. The first product focuses on trustworthy dissolved-oxygen (DO) observations and accountable pond-response workflows: Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover. The current release remains an engineering prototype; the commercial MVP is read-only.
 
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
 2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
@@ -13,9 +13,13 @@ PondIQ is an engineering prototype exploring a freshwater hatchery operations an
    - **Interactive Multi-Pond Simulator** (`docs/simulator/index.html` / `/simulator/`)
    - **Role-Based Operations App** (`docs/app/index.html` / `/app/`) supporting all 6 hatchery roles: Farm Owner, Hatchery Manager, Pond Operator, Technician, System Administrator, and Equipment Integrator.
 
-## MVP scope — software simulation only
+## Product scope — PondIQ 1.0
 
-The MVP and hackathon demo require **no physical hardware**. The browser simulator uses synthetic pond readings and simulated controller outputs. The optional Wokwi circuit is a virtual circuit only; it does not connect to a real sensor, relay, motor, or aerator. Do not purchase, wire, or connect physical hardware for this MVP. Any future hardware work is a separate post-MVP project and is not required to demonstrate PondIQ.
+The first commercial product is deliberately narrow: DO-first monitoring, measurement quality/freshness, calibration history, incident acknowledgement, response records, recovery verification, and shift handover. Existing vendor-authorised sensors and gateways are preferred over proprietary hardware lock-in.
+
+The simulator uses synthetic data. The ESP32 potentiometer and LED are bench demonstrations, not a DO probe or aerator controller. Production actuation is disabled by default with `PONDIQ_ENABLE_ACTUATION=false`; enabling this flag is not a safety approval. Do not use the prototype to control live equipment.
+
+See [PondIQ 1.0 product definition](docs/product/pond-oxygen-response-mvp.md) and [release gates/evidence register](docs/product/release-gates.md).
 
 ## Quick Start
 
@@ -62,7 +66,10 @@ The operations app and simulator backend streaming require explicit username/pas
 
 Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only.
 
-## Engineering readiness
+## Product and engineering readiness
+
+The current hosted deployment is an evaluation environment, not a commercial production service. Field accuracy, sensor integration, electrical safety, customer demand, and measured business outcomes are not established. The release-gates register identifies evidence required before each maturity step.
+
 
 See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) uses FastAPI/Uvicorn behind Caddy and is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. The [no-card hosting plan](docs/deployment/no-card-hosting.md) documents a Render + Neon + Upstash evaluation deployment and its PostgreSQL migration gate. The [Oracle Cloud guide](docs/deployment/hosted-api-oracle-cloud.md) remains an optional alternative. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
 
@@ -71,7 +78,7 @@ See [Production Readiness, Safety Boundaries & Field Validation](docs/production
 
 The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md). It includes the [startup and commercialisation plan](docs/business/startup-and-commercialisation-plan.md), [judge and investor evidence brief](docs/investors/product-and-evidence-brief.md), [technology roadmap](docs/engineering/technology-roadmap.md), [product requirements](docs/product/product-requirements.md), [developer/deployment guide](docs/guides/developer-and-deployment.md), [API reference](docs/engineering/api-reference.md), [data dictionary](docs/engineering/data-dictionary.md), and [supervised pilot protocol](docs/business/pilot-protocol.md).
 
-**Current stage:** engineering prototype / hackathon demonstration. The simulator uses synthetic readings and the ESP32 proof-of-concept uses a potentiometer and LED. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the production-readiness document before presenting or deploying the project.
+**Current stage:** engineering prototype / pre-pilot. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the release-gates and production-readiness documents before presenting or deploying the project.
 
 
 - Hardware Lab (Espressif esp-emu firmware simulation): docs/hardware/ and hardware/esp-emulator/README.md

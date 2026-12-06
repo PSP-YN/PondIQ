@@ -1,0 +1,62 @@
+# PondIQ 1.0 — Dissolved-Oxygen Monitoring & Response MVP
+
+**Product stage:** engineering prototype. **Commercial mode:** read-only monitoring. No field accuracy, customer outcome, safety certification, or production SLA is claimed.
+
+## Product thesis
+
+Freshwater hatcheries need a reliable operational record connecting dissolved-oxygen (DO) observations to human response. PondIQ will make the quality and age of every observation explicit, prioritise potential oxygen incidents, and preserve acknowledgement, action, recovery verification, and shift handover across compatible equipment.
+
+## Narrow initial customer and use case
+
+Start with freshwater hatcheries and multi-pond farms that already measure DO but use fragmented instruments, vendor portals, paper logs, messaging groups, or spreadsheets to coordinate responses. The initial workflow is continuous or periodic DO visibility plus accountable incident response—not a replacement aerator controller, full farm ERP, or AI prediction product.
+
+## MVP workflow
+
+1. **Observe:** ingest a DO value with device, pond, observed time, received time, unit, source, and sequence identity.
+2. **Validate:** classify missing, stale, implausible, duplicate, out-of-order, uncalibrated, and device-fault observations. Preserve raw observations; never silently overwrite them.
+3. **Prioritise:** apply a farm-approved threshold profile with a version identifier. Thresholds are configuration, not universal fish-health advice.
+4. **Acknowledge:** assign an incident to a named operator with a timestamp and note.
+5. **Respond:** record the action taken under the farm's existing SOP. PondIQ does not issue physical actuation in the MVP.
+6. **Verify:** use subsequent valid readings and operator evidence to record whether the condition recovered. Do not equate an aerator command with physical operation.
+7. **Handover:** carry unresolved incidents, sensor faults, and next actions into the next shift.
+
+## Data trust contract
+
+Every displayed measurement must expose: `value`, `unit`, `observed_at`, `received_at`, `age`, `source`, `device_id`, `quality_status`, `quality_flags`, and `calibration_status` where available. Distinguish `LIVE_VERIFIED`, `LIVE_UNVERIFIED`, `DELAYED`, `STALE`, `INVALID`, `SYNTHETIC`, and `UNAVAILABLE`. The current browser simulator and potentiometer firmware are synthetic/bench-only and cannot satisfy `LIVE_VERIFIED`.
+
+Raw observation records are immutable. Validation and risk classifications are derived, versioned records. Late or duplicate packets must be idempotent. Device identity and pond binding are server-authoritative; client payloads cannot choose another tenant's resource.
+
+## Release boundaries
+
+### Included
+- DO-first pond overview and trend history.
+- Device connectivity and data-freshness status.
+- Calibration/maintenance records and quality flags.
+- Transparent threshold profiles and incident history.
+- Alert acknowledgement, action notes, recovery verification, and handover.
+- Farm-scoped roles, audit history, and data export.
+- Vendor adapter interface with one validated integration at a time.
+
+### Deferred
+- Autonomous aerator control, remote relay switching, and cloud emergency control.
+- Predictive ML, mortality reduction claims, feed optimisation, and energy savings claims.
+- pH/EC/TDS product expansion until DO pilot economics and integration are proven.
+- Full ERP, marketplace, inventory, and generic farm-management features.
+
+## Hardware strategy
+
+Prefer reading from existing vendor-authorised DO probes/controllers through documented interfaces. Select a single reference DO instrument and one gateway path only after customer discovery and bench compatibility tests. The ESP32 potentiometer/Wokwi/Tinkercad demonstrations are not sensor integrations. Do not connect prototype GPIO to mains, contactors, motors, or aerators. Any future actuation requires a separate hazard analysis, qualified electrical design, independent actuator feedback, local override/emergency stop, and supervised commissioning.
+
+## MVP acceptance gates
+
+- Reference comparison protocol agreed with the probe vendor and hatchery; error and drift acceptance limits defined before testing.
+- Missing, stale, duplicate, out-of-order, implausible, and calibration-due cases correctly surfaced.
+- At least two independent farms pass tenant-isolation integration tests before multi-customer onboarding.
+- Device reconnect and replay are idempotent and preserve observed time.
+- Operator can complete acknowledge → action → verify → handover with a complete audit trail.
+- Pilot runs read-only alongside existing farm procedures; no control action depends on PondIQ.
+- Backup restore, incident response, account recovery, security review, and support ownership are demonstrated before commercial production service.
+
+## Commercial validation
+
+Interview hatchery owners, managers, operators, and technicians before selecting a pricing unit. Test willingness to pay for per-site and per-pond pricing against actual alternatives and installation/maintenance cost. A pilot is not product-market fit. Do not present TAM, savings, mortality reduction, accuracy, or retention as facts without sourced and measured evidence.

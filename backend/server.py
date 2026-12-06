@@ -202,7 +202,17 @@ class PondIQApp:
 
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         self.db_path = str(db_path)
-        self.demo_reset_enabled = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
+        environment = os.environ.get("PONDIQ_ENV", "development").strip().lower()
+        self.demo_reset_enabled = environment != "production"
+        # PondIQ's first commercial release is read-only. The legacy command
+        # workflow remains available in development for simulator demonstrations,
+        # but production actuation requires an explicit commissioning opt-in.
+        configured_actuation = os.environ.get("PONDIQ_ENABLE_ACTUATION")
+        self.actuation_enabled = (
+            configured_actuation.strip().lower() == "true"
+            if configured_actuation is not None
+            else environment != "production"
+        )
         self.lock = threading.RLock()
         redis_url = os.environ.get("PONDIQ_REDIS_URL", "").strip()
         if redis_url:
@@ -912,6 +922,11 @@ class PondIQApp:
     def command_pond(
         self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
+        if not self.actuation_enabled:
+            return 403, {
+                "error": "PondIQ is in read-only monitoring mode; actuation is disabled",
+                "code": "ACTUATION_DISABLED",
+            }
         with self.lock:
             row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
             if not row:
