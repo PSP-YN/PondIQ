@@ -119,7 +119,7 @@
             <div class="xs muted">Synthetic Demo Snapshot · Not Live Farm Data</div>
             <strong>Kabini Freshwater Seed Unit — 5 Ponds</strong>
           </div>
-          <span id="backend-pill" class="badge badge-neutral">Checking server…</span>
+          <span id="backend-pill" class="badge badge-accent">Synthetic Demo Snapshot · Not Live Farm Data</span>
         </div>
         <div class="grid" style="gap: 0.55rem;" id="hero-pond-preview">
           <div class="mini-pond-row">
@@ -424,7 +424,7 @@
       </div>
       <div class="flex gap-2">
         <a href="./simulator/" class="btn btn-sm">Open Simulator</a>
-        <a href="./app/" class="btn btn-primary btn-sm">Open Operations App</a>
+        <a href="./app/" class="btn btn-sm">Operations App (Sign-in Required)</a>
       </div>
     </div>
   </footer>
@@ -433,41 +433,8 @@
   <script src="./assets/shared.js"></script>
   <script>
     initThemeToggle();
-    (async () => {
-      const pill = document.getElementById("backend-pill");
-      const preview = document.getElementById("hero-pond-preview");
-      const online = await checkBackendAvailable();
-      if (!online) {
-        pill.textContent = "Static Preview Mode";
-        pill.className = "badge badge-accent";
-        return;
-      }
-      pill.textContent = "Live SQLite Backend Connected";
-      pill.className = "badge badge-normal";
-      try {
-        const res = await fetch("/api/overview");
-        if (!res.ok) return;
-        const data = await res.json();
-        preview.innerHTML = data.ponds
-          .map((p) => {
-            const doStr = p.current_do === null || p.fault_active ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
-            const badgeCls = riskBadgeClass(p.current_risk);
-            const dot = p.current_risk === "Critical" ? `<span class="pulse-dot live"></span>` : "";
-            const aerator = p.fault_active
-              ? `<span class="xs" style="color:var(--fault)">Interlock Hold ${p.aerator_commanded ? "ON" : "OFF"}</span>`
-              : p.aerator_commanded
-              ? `<span class="xs" style="color:var(--accent-bright)">Aerator ON</span>`
-              : `<span class="xs muted">Aerator OFF</span>`;
-            return `<div class="mini-pond-row">
-              <strong>${p.code} ${p.name}</strong>
-              <span class="mono tabular">${doStr}</span>
-              <span class="badge ${badgeCls}">${dot}${p.current_risk}</span>
-              ${aerator}
-            </div>`;
-          })
-          .join("");
-      } catch {}
-    })();
+    // The public landing-page preview is intentionally static and synthetic.
+    // Tenant-scoped farm data is available only through the authenticated Operations App.
   </script>
 </body>
 </html>

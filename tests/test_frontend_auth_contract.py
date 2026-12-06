@@ -5,9 +5,12 @@ from pathlib import Path
 class TestOperationsFrontendAuthContract(unittest.TestCase):
     def test_public_landing_page_prioritises_no_login_simulator(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<title>PondProof — Aquaculture Incident Assurance | by PondIQ</title>', html)
+        self.assertIn('PondProof connects water-quality sensing', html)
         self.assertIn('href="./simulator/" class="btn btn-primary">Try the Interactive Simulator', html)
         self.assertIn('Operations App (Sign-in Required)', html)
         self.assertIn('Synthetic Demo Snapshot · Not Live Farm Data', html)
+        self.assertNotIn('fetch("/api/overview")', html, "Public landing page must not request tenant data without authentication")
 
     def test_frontend_does_not_embed_demo_password(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
