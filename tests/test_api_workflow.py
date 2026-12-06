@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from backend.server import PondIQApp, RateLimitUnavailable, make_handler
-from backend.database import append_audit, init_db
+from backend.database import append_audit, hash_device_api_key, hash_password, init_db
 
 
 class TestPondIQApiAndWorkflow(unittest.TestCase):
@@ -246,6 +246,95 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(pond["latest_accepted_reading"]["do_mg_l"], 6.3)
         self.assertEqual(pond["latest_accepted_reading"]["sequence_id"], "api-overview-latest-accepted")
         self.assertEqual(pond["latest_accepted_reading"]["observed_at"], accepted["reading"]["observed_at"])
+
+    def test_cross_farm_tenant_isolation_for_overview_telemetry_and_alerts(self):
+        farm_id = "farm-tenant-b"
+        pond_id = "pond-tenant-b-01"
+        device_id = "device-tenant-b-01"
+        device_key = "tenant-b-device-key-for-isolation-test"
+        now = datetime.now(timezone.utc).isoformat()
+
+        self.app.conn.execute(
+            "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (farm_id, "Tenant B Farm", "Test Location", "Mysuru", "Freshwater", now),
+        )
+        pond = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        pond.update({"id": pond_id, "farm_id": farm_id, "code": "TB-01", "name": "Tenant B Pond"})
+        pond_columns = list(pond)
+        self.app.conn.execute(
+            f"INSERT INTO ponds ({', '.join(pond_columns)}) VALUES ({', '.join('?' for _ in pond_columns)})",
+            tuple(pond[column] for column in pond_columns),
+        )
+        self.app.conn.execute(
+            """INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol,
+               firmware_version, status, last_heartbeat, api_key, api_key_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (device_id, pond_id, "TENANT-B-DEVICE-01", "DO_SENSOR", "HTTP", "test",
+             "ONLINE", None, "", hash_device_api_key(device_key), now),
+        )
+        user_id = "usr-tenant-b-operator"
+        self.app.conn.execute(
+            """INSERT INTO users (id, username, display_name, role, password_hash, active, created_at)
+               VALUES (?, ?, ?, ?, ?, 1, ?)""",
+            (user_id, "tenant_b_operator", "Tenant B Operator", "operator",
+             hash_password("pondiq123"), now),
+        )
+        self.app.conn.execute(
+            "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, ?, ?, ?)",
+            (user_id, farm_id, "operator", now),
+        )
+        self.app.conn.commit()
+
+        integrator_a = self._login("integrator")
+        operator_a = self._login("operator")
+        operator_b = self._login("tenant_b_operator")
+        headers_a = {"Authorization": f"Bearer {integrator_a}"}
+        headers_operator_a = {"Authorization": f"Bearer {operator_a}"}
+        headers_b = {"Authorization": f"Bearer {operator_b}"}
+
+        status, overview_a = self._request("GET", "/api/overview", headers=headers_a)
+        self.assertEqual(status, 200)
+        self.assertTrue(overview_a["ponds"])
+        self.assertTrue(all(item["farm_id"] == "farm-mysuru-01" for item in overview_a["ponds"]))
+        status, overview_b = self._request("GET", "/api/overview", headers=headers_b)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in overview_b["ponds"]], [pond_id])
+
+        # Neither authenticated tenant can ingest into the other tenant's pond.
+        status, _ = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": pond_id, "device_id": device_id, "do_mg_l": 6.0}, headers_a,
+        )
+        self.assertEqual(status, 404)
+        status, _ = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0}, headers_b,
+        )
+        self.assertEqual(status, 404)
+
+        # Tenant B's valid operator telemetry can create an alert, but tenant A cannot acknowledge it.
+        status, alert_result = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": pond_id, "device_id": device_id, "do_mg_l": 2.0,
+             "source": "TENANT_ISOLATION_TEST", "sequence_id": "tenant-b-low-do-1"},
+            headers_b,
+        )
+        self.assertEqual(status, 200)
+        alert_id = alert_result["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            {"note": "Attempted cross-farm acknowledgement"}, headers_operator_a,
+        )
+        self.assertEqual(status, 404)
+
+        # A valid device key is still bound to its own tenant's pond.
+        status, _ = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0},
+            {"X-Device-Key": device_key},
+        )
+        self.assertEqual(status, 403)
 
     def test_api_rejects_sequence_id_reuse_with_different_payload(self):
         token = self._login("integrator")

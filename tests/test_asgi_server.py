@@ -393,6 +393,17 @@ class TestPondIQAsgiApplication(unittest.TestCase):
                 ("usr-manager", "farm-isolated-test", "manager", "2026-12-06T00:00:00Z"),
             )
 
+        ambiguous_tenant = self._request(
+            "GET", "/api/overview", headers={"Authorization": f"Bearer {manager_token}"}
+        )
+        self.assertEqual(ambiguous_tenant.status_code, 401, ambiguous_tenant.text)
+
+        invalid_tenant = self._request(
+            "GET", "/api/overview",
+            headers={"Authorization": f"Bearer {manager_token}", "X-Farm-ID": "farm-not-a-member"},
+        )
+        self.assertEqual(invalid_tenant.status_code, 401, invalid_tenant.text)
+
         isolated_headers = {
             "Authorization": f"Bearer {manager_token}",
             "X-Farm-ID": "farm-isolated-test",
