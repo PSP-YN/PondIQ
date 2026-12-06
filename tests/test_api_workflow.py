@@ -706,6 +706,17 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(pond_row[2], "'+cmd|' /C calc'!A0")
         self.assertEqual(pond_row[3], "'\t@SUM(1,1)")
 
+    def test_calibration_audit_failure_rolls_back_measurement_record(self):
+        technician = self.app.login("technician", "pondiq123")["user"]
+        before = self.app.conn.execute("SELECT COUNT(*) FROM calibrations").fetchone()[0]
+        heartbeat = dict(self.app.conn.execute("SELECT status, last_heartbeat FROM devices WHERE id='dev-esp32-01'").fetchone())
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.record_calibration({"device_id": "dev-esp32-01", "reference_value": 8.0, "measured_value": 7.8}, technician)
+        self.assertEqual(self.app.conn.execute("SELECT COUNT(*) FROM calibrations").fetchone()[0], before)
+        self.assertEqual(dict(self.app.conn.execute("SELECT status, last_heartbeat FROM devices WHERE id='dev-esp32-01'").fetchone()), heartbeat)
+        self.assertFalse(self.app.conn.in_transaction)
+
     def test_device_key_rotation_and_revocation_roll_back_when_audit_write_fails(self):
         admin = self.app.login("admin", "pondiq123")["user"]
         status, created = self.app.register_device(

@@ -1149,7 +1149,7 @@ class PondIQApp:
                 "error": "PondIQ is in read-only monitoring mode; actuation is disabled",
                 "code": "ACTUATION_DISABLED",
             }
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
             if not row:
                 return 404, {"error": "Pond not found"}
@@ -1220,7 +1220,7 @@ class PondIQApp:
     def configure_pond(
         self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
             if not row:
                 return 404, {"error": "Pond not found"}
@@ -1288,7 +1288,7 @@ class PondIQApp:
     def acknowledge_alert(
         self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
             if not row:
                 return 404, {"error": "Alert not found"}
@@ -1328,7 +1328,7 @@ class PondIQApp:
             return 400, {"error": "Corrective action description is required"}
         if len(action) > 2000:
             return 400, {"error": "Corrective action description must be 2000 characters or fewer"}
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
             if not row:
                 return 404, {"error": "Alert not found"}
@@ -1354,7 +1354,7 @@ class PondIQApp:
     def verify_recovery(
         self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
             if not row:
                 return 404, {"error": "Alert not found"}
@@ -1438,7 +1438,7 @@ class PondIQApp:
                 expires_at = expiry_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         except (TypeError, ValueError, OverflowError):
             return 400, {"error": "Calibration values must be finite and in range; expiry must include a timezone"}
-        with self.lock:
+        with self.lock, self.conn:
             dev = self.conn.execute("SELECT * FROM devices WHERE id = ?", (device_id,)).fetchone()
             if not dev:
                 return 404, {"error": "Device not found"}
@@ -1501,7 +1501,7 @@ class PondIQApp:
         if not pond_id or not hardware_id:
             return 400, {"error": "pond_id and hardware_id are required"}
 
-        with self.lock:
+        with self.lock, self.conn:
             pond = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
             if not pond:
                 return 404, {"error": "Pond not found"}
@@ -1603,7 +1603,7 @@ class PondIQApp:
         if not summary:
             return 400, {"error": "summary is required"}
 
-        with self.lock:
+        with self.lock, self.conn:
             now = utc_now_iso()
             cur = self.conn.execute(
                 """

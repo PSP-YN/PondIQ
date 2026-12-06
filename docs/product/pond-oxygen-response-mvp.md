@@ -85,3 +85,8 @@ The overview API keeps the rolling 24-event reading history separate from `lates
 ### Membership and device-credential lifecycle
 
 Authenticated requests resolve the user's current farm membership and role; permissions are not frozen at login. A role downgrade applies to an existing session on its next request. Removing any farm membership revokes all of that user's active sessions, including sessions that could otherwise continue through another farm membership; re-adding a membership does not revive an old token. Device-key rotation invalidates the previous key immediately and returns the replacement once; revocation clears the active key. Rotation and revocation changes are committed with their audit event so an audit-write failure leaves the previous credential state intact. Automated ASGI tests exercise existing-session downgrade, upgrade, and removal, plus HTTP telemetry rejection after key rotation and revocation.
+
+
+### Audit-coupled write atomicity
+
+Operator actions that mutate pond configuration or command state, acknowledge/resolve alerts, record corrective actions or calibrations, register devices, rotate/revoke credentials, and create handovers execute inside a database transaction with their audit event. If audit persistence fails, the operational mutation is rolled back rather than left pending for a later request to commit. Failure-injection coverage currently exercises telemetry, calibration, credentials, membership changes, and session revocation; other audited workflows share the same transaction boundary and remain candidates for additional targeted failure tests.
