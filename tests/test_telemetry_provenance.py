@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -38,6 +39,87 @@ class TestTelemetryProvenance(unittest.TestCase):
         self.assertEqual(tuple(before), tuple(after))
         self.assertEqual(command_count, self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0])
         self.assertEqual(result["reading"]["quality_status"], "LIVE_UNVERIFIED")
+
+    def test_telemetry_ingestion_rolls_back_all_changes_when_audit_write_fails(self):
+        pond_before = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        device_before = dict(self.app.conn.execute(
+            "SELECT status, last_heartbeat FROM devices WHERE id='dev-esp32-01'"
+        ).fetchone())
+        counts_before = {
+            table: self.app.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("readings", "alerts", "commands", "audit_logs")
+        }
+
+        with patch("backend.server.append_audit", side_effect=RuntimeError("simulated audit storage failure")):
+            with self.assertRaisesRegex(RuntimeError, "audit storage failure"):
+                self.ingest(device_id="dev-esp32-01", do_mg_l=2.0, sequence_id="seq-rollback-1")
+
+        self.assertEqual(dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone()), pond_before)
+        self.assertEqual(dict(self.app.conn.execute(
+            "SELECT status, last_heartbeat FROM devices WHERE id='dev-esp32-01'"
+        ).fetchone()), device_before)
+        for table, count in counts_before.items():
+            self.assertEqual(self.app.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], count,
+                             f"Failed telemetry transaction must roll back {table}")
+        if hasattr(self.app.conn, "in_transaction"):
+            self.assertFalse(self.app.conn.in_transaction, "Failed ingestion must not leave an open SQLite transaction")
+
+        # A later successful request must not accidentally commit any failed request data.
+        status, accepted = self.ingest(device_id="dev-esp32-01", do_mg_l=6.0, sequence_id="seq-after-rollback-1")
+        self.assertEqual(status, 200)
+        self.assertEqual(accepted["reading"]["do_mg_l"], 6.0)
+        self.assertEqual(self.app.conn.execute(
+            "SELECT COUNT(*) FROM readings WHERE sequence_id='seq-rollback-1'"
+        ).fetchone()[0], 0)
+        self.assertEqual(self.app.conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0], counts_before["alerts"])
+
+    def test_concurrent_connections_preserve_newest_pond_observation(self):
+        second_app = PondIQApp(db_path=self.app.db_path, seed=False)
+        barrier = threading.Barrier(2)
+        results = []
+        errors = []
+        anchor = datetime.now(timezone.utc)
+        older_at = (anchor + timedelta(seconds=10)).isoformat().replace("+00:00", "Z")
+        newer_at = (anchor + timedelta(seconds=20)).isoformat().replace("+00:00", "Z")
+
+        def submit(app, do_value, observed_at, sequence_id):
+            try:
+                barrier.wait(timeout=5)
+                results.append(app.ingest_telemetry(
+                    {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": do_value,
+                     "source": "CONCURRENCY_TEST", "observed_at": observed_at, "sequence_id": sequence_id},
+                    "concurrency-test", "integrator",
+                ))
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=submit, args=(self.app, 2.0, older_at, "concurrent-older")),
+            threading.Thread(target=submit, args=(second_app, 6.4, newer_at, "concurrent-newer")),
+        ]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertFalse(any(thread.is_alive() for thread in threads), "Concurrent ingestion workers must finish")
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 2)
+            pond = self.app.conn.execute("SELECT current_do, last_reading_at FROM ponds WHERE id='pond-01'").fetchone()
+            self.assertEqual(pond["current_do"], 6.4)
+            self.assertEqual(pond["last_reading_at"], newer_at.replace("+00:00", "Z").split(".")[0] + "Z")
+            rows = self.app.conn.execute(
+                "SELECT sequence_id, quality_status FROM readings WHERE sequence_id IN ('concurrent-older', 'concurrent-newer')"
+            ).fetchall()
+            self.assertEqual(len(rows), 2)
+            statuses = {row["sequence_id"]: row["quality_status"] for row in rows}
+            self.assertEqual(statuses["concurrent-newer"], "LIVE_UNVERIFIED")
+            self.assertIn(statuses["concurrent-older"], ("LIVE_UNVERIFIED", "OUT_OF_ORDER"))
+            if statuses["concurrent-older"] == "LIVE_UNVERIFIED":
+                # Older may arrive first, but newer must still be final accepted state.
+                self.assertEqual(pond["current_do"], 6.4)
+        finally:
+            second_app.close()
 
     def test_stale_measurement_is_flagged_and_not_treated_as_live(self):
         old = (datetime.now(timezone.utc) - timedelta(minutes=6)).isoformat().replace("+00:00", "Z")

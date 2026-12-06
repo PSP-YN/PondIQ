@@ -65,3 +65,8 @@ Interview hatchery owners, managers, operators, and technicians before selecting
 ### Telemetry ordering policy
 
 PondIQ compares each observation timestamp with the latest previously retained non-`OUT_OF_ORDER` observation for that pond, across its registered devices. An older observation is retained in reading history with quality status `OUT_OF_ORDER` and flag `OUT_OF_ORDER`, but it is excluded from operational pond-state changes, device heartbeat/status changes, controller decisions, alerts, commands, and audit side effects. It does not advance the pond's accepted-observation timestamp. A subsequent newer observation is processed normally. This policy assumes source clocks are sufficiently synchronized; it is not a clock-synchronization service. Source timestamps remain subject to timezone and future-skew validation.
+
+
+### Telemetry transaction boundary
+
+A telemetry ingest and its operational side effects are one database transaction. SQLite begins with `BEGIN IMMEDIATE` so separate local processes serialize pond-state decisions; PostgreSQL locks the target pond row with `FOR UPDATE` so independent API workers serialize updates for the same pond. Reading persistence, pond state, device heartbeat, command/alert records, and audit events commit together. An exception rolls the transaction back; a later request must not commit partial work from the failed ingest. SQLite rollback and two-connection ordering are covered by automated tests. PostgreSQL rollback and two-worker row-lock ordering have also passed against a disposable PostgreSQL 16 instance; the hosted Neon service still requires its own release-gate verification.

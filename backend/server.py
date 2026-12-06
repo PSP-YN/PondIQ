@@ -727,10 +727,15 @@ class PondIQApp:
         if not pond_id:
             return 400, {"error": "pond_id is required"}
 
-        with self.lock:
-            pond_row = self.conn.execute(
-                "SELECT * FROM ponds WHERE id = ? OR code = ?", (pond_id, pond_id)
-            ).fetchone()
+        with self.lock, self.conn:
+            if not getattr(self.conn, "is_postgres", False):
+                # Serialize SQLite writers before reading the pond's accepted timestamp.
+                self.conn.execute("BEGIN IMMEDIATE")
+            pond_query = "SELECT * FROM ponds WHERE id = ? OR code = ?"
+            if getattr(self.conn, "is_postgres", False):
+                # Serialize independent API workers updating the same pond in PostgreSQL.
+                pond_query += " FOR UPDATE"
+            pond_row = self.conn.execute(pond_query, (pond_id, pond_id)).fetchone()
             if not pond_row:
                 return 404, {"error": f"Pond '{pond_id}' not found"}
             pond = dict(pond_row)
