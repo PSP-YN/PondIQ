@@ -113,6 +113,16 @@ class PostgresConnection:
     def close(self) -> None:
         self._connection.close()
 
+    def __enter__(self) -> "PostgresConnection":
+        return self
+
+    def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> bool:
+        if exc_type is None:
+            self.commit()
+        else:
+            self.rollback()
+        return False
+
 
 def connect(database_url: str) -> PostgresConnection:
     """Open a TLS-capable PostgreSQL connection from DATABASE_URL."""
