@@ -71,6 +71,60 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_all_user_controlled_dashboard_fields_are_escaped_before_html_insertion(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        required_escapes = [
+            'escapeHtml(appState.user ? appState.user.display_name : "—")',
+            'escapeHtml(perms)',
+            'escapeHtml(p.id)', 'escapeHtml(p.code)', 'escapeHtml(p.name)',
+            'escapeHtml(p.species)', 'escapeHtml(p.seed_batch_code)',
+            'escapeHtml(sel.species)', 'escapeHtml(sel.seed_batch_code)',
+            'escapeHtml(a.severity)', 'escapeHtml(a.status)', 'escapeHtml(a.pond_code)',
+            'escapeHtml(a.title)', 'escapeHtml(a.message)', 'escapeHtml(a.id)',
+            'escapeHtml(h.shift_name)', 'escapeHtml(h.outgoing_user)',
+            'escapeHtml(h.incoming_user)', 'escapeHtml(h.priority_ponds)', 'escapeHtml(h.summary)',
+            'escapeHtml(d.id)', 'escapeHtml(d.hardware_id)', 'escapeHtml(d.pond_code)',
+            'escapeHtml(c.notes || "")',
+        ]
+        for expression in required_escapes:
+            with self.subTest(expression=expression):
+                self.assertIn(expression, html)
+        self.assertIn('encodeURIComponent(sel.id)', html)
+        self.assertIn('encodeURIComponent(btn.dataset.ack)', html)
+        self.assertIn('encodeURIComponent(button.dataset.deviceRotate)', html)
+        actor_block = html.split('document.getElementById("actor-permissions").innerHTML = `', 1)[1].split('`;', 1)[0]
+        self.assertNotIn('${appState.user.display_name}', actor_block)
+        for unsafe in (
+            '${p.name}', '${p.species}', '${p.seed_batch_code}', '${sel.species}',
+            '${a.title}', '${a.message}', '${h.summary}', '${h.incoming_user}',
+            '${d.hardware_id}',
+        ):
+            with self.subTest(unsafe=unsafe):
+                self.assertNotIn(unsafe, html)
+
+    def test_simulator_and_hardware_lab_escape_dynamic_event_and_pond_content(self):
+        root = Path(__file__).resolve().parents[1]
+        simulator = (root / "docs" / "simulator" / "index.html").read_text(encoding="utf-8")
+        hardware = (root / "docs" / "hardware" / "lab.js").read_text(encoding="utf-8")
+        for expression in (
+            'escapeHtml(p.id)', 'escapeHtml(p.code)', 'escapeHtml(p.name)',
+            'escapeHtml(p.risk)', 'escapeHtml(l.time)', 'escapeHtml(l.risk)', 'escapeHtml(l.msg)',
+        ):
+            with self.subTest(expression=expression):
+                self.assertIn(expression, simulator)
+        self.assertIn('esc(e.time)', hardware)
+        self.assertIn('esc(e.title)', hardware)
+        self.assertIn('esc(e.detail)', hardware)
+        self.assertIn('["info","success","warning","fault"].includes(e.type)', hardware)
+
+    def test_svg_chart_uses_allowlisted_risk_labels_and_finite_measurements(self):
+        root = Path(__file__).resolve().parents[1]
+        shared = (root / "docs" / "assets" / "shared.js").read_text(encoding="utf-8")
+        self.assertIn('["Critical", "Warning", "Normal", "Fault"].includes(r.risk_status)', shared)
+        self.assertIn('Number.isFinite(Number(r.do_mg_l))', shared)
+        self.assertIn('(${riskLabel})', shared)
+
     def test_audit_actor_and_resource_fields_are_escaped_and_identity_linked(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
@@ -101,7 +155,7 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn('a.status === "ACKNOWLEDGED" ? `<button', html)
-        self.assertIn('data-verify="${a.id}"', html)
+        self.assertIn('data-verify="${escapeHtml(a.id)}"', html)
 
     def test_calibration_table_marks_expired_verified_evidence_as_expired(self):
         root = Path(__file__).resolve().parents[1]
@@ -125,7 +179,7 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
 
     def test_alert_triage_ui_records_corrective_actions_separately(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('data-corrective-action="${a.id}"', html)
+        self.assertIn('data-corrective-action="${escapeHtml(a.id)}"', html)
         self.assertIn("Record Corrective Action", html)
         self.assertIn("Describe the corrective action actually taken", html)
         self.assertIn("/corrective-action", html)

@@ -166,6 +166,18 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertIn("Evidence exported", self.page.locator("#evidence-export-status").inner_text())
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
+    def test_simulator_cards_and_event_log_escape_injected_markup(self):
+        payload = '<img src=x onerror="window.__simXss=true">'
+        self.page.evaluate("""(payload) => {
+          state.ponds[0].name = payload;
+          state.ponds[0].code = payload;
+          state.ponds[0].risk = payload;
+          state.ponds[0].logs = [{time: payload, risk: payload, msg: payload}];
+          renderAll();
+        }""", payload)
+        self.assertEqual(self.page.locator("img[src='x']").count(), 0)
+        self.assertFalse(self.page.evaluate("window.__simXss === true"))
+
     def test_extended_fault_and_process_scenarios_are_explicit_and_recoverable(self):
         self.page.locator("#btn-play").click()  # keep the scenario deterministic
 
@@ -455,3 +467,162 @@ class TestSimulatorBrowser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOperationsDashboardXSS(unittest.TestCase):
+    """Exercise untrusted farm data through the actual operations dashboard DOM."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server_socket = socket.socket()
+        cls.server_socket.bind(("127.0.0.1", 0))
+        cls.port = cls.server_socket.getsockname()[1]
+        cls.server_socket.close()
+        cls.server = subprocess.Popen(
+            [sys.executable, "-m", "http.server", str(cls.port), "--bind", "127.0.0.1", "--directory", str(DOCS)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", cls.port), timeout=0.2):
+                    break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            cls.server.terminate()
+            raise RuntimeError("Static documentation server did not start")
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch(headless=True)
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+        cls.server.terminate()
+        try:
+            cls.server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cls.server.kill()
+            cls.server.wait(timeout=5)
+
+    def setUp(self):
+        self.page: Page = self.browser.new_page(viewport={"width": 1440, "height": 1000})
+        self.page_errors: list[str] = []
+        self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
+        self.payload = '<img src=x onerror="window.__xssFired=true">'
+        self.user = {
+            "id": "usr-admin-xss", "username": self.payload,
+            "display_name": self.payload, "role": "admin", "active": True,
+            "permissions": [
+                "view_ponds", "view_alerts", "view_audit", "view_devices", "view_reports",
+                "export_reports", "manage_users", "manage_devices", "calibrate_sensor",
+                "create_handover", "ingest_telemetry", "command_aerator", "configure_pond",
+                "manage_faults", "ack_alert", "verify_recovery",
+            ],
+            "farm_ids": ["farm-xss"],
+            "farm_roles": [{"farm_id": "farm-xss", "farm_name": self.payload, "role": "admin"}],
+        }
+        self.overview = {
+            "farm": {"id": "farm-xss", "name": self.payload, "district": self.payload},
+            "capabilities": {"actuation_enabled": False, "telemetry_mode": "READ_ONLY"},
+            "summary": {
+                "total_ponds": 1, "risk_counts": {"Normal": 1, "Warning": 0, "Critical": 0, "Fault": 0},
+                "active_aerators": 0, "open_alerts": 1, "acknowledged_alerts": 0,
+                "total_energy_kwh": 0, "total_biomass_kg": 100, "server_time": "2026-12-07T00:00:00Z",
+            },
+            "ponds": [{
+                "id": "pond-xss", "code": self.payload, "name": self.payload,
+                "species": self.payload, "seed_batch_code": self.payload,
+                "stocking_count": 100, "biomass_kg": 100, "volume_m3": 50,
+                "current_do": 5.8, "current_temp": 28.0, "current_ph": 7.2, "current_tds": 300,
+                "current_risk": "Normal", "fault_active": False, "aerator_commanded": False,
+                "mode": "AUTO", "on_threshold": 4.0, "off_threshold": 5.2,
+                "aerator_kw": 1.0, "energy_kwh": 0.0, "runtime_hours": 0.0,
+                "last_reading_at": "2026-12-07T00:00:00Z",
+                "latest_accepted_reading": {"source": self.payload, "quality_status": "VALID", "calibration_status": "SYNTHETIC", "observed_at": "2026-12-07T00:00:00Z"},
+                "recent_readings": [{"do_mg_l": 5.8, "valid": 1, "risk_status": "Normal", "quality_status": "VALID", "observed_at": "2026-12-07T00:00:00Z", "aerator_commanded": False}],
+            }],
+            "alerts": [{
+                "id": 41, "pond_id": "pond-xss", "pond_code": self.payload,
+                "severity": "Critical", "status": "OPEN", "title": self.payload,
+                "message": self.payload, "triggered_at": "2026-12-07T00:00:00Z",
+                "acknowledged_by": None, "ack_note": None, "resolved_by": None,
+                "recovery_do": None, "recovery_note": None,
+            }],
+            "handovers": [{
+                "id": 51, "shift_name": self.payload, "outgoing_user": self.payload,
+                "incoming_user": self.payload, "priority_ponds": self.payload,
+                "summary": self.payload, "created_at": "2026-12-07T00:00:00Z",
+            }],
+            "devices": [{
+                "id": "device-xss", "hardware_id": self.payload, "pond_code": self.payload,
+                "pond_name": self.payload, "protocol": self.payload, "sensor_vendor": self.payload,
+                "sensor_model": self.payload, "sensor_serial": self.payload, "sensor_interface": self.payload,
+                "status": "ONLINE", "credential_status": "ACTIVE", "last_heartbeat": "2026-12-07T00:00:00Z",
+            }],
+            "calibrations": [{
+                "id": 61, "device_id": "device-xss", "hardware_id": self.payload,
+                "pond_code": self.payload, "parameter": self.payload, "offset_value": 0.1,
+                "verification_status": "RECORDED_UNVERIFIED", "reference_instrument_id": self.payload,
+                "method": self.payload, "performed_by": self.payload, "notes": self.payload,
+                "calibrated_at": "2026-12-07T00:00:00Z", "expires_at": None,
+            }],
+            "audit_logs": [{
+                "id": 71, "event_type": "TEST_EVENT", "pond_id": self.payload,
+                "actor_name": self.payload, "actor_role": self.payload,
+                "actor_user_id": self.payload, "actor_device_id": None,
+                "summary": self.payload, "created_at": "2026-12-07T00:00:00Z",
+            }],
+            "commands": [],
+        }
+        self.users = [{
+            "id": "usr-xss", "username": self.payload, "display_name": self.payload,
+            "role": "operator", "active": True,
+        }]
+
+        def api_route(route):
+            request = route.request
+            if request.method == "OPTIONS":
+                route.fulfill(status=204, headers={
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+                    "Access-Control-Allow-Headers": "Authorization,Content-Type,X-Farm-ID",
+                })
+                return
+            path = request.url.split("?", 1)[0]
+            if path.endswith("/api/health/ready"):
+                body = {"status": "ready"}
+            elif path.endswith("/api/auth/login") or path.endswith("/api/auth/me"):
+                body = {"token": "test-token", "user": self.user}
+            elif path.endswith("/api/overview"):
+                body = self.overview
+            elif path.endswith("/api/users"):
+                body = {"users": self.users}
+            else:
+                body = {"error": "Unexpected API call in XSS browser test"}
+                route.fulfill(status=404, content_type="application/json", body=json.dumps(body), headers={"Access-Control-Allow-Origin": "*"})
+                return
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body), headers={"Access-Control-Allow-Origin": "*"})
+
+        self.page.route("https://pondiq-api-gg5w.onrender.com/api/**", api_route)
+        self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
+
+    def test_untrusted_farm_data_never_executes_markup_across_dashboard_tabs(self):
+        self.page.locator("#login-username").fill("admin")
+        self.page.locator("#login-password").fill("test-password")
+        self.page.locator("#btn-login").click()
+        self.page.locator("#pond-list").wait_for()
+
+        for tab in ("alerts", "handovers", "devices", "reports", "access", "integrator", "ponds"):
+            self.page.locator(f"#tab-bar [data-tab='{tab}']").click()
+            self.page.wait_for_timeout(40)
+            self.assertEqual(self.page.locator("img[src='x']").count(), 0, f"unexpected image element in {tab}")
+            self.assertFalse(self.page.evaluate("window.__xssFired === true"), f"script executed in {tab}")
+
+        self.assertEqual(self.page.locator("#tab-content img").count(), 0)
+        self.assertFalse(self.page_errors, "dashboard raised browser exceptions: " + "; ".join(self.page_errors))
+
+    def tearDown(self):
+        self.page.close()

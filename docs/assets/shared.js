@@ -276,17 +276,19 @@ function renderDOChart(container, readings, onThreshold = 4.0, offThreshold = 5.
         1
       )}" height="${plotH}" fill="rgba(20,184,166,0.08)" />`;
     }
-    if (r.do_mg_l !== null && r.do_mg_l !== undefined && r.valid !== 0) {
+    if (r.do_mg_l !== null && r.do_mg_l !== undefined && Number.isFinite(Number(r.do_mg_l)) && r.valid !== 0) {
       const y = yFor(Number(r.do_mg_l));
       linePoints.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      const riskLabel = ["Critical", "Warning", "Normal", "Fault"].includes(r.risk_status)
+        ? r.risk_status : "Unknown";
       const color =
-        r.risk_status === "Critical"
+        riskLabel === "Critical"
           ? "#ef4444"
-          : r.risk_status === "Warning"
+          : riskLabel === "Warning"
           ? "#f59e0b"
           : "#10b981";
       dots += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="${color}" stroke="#07131a" stroke-width="1.2">
-        <title>DO: ${Number(r.do_mg_l).toFixed(2)} mg/L (${r.risk_status})</title>
+        <title>DO: ${Number(r.do_mg_l).toFixed(2)} mg/L (${riskLabel})</title>
       </circle>`;
     } else {
       faultMarkers += `<line x1="${x.toFixed(1)}" y1="${pad.top}" x2="${x.toFixed(1)}" y2="${

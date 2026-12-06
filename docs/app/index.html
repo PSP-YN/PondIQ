@@ -511,8 +511,8 @@
       document.getElementById("btn-reset-demo").hidden = !permissions.includes("manage_users");
       const perms = appState.user ? appState.user.permissions.join(", ") : "—";
       document.getElementById("actor-permissions").innerHTML = `<strong>Signed in:</strong> ${
-        appState.user ? appState.user.display_name : "—"
-      }<br/><strong>Permissions:</strong> <span class="mono">${perms}</span>`;
+        escapeHtml(appState.user ? appState.user.display_name : "—")
+      }<br/><strong>Permissions:</strong> <span class="mono">${escapeHtml(perms)}</span>`;
     }
 
     function renderTabs() {
@@ -610,16 +610,16 @@
             : ageMinutes < 60 ? `Updated ${ageMinutes} min ago`
             : ageMinutes < 1440 ? `Updated ${Math.floor(ageMinutes / 60)} hr ago`
             : `Updated ${Math.floor(ageMinutes / 1440)} day(s) ago`;
-          return `<div class="pond-row-card ${isSel}" data-select-pond="${p.id}" tabindex="0" role="button" aria-pressed="${p.id === sel.id}">
+          return `<div class="pond-row-card ${isSel}" data-select-pond="${escapeHtml(p.id)}" tabindex="0" role="button" aria-pressed="${p.id === sel.id}">
             <div>
-              <strong>${p.code} · ${p.name}</strong>
-              <div class="xs muted">${p.species} · ${p.seed_batch_code}</div>
+              <strong>${escapeHtml(p.code)} · ${escapeHtml(p.name)}</strong>
+              <div class="xs muted">${escapeHtml(p.species)} · ${escapeHtml(p.seed_batch_code)}</div>
             </div>
             <div class="mono tabular"><strong>${doTxt}</strong><div class="xs muted">${p.current_temp ?? "—"} °C</div></div>
-            <div><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></div>
+            <div><span class="badge ${riskBadgeClass(p.current_risk)}">${escapeHtml(p.current_risk)}</span></div>
             <div>
               <span class="badge ${appState.overview.capabilities?.actuation_enabled === false ? "badge-neutral" : (p.aerator_commanded ? "badge-accent" : "badge-neutral")}" title="Software command state is not independent proof of physical aerator operation">${appState.overview.capabilities?.actuation_enabled === false ? "ACTUATION DISABLED" : (p.aerator_commanded ? "COMMAND ON · UNVERIFIED" : "COMMAND OFF · UNVERIFIED")}</span>
-              <div class="xs muted">${appState.overview.capabilities?.actuation_enabled === false ? "Read-only monitoring" : `${p.mode} mode · reported state`}</div>
+              <div class="xs muted">${appState.overview.capabilities?.actuation_enabled === false ? "Read-only monitoring" : `${escapeHtml(p.mode)} mode · reported state`}</div>
             </div>
             <div class="xs muted">${formatTimeShort(readingTime)}</div>
             <div class="pond-reading-meta xs muted">
@@ -652,11 +652,11 @@
           <div class="card">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div>
-                <span class="badge badge-accent">${sel.code}</span>
-                <h3 style="display:inline;margin-left:0.4rem;">${sel.name}</h3>
-                <div class="xs muted mt-1">${sel.species} · ${sel.stocking_count.toLocaleString()} fish · ${sel.biomass_kg} kg · ${sel.volume_m3} m³</div>
+                <span class="badge badge-accent">${escapeHtml(sel.code)}</span>
+                <h3 style="display:inline;margin-left:0.4rem;">${escapeHtml(sel.name)}</h3>
+                <div class="xs muted mt-1">${escapeHtml(sel.species)} · ${sel.stocking_count.toLocaleString()} fish · ${sel.biomass_kg} kg · ${sel.volume_m3} m³</div>
               </div>
-              <span class="badge ${riskBadgeClass(sel.current_risk)}">${sel.current_risk}</span>
+              <span class="badge ${riskBadgeClass(sel.current_risk)}">${escapeHtml(sel.current_risk)}</span>
             </div>
 
             <!-- 5-Step Operational Workflow Tracker -->
@@ -723,11 +723,11 @@
                 <div class="grid grid-2" style="gap:0.6rem;">
                   <div>
                     <label>Species</label>
-                    <input name="species" value="${sel.species}" ${canCfg ? "" : "disabled"} />
+                    <input name="species" value="${escapeHtml(sel.species)}" ${canCfg ? "" : "disabled"} />
                   </div>
                   <div>
                     <label>Seed Batch Code</label>
-                    <input name="seed_batch_code" value="${sel.seed_batch_code}" ${canCfg ? "" : "disabled"} />
+                    <input name="seed_batch_code" value="${escapeHtml(sel.seed_batch_code)}" ${canCfg ? "" : "disabled"} />
                   </div>
                 </div>
                 <div class="grid grid-3" style="gap:0.6rem;">
@@ -769,7 +769,7 @@
 
       const sendCmd = async (mode, targetState) => {
         try {
-          await apiFetch(`/api/ponds/${sel.id}/command`, {
+          await apiFetch(`/api/ponds/${encodeURIComponent(sel.id)}/command`, {
             method: "POST",
             body: JSON.stringify({ mode, target_state: targetState }),
           });
@@ -786,7 +786,7 @@
 
       document.getElementById("btn-toggle-fault").addEventListener("click", async () => {
         try {
-          await apiFetch(`/api/ponds/${sel.id}/fault`, {
+          await apiFetch(`/api/ponds/${encodeURIComponent(sel.id)}/fault`, {
             method: "POST",
             body: JSON.stringify({ fault_active: !sel.fault_active, do_mg_l: 5.3 }),
           });
@@ -801,7 +801,7 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          await apiFetch(`/api/ponds/${sel.id}/config`, {
+          await apiFetch(`/api/ponds/${encodeURIComponent(sel.id)}/config`, {
             method: "POST",
             body: JSON.stringify({
               species: fd.get("species"),
@@ -834,17 +834,18 @@
         <div class="grid" style="gap: 0.75rem;">
           ${alerts
             .map((a) => {
-              const cls = a.status === "RESOLVED" ? "RESOLVED" : a.severity;
+              const alertClasses = { Critical: "Critical", Warning: "Warning", Fault: "Fault" };
+              const cls = a.status === "RESOLVED" ? "RESOLVED" : (alertClasses[a.severity] || "UNKNOWN");
               return `<div class="alert-card ${cls}">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-1">
-                    <span class="badge ${riskBadgeClass(a.severity)}">${a.severity}</span>
-                    <span class="badge badge-neutral">${a.status}</span>
-                    <strong>${a.pond_code} · ${a.title}</strong>
+                    <span class="badge ${riskBadgeClass(a.severity)}">${escapeHtml(a.severity)}</span>
+                    <span class="badge badge-neutral">${escapeHtml(a.status)}</span>
+                    <strong>${escapeHtml(a.pond_code)} · ${escapeHtml(a.title)}</strong>
                   </div>
                   <span class="xs muted">${formatTimeShort(a.triggered_at)}</span>
                 </div>
-                <p class="small muted mt-1 mb-1">${a.message}</p>
+                <p class="small muted mt-1 mb-1">${escapeHtml(a.message)}</p>
                 ${a.acknowledged_by ? `<div class="xs"><strong>Acked by ${escapeHtml(a.acknowledged_by)}:</strong> ${escapeHtml(a.ack_note || "")}</div>` : ""}
                 ${a.resolved_by ? `<div class="xs" style="color:var(--normal)"><strong>Verified by ${escapeHtml(a.resolved_by)} (DO ${escapeHtml(a.recovery_do)} mg/L):</strong> ${escapeHtml(a.recovery_note || "")}</div>` : ""}
                 ${
@@ -852,10 +853,10 @@
                     ? `<div class="flex flex-wrap items-center gap-1 mt-2">
                         ${
                           a.status === "OPEN"
-                            ? `<button class="btn btn-warning btn-sm" data-ack="${a.id}" ${canAck ? "" : "disabled"} type="button">Acknowledge Alert</button>`
-                            : `<button class="btn btn-sm" data-corrective-action="${a.id}" ${canAck ? "" : "disabled"} type="button">Record Corrective Action</button>`
+                            ? `<button class="btn btn-warning btn-sm" data-ack="${escapeHtml(a.id)}" ${canAck ? "" : "disabled"} type="button">Acknowledge Alert</button>`
+                            : `<button class="btn btn-sm" data-corrective-action="${escapeHtml(a.id)}" ${canAck ? "" : "disabled"} type="button">Record Corrective Action</button>`
                         }
-                        ${a.status === "ACKNOWLEDGED" ? `<button class="btn btn-primary btn-sm" data-verify="${a.id}" ${canVerify ? "" : "disabled"} type="button">Verify Recovery</button>` : ""}
+                        ${a.status === "ACKNOWLEDGED" ? `<button class="btn btn-primary btn-sm" data-verify="${escapeHtml(a.id)}" ${canVerify ? "" : "disabled"} type="button">Verify Recovery</button>` : ""}
                       </div>`
                     : ""
                 }
@@ -870,7 +871,7 @@
           const note = prompt("Operator acknowledgement note:", "Inspecting pond aerator and water exchange.");
           if (note === null) return;
           try {
-            await apiFetch(`/api/alerts/${btn.dataset.ack}/acknowledge`, {
+            await apiFetch(`/api/alerts/${encodeURIComponent(btn.dataset.ack)}/acknowledge`, {
               method: "POST",
               body: JSON.stringify({ note }),
             });
@@ -894,7 +895,7 @@
             return;
           }
           try {
-            const result = await apiFetch(`/api/alerts/${btn.dataset.correctiveAction}/corrective-action`, {
+            const result = await apiFetch(`/api/alerts/${encodeURIComponent(btn.dataset.correctiveAction)}/corrective-action`, {
               method: "POST",
               body: JSON.stringify({ action: action.trim() }),
             });
@@ -911,7 +912,7 @@
           const note = prompt("Recovery verification note:", "Subsequent accepted DO reading meets the prototype recovery check; physical aerator feedback remains unverified.");
           if (note === null) return;
           try {
-            await apiFetch(`/api/alerts/${btn.dataset.verify}/verify`, {
+            await apiFetch(`/api/alerts/${encodeURIComponent(btn.dataset.verify)}/verify`, {
               method: "POST",
               body: JSON.stringify({ note }),
             });
@@ -959,12 +960,12 @@
                 .map(
                   (h) => `<div class="card" style="background:var(--bg-input);padding:0.75rem;">
                     <div class="flex justify-between xs muted">
-                      <strong>${h.shift_name}</strong>
+                      <strong>${escapeHtml(h.shift_name)}</strong>
                       <span>${formatTimeShort(h.created_at)}</span>
                     </div>
-                    <div class="xs mt-1"><strong>${h.outgoing_user} &rarr; ${h.incoming_user}</strong></div>
-                    <div class="xs mt-1" style="color:var(--warning)">Priority: ${h.priority_ponds}</div>
-                    <p class="small mt-1 mb-0">${h.summary}</p>
+                    <div class="xs mt-1"><strong>${escapeHtml(h.outgoing_user)} &rarr; ${escapeHtml(h.incoming_user)}</strong></div>
+                    <div class="xs mt-1" style="color:var(--warning)">Priority: ${escapeHtml(h.priority_ponds)}</div>
+                    <p class="small mt-1 mb-0">${escapeHtml(h.summary)}</p>
                   </div>`
                 )
                 .join("")}
@@ -1005,7 +1006,7 @@
                 <div>
                   <label>Device</label>
                   <select name="device_id" ${canCal ? "" : "disabled"}>
-                    ${devices.map((d) => `<option value="${d.id}">${d.hardware_id} (${d.pond_code})</option>`).join("")}
+                    ${devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.hardware_id)} (${escapeHtml(d.pond_code)})</option>`).join("")}
                   </select>
                 </div>
                 <div>
@@ -1052,7 +1053,7 @@
                 <div>
                   <label>Target Pond</label>
                   <select name="pond_id" ${canReg ? "" : "disabled"}>
-                    ${ponds.map((p) => `<option value="${p.id}">${p.code} · ${p.name}</option>`).join("")}
+                    ${ponds.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.code)} · ${escapeHtml(p.name)}</option>`).join("")}
                   </select>
                 </div>
                 <div>
@@ -1110,8 +1111,8 @@
                     <td><span class="badge ${calibrationState === "VERIFIED" ? "badge-normal" : "badge-warning"}">${escapeHtml(calibrationState)}</span><div class="xs muted">${latestCalibration ? formatTimeShort(latestCalibration.calibrated_at) : "No record"}</div></td>
                     <td>
                       <div class="flex flex-wrap gap-1">
-                        <button class="btn btn-sm" type="button" data-device-rotate="${d.id}" ${canReg ? "" : "disabled"}>Rotate key</button>
-                        <button class="btn btn-danger btn-sm" type="button" data-device-revoke="${d.id}" ${canReg && d.credential_status === "ACTIVE" ? "" : "disabled"}>Revoke</button>
+                        <button class="btn btn-sm" type="button" data-device-rotate="${escapeHtml(d.id)}" ${canReg ? "" : "disabled"}>Rotate key</button>
+                        <button class="btn btn-danger btn-sm" type="button" data-device-revoke="${escapeHtml(d.id)}" ${canReg && d.credential_status === "ACTIVE" ? "" : "disabled"}>Revoke</button>
                       </div>
                     </td>
                   </tr>`;
@@ -1209,7 +1210,7 @@
         button.addEventListener("click", async () => {
           if (!confirm("Rotate this device key? The current key will stop working immediately.")) return;
           try {
-            const result = await apiFetch(`/api/devices/${button.dataset.deviceRotate}/rotate-key`, {
+            const result = await apiFetch(`/api/devices/${encodeURIComponent(button.dataset.deviceRotate)}/rotate-key`, {
               method: "POST",
               body: JSON.stringify({}),
             });
@@ -1226,7 +1227,7 @@
         button.addEventListener("click", async () => {
           if (!confirm("Revoke this device key? This device will no longer authenticate until a new key is issued.")) return;
           try {
-            await apiFetch(`/api/devices/${button.dataset.deviceRevoke}/revoke-key`, {
+            await apiFetch(`/api/devices/${encodeURIComponent(button.dataset.deviceRevoke)}/revoke-key`, {
               method: "POST",
               body: JSON.stringify({}),
             });
@@ -1266,11 +1267,11 @@
                 ${ponds
                   .map(
                     (p) => `<tr>
-                      <td><strong>${p.code}</strong> ${p.name}</td>
-                      <td class="xs">${p.species} (${p.seed_batch_code})</td>
+                      <td><strong>${escapeHtml(p.code)}</strong> ${escapeHtml(p.name)}</td>
+                      <td class="xs">${escapeHtml(p.species)} (${escapeHtml(p.seed_batch_code)})</td>
                       <td class="mono">${p.biomass_kg} kg</td>
                       <td class="mono">${p.fault_active || p.current_do === null ? "FAULT" : Number(p.current_do).toFixed(2) + " mg/L"}</td>
-                      <td><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></td>
+                      <td><span class="badge ${riskBadgeClass(p.current_risk)}">${escapeHtml(p.current_risk)}</span></td>
                       <td class="mono">${p.runtime_hours} h</td>
                       <td class="mono"><strong>${p.energy_kwh} kWh</strong></td>
                     </tr>`
@@ -1354,7 +1355,7 @@
               <div><label>Username</label><input name="username" minlength="3" maxlength="80" required autocomplete="off" /></div>
               <div><label>Display name</label><input name="display_name" minlength="2" maxlength="120" required /></div>
               <div><label>Temporary password</label><input name="password" type="password" minlength="12" maxlength="200" required autocomplete="new-password" /></div>
-              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${r}">${r}</option>`).join("")}</select></div>
+              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("")}</select></div>
               <button class="btn btn-primary btn-sm" type="submit">Create user &amp; grant access</button>
             </form>
           </div>
@@ -1372,7 +1373,7 @@
               ${users.map((u) => `<tr>
                 <td><strong>${escapeHtml(u.display_name)}</strong></td>
                 <td class="mono">${escapeHtml(u.username)}</td>
-                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${escapeHtml(r)}" ${u.role === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></td>
                 <td><span class="badge ${u.active ? "badge-normal" : "badge-warning"}">${u.active ? "Active" : "Disabled"}</span></td>
                 <td><button class="btn btn-danger btn-sm" type="button" data-member-remove="${escapeHtml(u.id)}" ${u.id === appState.user.id ? "disabled" : ""}>Remove access</button></td>
               </tr>`).join("")}
@@ -1440,7 +1441,7 @@
                 <div>
                   <label>Pond</label>
                   <select name="pond_id">
-                    ${ponds.map((p) => `<option value="${p.id}">${p.code} · ${p.name}</option>`).join("")}
+                    ${ponds.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.code)} · ${escapeHtml(p.name)}</option>`).join("")}
                   </select>
                 </div>
                 <div>

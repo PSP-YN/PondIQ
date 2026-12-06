@@ -389,6 +389,12 @@
       { id: "pond-05", code: "P-05", name: "Fingerling Grow-out 05", species: "Common Carp", batch: "MY-CRP-2611-E", biomass: 340, do: 6.24, temp: 26.8, ph: 7.6, tds: 310, mode: "AUTO", aeratorOn: false, fault: false, respRate: 0.042, feedLoad: 0, aeratorAvailable: true, staleSeconds: 0, sensorBias: 0, staleReadingDo: null },
     ];
 
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      })[char]);
+    }
+
     let state = {
       running: true,
       minutesOfDay: 315, // 05:15 AM
@@ -647,12 +653,12 @@
         .map((p) => {
           const selected = p.id === state.selectedId ? "card-selected" : "";
           const doTxt = p.fault ? "FAULT" : `${p.do.toFixed(2)}`;
-          return `<button type="button" class="card card-interactive ${selected}" data-pond="${p.id}" style="text-align:left;cursor:pointer;">
+          return `<button type="button" class="card card-interactive ${selected}" data-pond="${escapeHtml(p.id)}" style="text-align:left;cursor:pointer;">
             <div class="flex items-center justify-between mb-1">
-              <strong class="small">${p.code}</strong>
-              <span class="badge ${riskBadgeClass(p.risk)}">${p.risk}</span>
+              <strong class="small">${escapeHtml(p.code)}</strong>
+              <span class="badge ${riskBadgeClass(p.risk)}">${escapeHtml(p.risk)}</span>
             </div>
-            <div class="small" style="font-weight:700;">${p.name}</div>
+            <div class="small" style="font-weight:700;">${escapeHtml(p.name)}</div>
             <div class="flex items-center justify-between mt-2">
               <span class="kpi-value tabular" style="font-size:1.35rem;">${doTxt} <span class="xs muted" style="font-weight:500;">${p.fault ? "" : "mg/L"}</span></span>
               <span class="badge ${p.aeratorOn ? "badge-accent" : "badge-neutral"}">${p.aeratorOn ? "ON" : "OFF"}</span>
@@ -729,10 +735,10 @@
         .map(
           (l) => `<div class="event-item">
             <div class="flex justify-between xs muted">
-              <span class="mono">${l.time}</span>
-              <span>${l.risk}</span>
+              <span class="mono">${escapeHtml(l.time)}</span>
+              <span>${escapeHtml(l.risk)}</span>
             </div>
-            <div>${l.msg}</div>
+            <div>${escapeHtml(l.msg)}</div>
           </div>`
         )
         .join("");
