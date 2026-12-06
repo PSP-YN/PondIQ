@@ -32,8 +32,9 @@ class TestPostgresPersistence(unittest.TestCase):
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
         self.assertEqual([row["version"] for row in migrations], list(range(1, SCHEMA_VERSION + 1)))
-        # The latest append-only migration persists the site salinity context.
+        # Latest migrations persist site salinity and explicit audit actor identity.
         self.connection.execute("SELECT salinity_ppt FROM readings LIMIT 0")
+        self.connection.execute("SELECT actor_user_id, actor_device_id FROM audit_logs LIMIT 0")
 
         farm = self.connection.execute(
             "SELECT id, name FROM farms WHERE id = ?",

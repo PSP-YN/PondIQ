@@ -200,7 +200,7 @@ class TestSensorIngestion(unittest.TestCase):
         self.assertIn("sensor_serial", result["error"])
 
     def _record_and_apply_calibration(self, verification_status, expires_at, sequence_id):
-        user = {"display_name": "Technician", "role": "technician"}
+        user = {"id": "usr-tech", "display_name": "Technician", "role": "technician"}
         status, record = self.app.record_calibration({
             "device_id": "dev-esp32-01", "reference_value": 8.0, "measured_value": 7.9,
             "expires_at": expires_at,
@@ -236,7 +236,7 @@ class TestSensorIngestion(unittest.TestCase):
         self.assertEqual({row["verification_status"] for row in rows}, {"SYNTHETIC"})
 
     def test_new_calibration_record_is_not_automatically_verified(self):
-        user = {"display_name": "Technician", "role": "technician"}
+        user = {"id": "usr-tech", "display_name": "Technician", "role": "technician"}
         status, result = self.app.record_calibration({
             "device_id": "dev-esp32-01",
             "reference_value": 8.2,

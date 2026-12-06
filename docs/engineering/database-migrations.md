@@ -6,6 +6,10 @@ The SQLite database records its schema level in `PRAGMA user_version` and each a
 
 - Version **1** is the tracked baseline for the existing schema and pre-versioned legacy-data upgrades.
 - Version **2** removes legacy `CONFIRMED_ON` / `CONFIRMED_OFF` actuator-feedback claims and clears their confirmation timestamps because software commands are not independent physical feedback.
+- Version **3** adds observation/receipt timestamps, quality and calibration provenance, and device sequence idempotency.
+- Version **4** adds vendor-neutral sensor identity and calibration-evidence metadata.
+- Version **5** stores salinity context on oxygen readings.
+- Version **6** adds optional `actor_user_id` and `actor_device_id` columns and indexes to audit events; new IDs are validated against the event farm, while historical rows remain unattributed rather than being guessed.
 - Startup applies every pending registry entry in ascending order under one `BEGIN IMMEDIATE` transaction.
 - A migration record and `PRAGMA user_version` update commit atomically with the migration's schema/data changes.
 - A missing history record for a version already claimed by `user_version` is treated as an inconsistent database and startup is refused.
@@ -13,7 +17,7 @@ The SQLite database records its schema level in `PRAGMA user_version` and each a
 - Existing pre-versioned databases at version 0 are brought through the v1 baseline and recorded.
 - The existing SQLite online backup command is the required pre-upgrade safety measure.
 
-The registry now contains v1 and v2. Version 1 is the baseline for pre-versioned databases; version 2 is the corrective upgrade for databases that had already recorded v1 before the feedback-safety correction. This is not a downgrade engine or a substitute for testing upgrades from each supported historical release.
+The registry currently contains v1 through v6. Version 1 is the baseline for pre-versioned databases; version 2 is the corrective upgrade for databases that had already recorded v1 before the feedback-safety correction. Focused upgrade tests cover v3-to-current and v5-to-v6, but this is not a downgrade engine or a substitute for fixtures from every supported historical release.
 
 ## Read-only status and dry-run inspection
 
@@ -57,7 +61,7 @@ Schema changes must be forward-compatible with the deployed application during a
 ## Still required before production
 
 - A separately coordinated migration command and deployment lock for multi-process deployments.
-- Tested migrations from every supported historical database release; v1 and v2 currently have focused fresh-start, idempotency, consistency, and feedback-correction coverage.
+- Tested migrations from every supported historical database release; current focused coverage includes fresh-start, idempotency, consistency, v3-to-current, and v5-to-v6 upgrade paths, but not every historical release fixture.
 - A migration lock and coordinated deployment behavior if multiple app processes are introduced.
 - Backup encryption, off-host transfer, retention policy, scheduled backup automation, and recurring documented recovery drills.
 - A supported production application server and database architecture review before horizontal scaling.

@@ -71,6 +71,17 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_audit_actor_and_resource_fields_are_escaped_and_identity_linked(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('escapeHtml(l.actor_name)', html)
+        self.assertIn('escapeHtml(l.actor_role)', html)
+        self.assertIn('escapeHtml(l.event_type)', html)
+        self.assertIn('escapeHtml(l.pond_id || "—")', html)
+        self.assertIn('user:${l.actor_user_id}', html)
+        self.assertIn('device:${l.actor_device_id}', html)
+        self.assertNotIn('${l.actor_name}', html)
+
     def test_audit_history_label_does_not_claim_immutability(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")

@@ -511,6 +511,17 @@ def _migration_5_reading_salinity(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE readings ADD COLUMN salinity_ppt REAL")
 
 
+def _migration_6_audit_actor_identity(conn: sqlite3.Connection) -> None:
+    """Add explicit human/device actor identifiers without guessing historical identity."""
+    columns = _table_columns(conn, "audit_logs")
+    if "actor_user_id" not in columns:
+        conn.execute("ALTER TABLE audit_logs ADD COLUMN actor_user_id TEXT")
+    if "actor_device_id" not in columns:
+        conn.execute("ALTER TABLE audit_logs ADD COLUMN actor_device_id TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor_user ON audit_logs(actor_user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor_device ON audit_logs(actor_device_id)")
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
@@ -519,6 +530,7 @@ MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (3, "Add immutable-reading provenance and device sequence idempotency", _migration_3_reading_provenance),
     (4, "Add sensor identity and calibration evidence provenance", _migration_4_sensor_identity_and_calibration_evidence),
     (5, "Persist salinity context on sensor readings", _migration_5_reading_salinity),
+    (6, "Add explicit human and device audit actor identifiers", _migration_6_audit_actor_identity),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -653,7 +665,11 @@ def append_audit(
     details: Optional[dict[str, Any]] = None,
     created_at: Optional[str] = None,
     farm_id: Optional[str] = None,
+    actor_user_id: Optional[str] = None,
+    actor_device_id: Optional[str] = None,
 ) -> None:
+    if actor_user_id is not None and actor_device_id is not None:
+        raise ValueError("An audit event cannot have both a user and device actor")
     if pond_id is None and farm_id is None:
         raise ValueError("Audit events must be associated with a farm or a farm-owned pond")
 
@@ -670,10 +686,28 @@ def append_audit(
     if farm is None:
         raise ValueError(f"Cannot audit event for unknown farm: {farm_id}")
 
+    if actor_user_id is not None:
+        actor_membership = conn.execute(
+            "SELECT 1 FROM farm_memberships WHERE user_id = ? AND farm_id = ?",
+            (actor_user_id, farm_id),
+        ).fetchone()
+        if actor_membership is None:
+            raise ValueError("Audit user actor must be a member of the event farm")
+    if actor_device_id is not None:
+        actor_device = conn.execute(
+            """SELECT 1 FROM devices d JOIN ponds p ON p.id = d.pond_id
+               WHERE d.id = ? AND p.farm_id = ?""",
+            (actor_device_id, farm_id),
+        ).fetchone()
+        if actor_device is None:
+            raise ValueError("Audit device actor must belong to the event farm")
+
     conn.execute(
         """
-        INSERT INTO audit_logs (farm_id, event_type, pond_id, actor_name, actor_role, summary, details_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO audit_logs (
+            farm_id, event_type, pond_id, actor_name, actor_role, summary,
+            details_json, created_at, actor_user_id, actor_device_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             farm_id,
@@ -684,6 +718,8 @@ def append_audit(
             summary,
             json.dumps(details or {}),
             created_at or utc_now_iso(),
+            actor_user_id,
+            actor_device_id,
         ),
     )
 

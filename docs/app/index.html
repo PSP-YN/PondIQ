@@ -1290,15 +1290,18 @@
               </thead>
               <tbody>
                 ${logs
-                  .map(
-                    (l) => `<tr>
+                  .map((l) => {
+                    const actorRef = l.actor_user_id
+                      ? `user:${l.actor_user_id}`
+                      : l.actor_device_id ? `device:${l.actor_device_id}` : "Identity not linked";
+                    return `<tr>
                       <td class="xs mono muted">${formatTimeShort(l.created_at)}</td>
-                      <td><span class="badge badge-neutral mono">${l.event_type}</span></td>
-                      <td class="mono xs">${l.pond_id || "—"}</td>
-                      <td class="xs">${l.actor_name} <span class="muted">(${l.actor_role})</span></td>
+                      <td><span class="badge badge-neutral mono">${escapeHtml(l.event_type)}</span></td>
+                      <td class="mono xs">${escapeHtml(l.pond_id || "—")}</td>
+                      <td class="xs">${escapeHtml(l.actor_name)} <span class="muted">(${escapeHtml(l.actor_role)})</span><div class="xs muted mono">${escapeHtml(actorRef)}</div></td>
                       <td class="small">${escapeHtml(l.summary)}</td>
-                    </tr>`
-                  )
+                    </tr>`;
+                  })
                   .join("")}
               </tbody>
             </table>

@@ -224,6 +224,7 @@ Permission: `manage_users`. Destructive demo-only operation. Always refused with
 | integrator | View ponds/devices, ingest telemetry, manage devices, audit |
 
 The exact permission sets are defined in `backend/database.py`; this table is a human-readable summary. The overview API also filters device inventory and calibration evidence unless the active farm membership has `view_devices`; hiding a navigation tab is not treated as an authorization boundary. The same projection is applied to JSON report exports.
+New audit events include `actor_user_id` for authenticated human actions or `actor_device_id` for device-key telemetry. Historical and seeded events may have neither; no identity is inferred from display-name text. Actor IDs are checked against the event farm before insertion.
 
 ## 11. Known API limitations before production
 

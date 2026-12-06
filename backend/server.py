@@ -489,6 +489,7 @@ class PondIQApp:
                 summary=f"Created {role} account {username} for farm {farm_id}",
                 details={"user_id": user_id, "farm_id": farm_id, "role": role},
                 farm_id=farm_id,
+                actor_user_id=actor["id"],
             )
             self.conn.commit()
             return 201, {"user": {"id": user_id, "username": username, "display_name": display_name, "role": role, "active": 1}}
@@ -524,6 +525,7 @@ class PondIQApp:
                 summary=f"Changed farm membership role to {role}",
                 details={"user_id": user_id, "farm_id": farm_id, "role": role},
                 farm_id=farm_id,
+                actor_user_id=actor["id"],
             )
             self.conn.commit()
             return 200, {"ok": True, "user_id": user_id, "role": role}
@@ -561,6 +563,7 @@ class PondIQApp:
                 summary=f"Removed user {user_id} from farm {farm_id}",
                 details={"user_id": user_id, "farm_id": farm_id},
                 farm_id=farm_id,
+                actor_user_id=actor["id"],
             )
             self.conn.commit()
             return 200, {"ok": True}
@@ -742,6 +745,8 @@ class PondIQApp:
         payload: dict[str, Any],
         actor_name: str,
         actor_role: str,
+        actor_user_id: Optional[str] = None,
+        actor_device_id: Optional[str] = None,
     ) -> tuple[int, dict[str, Any]]:
         canonical_observation = "schema_version" in payload
         if canonical_observation:
@@ -1070,6 +1075,8 @@ class PondIQApp:
                     pond_id=pond["id"],
                     details={"reason": decision.decision_reason, "feedback": feedback},
                     created_at=now,
+                    actor_user_id=actor_user_id,
+                    actor_device_id=actor_device_id,
                 )
 
             if not out_of_order and decision.interlock_active and not pond["fault_active"]:
@@ -1082,6 +1089,8 @@ class PondIQApp:
                     pond_id=pond["id"],
                     details=decision.to_dict(),
                     created_at=now,
+                    actor_user_id=actor_user_id,
+                    actor_device_id=actor_device_id,
                 )
 
             created_alert = None
@@ -1124,6 +1133,8 @@ class PondIQApp:
                         pond_id=pond["id"],
                         details={"alert_id": created_alert, "do_mg_l": do_mg_l},
                         created_at=now,
+                        actor_user_id=actor_user_id,
+                        actor_device_id=actor_device_id,
                     )
 
             self.conn.commit()
@@ -1221,6 +1232,7 @@ class PondIQApp:
                 pond_id=pond_id,
                 details=decision.to_dict(),
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone())
@@ -1265,6 +1277,7 @@ class PondIQApp:
                 pond_id=pond_id,
                 details=payload,
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone())
@@ -1292,6 +1305,7 @@ class PondIQApp:
                 },
                 actor_name=user["display_name"],
                 actor_role=user["role"],
+                actor_user_id=user["id"],
             )
 
     def acknowledge_alert(
@@ -1324,6 +1338,7 @@ class PondIQApp:
                 pond_id=alert["pond_id"],
                 details={"alert_id": alert_id, "note": note},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
@@ -1356,6 +1371,7 @@ class PondIQApp:
                 pond_id=alert["pond_id"],
                 details={"alert_id": alert_id, "action": action, "provenance": "OPERATOR_RECORDED"},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             return 201, {"action": action, "alert_id": alert_id, "recorded_at": now, "provenance": "OPERATOR_RECORDED"}
@@ -1442,6 +1458,7 @@ class PondIQApp:
                 pond_id=pond["id"],
                 details={"alert_id": alert_id, "recovery_do": float(recovery_do), "note": note},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
@@ -1530,6 +1547,7 @@ class PondIQApp:
                          "verification_status": "RECORDED_UNVERIFIED", "reference_instrument_id": reference_instrument_id,
                          "method": method, "evidence_ref": evidence_ref},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             return 201, {"id": cur.lastrowid, "offset_value": offset_val,
@@ -1574,6 +1592,7 @@ class PondIQApp:
                 pond_id=pond_id,
                 details={"device_id": dev_id, "hardware_id": hardware_id},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             created = dict(self.conn.execute("SELECT * FROM devices WHERE id = ?", (dev_id,)).fetchone())
@@ -1606,6 +1625,7 @@ class PondIQApp:
                 pond_id=row["pond_id"],
                 details={"device_id": device_id, "hardware_id": row["hardware_id"]},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             return 200, {"device_id": device_id, "api_key_once": api_key}
@@ -1634,6 +1654,7 @@ class PondIQApp:
                 pond_id=row["pond_id"],
                 details={"device_id": device_id, "hardware_id": row["hardware_id"]},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             return 200, {"device_id": device_id, "credential_status": "REVOKED"}
@@ -1666,6 +1687,7 @@ class PondIQApp:
                 details={"handover_id": cur.lastrowid},
                 created_at=now,
                 farm_id=user["farm_id"],
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             row = dict(
@@ -2076,7 +2098,11 @@ def make_handler(app: PondIQApp):
                     if requested_device and not app.device_belongs_to_pond(str(requested_device), resolved_pond_id):
                         self._send_json(404, {"error": "Device not found for this pond"})
                         return
-                status, data = app.ingest_telemetry(payload, actor_name, actor_role)
+                status, data = app.ingest_telemetry(
+                    payload, actor_name, actor_role,
+                    actor_user_id=user["id"] if not device and user else None,
+                    actor_device_id=device["id"] if device else None,
+                )
                 self._send_json(status, data)
                 return
 

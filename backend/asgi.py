@@ -496,7 +496,11 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             if requested_device and not pond_app.device_belongs_to_pond(str(requested_device), resolved_pond_id):
                 raise APIError(404, {"error": "Device not found for this pond"})
 
-        status, result = pond_app.ingest_telemetry(payload, actor_name, actor_role)
+        status, result = pond_app.ingest_telemetry(
+            payload, actor_name, actor_role,
+            actor_user_id=user["id"] if not device and user else None,
+            actor_device_id=device["id"] if device else None,
+        )
         return _result(status, result)
 
     @api.post("/api/reset-demo")

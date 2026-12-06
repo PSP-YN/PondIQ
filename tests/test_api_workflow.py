@@ -638,6 +638,16 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         status, ov = self._request("GET", "/api/overview", headers={"Authorization": f"Bearer {mgr_tok}"})
         self.assertEqual(status, 200)
         event_types = {log["event_type"] for log in ov["audit_logs"]}
+        device_command_event = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='AERATOR_CMD' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertIsNone(device_command_event["actor_user_id"])
+        self.assertEqual(device_command_event["actor_device_id"], dev_res["device"]["id"])
+        operator_ack_event = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='ALERT_ACK' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(operator_ack_event["actor_user_id"], "usr-operator")
+        self.assertIsNone(operator_ack_event["actor_device_id"])
         for expected in [
             "DEVICE_REGISTERED",
             "AERATOR_CMD",
@@ -887,6 +897,40 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             "SELECT farm_id FROM audit_logs WHERE summary = ?", ("valid farm event",)
         ).fetchone()
         self.assertEqual(saved["farm_id"], pond["farm_id"])
+
+        append_audit(
+            self.app.conn, "USER_ACTOR_TEST", "Karthik Gowda", "operator", "actor linked user event",
+            farm_id=pond["farm_id"], actor_user_id="usr-operator",
+        )
+        append_audit(
+            self.app.conn, "DEVICE_ACTOR_TEST", "PONDIQ-ESP32-01", "integrator", "actor linked device event",
+            pond_id=pond["id"], actor_device_id="dev-esp32-01",
+        )
+        with self.assertRaisesRegex(ValueError, "user actor must be a member"):
+            append_audit(
+                self.app.conn, "INVALID_USER_ACTOR", "Karthik Gowda", "operator", "cross-farm user actor",
+                farm_id="farm-other-test", actor_user_id="usr-operator",
+            )
+        with self.assertRaisesRegex(ValueError, "device actor must belong"):
+            append_audit(
+                self.app.conn, "INVALID_DEVICE_ACTOR", "PONDIQ-ESP32-01", "integrator", "cross-farm device actor",
+                farm_id="farm-other-test", actor_device_id="dev-esp32-01",
+            )
+        with self.assertRaisesRegex(ValueError, "both a user and device actor"):
+            append_audit(
+                self.app.conn, "AMBIGUOUS_ACTOR", "ambiguous", "integrator", "two actor identities",
+                farm_id=pond["farm_id"], actor_user_id="usr-operator", actor_device_id="dev-esp32-01",
+            )
+        user_actor = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='USER_ACTOR_TEST'"
+        ).fetchone()
+        self.assertEqual(user_actor["actor_user_id"], "usr-operator")
+        self.assertIsNone(user_actor["actor_device_id"])
+        device_actor = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='DEVICE_ACTOR_TEST'"
+        ).fetchone()
+        self.assertIsNone(device_actor["actor_user_id"])
+        self.assertEqual(device_actor["actor_device_id"], "dev-esp32-01")
 
 if __name__ == "__main__":
     unittest.main()

@@ -44,6 +44,16 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
             conn = init_db(path, seed=False)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+                audit_columns = database._table_columns(conn, "audit_logs")
+                self.assertIn("actor_user_id", audit_columns)
+                self.assertIn("actor_device_id", audit_columns)
+                audit_indexes = {
+                    row["name"] for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='audit_logs'"
+                    ).fetchall()
+                }
+                self.assertIn("idx_audit_actor_user", audit_indexes)
+                self.assertIn("idx_audit_actor_device", audit_indexes)
                 migrations = conn.execute(
                     "SELECT version, description FROM schema_migrations ORDER BY version"
                 ).fetchall()
@@ -84,6 +94,38 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
                     "SELECT DISTINCT verification_status FROM calibrations WHERE device_id LIKE 'dev-esp32-0%'"
                 ).fetchall()
                 self.assertEqual({row["verification_status"] for row in statuses}, {"SYNTHETIC"})
+            finally:
+                upgraded.close()
+
+    def test_existing_v5_audit_rows_upgrade_without_invented_actor_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "v5-audit.db"
+            released_migrations = database.MIGRATIONS
+            with patch.object(database, "MIGRATIONS", released_migrations[:5]):
+                legacy = init_db(path, seed=False)
+                try:
+                    legacy.execute(
+                        "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        ("farm-legacy-audit", "Legacy audit farm", "Test", "Test", "Freshwater", "2026-12-01T00:00:00Z"),
+                    )
+                    legacy.execute(
+                        """INSERT INTO audit_logs (farm_id, event_type, actor_name, actor_role, summary, details_json, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        ("farm-legacy-audit", "LEGACY_EVENT", "Former Operator", "operator", "Historical event", "{}", "2026-12-01T00:00:00Z"),
+                    )
+                    legacy.commit()
+                    self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 5)
+                finally:
+                    legacy.close()
+
+            upgraded = init_db(path, seed=False)
+            try:
+                row = upgraded.execute(
+                    "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='LEGACY_EVENT'"
+                ).fetchone()
+                self.assertIsNone(row["actor_user_id"])
+                self.assertIsNone(row["actor_device_id"])
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             finally:
                 upgraded.close()
 

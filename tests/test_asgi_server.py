@@ -64,7 +64,8 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         operator = self._login("operator")
         low = self._request(
             "POST", "/api/telemetry",
-            json={"pond_id": "pond-01", "do_mg_l": 2.1, "temp_c": 29.0, "source": "WEB_SIMULATOR"},
+            json={"pond_id": "pond-01", "do_mg_l": 2.1, "temp_c": 29.0, "source": "WEB_SIMULATOR",
+                  "actor_user_id": "usr-admin", "actor_device_id": "dev-esp32-04"},
             headers={"Authorization": f"Bearer {integrator}"},
         )
         self.assertEqual(low.status_code, 200, low.text)
@@ -86,8 +87,13 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         overview = self._request(
             "GET", "/api/overview", headers={"Authorization": f"Bearer {operator}"}
         )
+        triggered = next(log for log in overview.json()["audit_logs"] if log["event_type"] == "ALERT_TRIGGERED")
+        self.assertEqual(triggered["actor_user_id"], "usr-integrator")
+        self.assertIsNone(triggered["actor_device_id"])
         event = next(log for log in overview.json()["audit_logs"] if log["event_type"] == "CORRECTIVE_ACTION_RECORDED")
         self.assertIn(action_text, event["summary"])
+        self.assertEqual(event["actor_user_id"], "usr-operator")
+        self.assertIsNone(event["actor_device_id"])
         page = self._request("GET", "/app/")
         self.assertIn("escapeHtml(l.summary)", page.text)
 
@@ -275,7 +281,8 @@ class TestPondIQAsgiApplication(unittest.TestCase):
 
         critical = self._request(
             "POST", "/api/telemetry",
-            json={"do_mg_l": 2.4, "temp_c": 28.5, "ph": 7.2, "tds_ppm": 350},
+            json={"do_mg_l": 2.4, "temp_c": 28.5, "ph": 7.2, "tds_ppm": 350,
+                  "actor_user_id": "usr-admin", "actor_device_id": "dev-esp32-04"},
             headers={"X-Device-Key": device_key},
         )
         self.assertEqual(critical.status_code, 200, critical.text)
@@ -335,11 +342,23 @@ class TestPondIQAsgiApplication(unittest.TestCase):
             headers={"Authorization": f"Bearer {manager_token}"},
         )
         self.assertEqual(overview.status_code, 200, overview.text)
-        events = {event["event_type"] for event in overview.json()["audit_logs"]}
+        event_rows = overview.json()["audit_logs"]
+        events = {event["event_type"] for event in event_rows}
         self.assertIn("ALERT_TRIGGERED", events)
         self.assertIn("RECOVERY_VERIFIED", events)
         self.assertIn("CALIBRATION", events)
         self.assertIn("SHIFT_HANDOVER", events)
+        triggered = next(event for event in event_rows if event["event_type"] == "ALERT_TRIGGERED")
+        self.assertEqual(triggered["actor_device_id"], device_id)
+        self.assertIsNone(triggered["actor_user_id"])
+        verified_event = next(event for event in event_rows if event["event_type"] == "RECOVERY_VERIFIED")
+        self.assertEqual(verified_event["actor_user_id"], "usr-operator")
+        calibration_event = next(event for event in event_rows if event["event_type"] == "CALIBRATION")
+        self.assertEqual(calibration_event["actor_user_id"], "usr-tech")
+        handover_event = next(event for event in event_rows if event["event_type"] == "SHIFT_HANDOVER")
+        self.assertEqual(handover_event["actor_user_id"], "usr-manager")
+        registration_event = next(event for event in event_rows if event["event_type"] == "DEVICE_REGISTERED")
+        self.assertEqual(registration_event["actor_user_id"], "usr-admin")
 
     def test_membership_and_device_key_lifecycle_routes(self):
         admin_token = self._login("admin")
