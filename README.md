@@ -82,6 +82,8 @@ PondIQ is submitted as an open-problem solution for explainable pond oxygen-risk
 
 See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md).
 
+[Watch the silent simulator walkthrough](docs/demo/pondiq-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondiq-tatva-simulator.png).
+
 ## Documentation and startup plan
 
 The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md). It includes the [startup and commercialisation plan](docs/business/startup-and-commercialisation-plan.md), [judge and investor evidence brief](docs/investors/product-and-evidence-brief.md), [technology roadmap](docs/engineering/technology-roadmap.md), [product requirements](docs/product/product-requirements.md), [developer/deployment guide](docs/guides/developer-and-deployment.md), [API reference](docs/engineering/api-reference.md), [data dictionary](docs/engineering/data-dictionary.md), and [supervised pilot protocol](docs/business/pilot-protocol.md).

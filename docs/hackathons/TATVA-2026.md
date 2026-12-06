@@ -9,7 +9,7 @@
 **Simulator:** https://pondiq-tatva-2026.vercel.app/simulator/  
 **Operations workflow:** https://pondiq-tatva-2026.vercel.app/app/  
 **Source code:** https://github.com/PSP-YN/PondIQ-TATVA-2026  
-**API readiness:** https://pondiq-api-gg5w.onrender.com/api/health/ready
+**Demo video:** [Silent 35-second simulator walkthrough](../demo/pondiq-tatva-demo.mp4)  **Demo screenshot:** [Simulator capture](../demo/pondiq-tatva-simulator.png)  **API readiness:** https://pondiq-api-gg5w.onrender.com/api/health/ready
 
 ## Submission description
 
