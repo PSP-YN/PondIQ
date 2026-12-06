@@ -29,20 +29,20 @@ This is appropriate for a student project, a demo, and controlled evaluation. It
 
 ## Critical data-persistence constraint
 
-The main branch keeps SQLite for local development and self-hosted single-node use. PR #5 adds an optional psycopg-backed PostgreSQL adapter, PostgreSQL schema migrations, request-boundary transaction handling, and a PostgreSQL 16 integration-test service in CI. Render Free web services have ephemeral filesystems and do not support persistent disks, so the hosted service must use DATABASE_URL and must never use its local SQLite file as the authoritative database.
+The main branch keeps SQLite for local development and self-hosted single-node use. PR #5 is merged and adds an optional psycopg-backed PostgreSQL adapter, ordered PostgreSQL schema migrations, request-boundary transaction handling, and a PostgreSQL 16 integration-test service in CI. The hosted service must use DATABASE_URL and must never use its Render filesystem SQLite file as the authoritative database.
 
-**Do not provision or deploy the hosted API until PR #5 is merged with a successful PostgreSQL integration-test run.**
+PR #6 adds PostgreSQL custom-format backup/restore tooling and a real PostgreSQL restore integration test. Render Free web services have ephemeral filesystems and do not support persistent disks, so the hosted service must use Neon PostgreSQL and Upstash Redis.
 
-Remaining requirements before using existing farm data or treating the hosted API as dependable:
-1. Add a tested, explicit SQLite-to-PostgreSQL migration/export-import command. Verify row counts, foreign keys, indexes, and representative farm/user/pond/telemetry/alert/audit data before switching.
-2. Add PostgreSQL backup and restore workflows using pg_dump / pg_restore and test a restore into a separate database.
+**The application code is prepared for the no-card hosted path, but no API service has been provisioned yet.** Before using existing farm data or treating the hosted API as dependable:
+1. Add a tested SQLite-to-PostgreSQL migration/export-import command if local SQLite data must be transferred. Verify row counts, foreign keys, indexes, and representative farm/user/pond/telemetry/alert/audit data before switching.
+2. Run a backup and restore drill against the actual Neon project and encrypt backups before storing them off-host.
 3. Verify connection behavior and rate-limit behavior on the actual Neon and Upstash free services.
 4. Configure conservative database connections for the Render free service and Neon connection limits.
 5. Run the complete hosted acceptance checklist below after the user has created the free Neon and Upstash resources.
 
-PR #3 (merged) adds the frontend API-origin configuration and strict exact-origin CORS. PR #5 adds the PostgreSQL runtime adapter and Render service blueprint; it must pass CI before it is merged or deployed.
+PR #3 (merged) adds frontend API-origin configuration and strict exact-origin CORS. PR #5 (merged) adds PostgreSQL runtime support and the Render service blueprint. PR #6 adds backup/restore tooling; it must pass CI before merge.
 
-## Render API service configuration (after PostgreSQL support is merged)
+## Render API service configuration (after Neon and Upstash are configured)
 
 - Repository: https://github.com/PSP-YN/PondIQ
 - Branch: main
@@ -104,6 +104,41 @@ The endpoint is disabled when the token is absent, rejects incorrect tokens, and
 - Free Redis has monthly command and bandwidth quotas.
 - Redis is used for rate limiting only; loss of its cache state must not erase or corrupt application records.
 - Configure TLS and keep credentials server-side.
+
+## PostgreSQL backup and restore
+
+The repository includes `tools/postgres_backup.py` (added in PR #6). Install PostgreSQL client utilities locally:
+
+- Fedora: `sudo dnf install postgresql`
+- Ubuntu: `sudo apt install postgresql-client`
+
+Use a **direct** Neon connection URL for backup and restore, not the pooled application URL. Load credentials into terminal environment variables without writing them into shell history:
+
+```bash
+read -rsp "Direct source database URL: " PONDIQ_BACKUP_DATABASE_URL
+export PONDIQ_BACKUP_DATABASE_URL
+echo
+python tools/postgres_backup.py backup
+```
+
+The script creates a custom-format archive under `backups/`, verifies it with `pg_restore --list`, and sets file permissions to owner-only. The archive is not encrypted at rest. Encrypt it before uploading or storing it off-host.
+
+To test a restore, create a separate empty recovery database first, then:
+
+```bash
+read -rsp "Direct source database URL: " PONDIQ_BACKUP_DATABASE_URL
+export PONDIQ_BACKUP_DATABASE_URL
+echo
+read -rsp "Direct target database URL: " PONDIQ_RESTORE_DATABASE_URL
+export PONDIQ_RESTORE_DATABASE_URL
+echo
+python tools/postgres_backup.py restore \
+  --archive backups/pondiq-YYYYMMDDTHHMMSSZ.dump \
+  --confirm-target pondiq_restore_test
+unset PONDIQ_BACKUP_DATABASE_URL PONDIQ_RESTORE_DATABASE_URL
+```
+
+The restore command requires the target database name as confirmation and refuses to restore into the same host/database as the declared source. It replaces existing objects in the target. Never point it at the live production database for a routine restore drill.
 
 ## Deployment acceptance checks
 
