@@ -1290,6 +1290,37 @@ class PondIQApp:
             updated = dict(self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
             return 200, {"alert": updated}
 
+    def record_corrective_action(
+        self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        action = str(payload.get("action") or "").strip()
+        if not action:
+            return 400, {"error": "Corrective action description is required"}
+        if len(action) > 2000:
+            return 400, {"error": "Corrective action description must be 2000 characters or fewer"}
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Alert not found"}
+            alert = dict(row)
+            if alert["status"] == "OPEN":
+                return 409, {"error": "Acknowledge the alert before recording a corrective action"}
+            if alert["status"] == "RESOLVED":
+                return 409, {"error": "Cannot add a corrective action after the alert is resolved"}
+            now = utc_now_iso()
+            append_audit(
+                self.conn,
+                "CORRECTIVE_ACTION_RECORDED",
+                user["display_name"],
+                user["role"],
+                f"Corrective action for alert #{alert_id} ({alert['title']}): {action}",
+                pond_id=alert["pond_id"],
+                details={"alert_id": alert_id, "action": action, "provenance": "OPERATOR_RECORDED"},
+                created_at=now,
+            )
+            self.conn.commit()
+            return 201, {"action": action, "alert_id": alert_id, "recorded_at": now, "provenance": "OPERATOR_RECORDED"}
+
     def verify_recovery(
         self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
@@ -2102,6 +2133,16 @@ def make_handler(app: PondIQApp):
                         self._send_json(404, {"error": "Alert not found"})
                         return
                     status, data = app.acknowledge_alert(alert_id, payload, user)
+                    self._send_json(status, data)
+                    return
+                if action == "corrective-action":
+                    user = self._require_permission("ack_alert")
+                    if not user:
+                        return
+                    if not app.user_can_access_alert(user, alert_id):
+                        self._send_json(404, {"error": "Alert not found"})
+                        return
+                    status, data = app.record_corrective_action(alert_id, payload, user)
                     self._send_json(status, data)
                     return
                 if action == "verify":

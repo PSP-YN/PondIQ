@@ -579,17 +579,19 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             numeric_alert_id = int(alert_id)
         except ValueError:
             raise APIError(400, {"error": "Invalid alert ID"})
-        permissions = {"acknowledge": "ack_alert", "verify": "verify_recovery"}
+        permissions = {"acknowledge": "ack_alert", "corrective-action": "ack_alert", "verify": "verify_recovery"}
         permission = permissions.get(action)
         if not permission:
             raise APIError(404, {"error": f"Unknown alert action {action}"})
         user = _require_permission(request, pond_app, permission)
         if not pond_app.user_can_access_alert(user, numeric_alert_id):
             raise APIError(404, {"error": "Alert not found"})
-        action_method = (
-            pond_app.acknowledge_alert if action == "acknowledge" else pond_app.verify_recovery
-        )
-        status, result = action_method(numeric_alert_id, payload, user)
+        action_methods = {
+            "acknowledge": pond_app.acknowledge_alert,
+            "corrective-action": pond_app.record_corrective_action,
+            "verify": pond_app.verify_recovery,
+        }
+        status, result = action_methods[action](numeric_alert_id, payload, user)
         return _result(status, result)
 
     @api.options("/{path:path}")

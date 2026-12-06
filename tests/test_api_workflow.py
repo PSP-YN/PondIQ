@@ -162,6 +162,13 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(ack["alert"]["status"], "ACKNOWLEDGED")
+        status, action = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action",
+            {"action": "SIMULATED: enabled virtual aerator response and monitored DO trend."},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(action["provenance"], "OPERATOR_RECORDED")
         status, _ = self._request(
             "POST", f"/api/alerts/{alert_id}/verify",
             {"note": "Premature simulated recovery check"},
@@ -198,8 +205,39 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         audit_types = {row["event_type"] for row in self.app.conn.execute("SELECT event_type FROM audit_logs").fetchall()}
         self.assertIn("ALERT_TRIGGERED", audit_types)
         self.assertIn("ALERT_ACK", audit_types)
+        self.assertIn("CORRECTIVE_ACTION_RECORDED", audit_types)
+        action_log = self.app.conn.execute(
+            "SELECT summary, details_json FROM audit_logs WHERE event_type = 'CORRECTIVE_ACTION_RECORDED' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertIn("SIMULATED", action_log["summary"])
+        self.assertIn("OPERATOR_RECORDED", action_log["details_json"])
         self.assertIn("RECOVERY_VERIFIED", audit_types)
         self.assertIn("SHIFT_HANDOVER", audit_types)
+
+    def test_corrective_action_requires_acknowledgement_and_nonempty_text(self):
+        integrator_tok = self._login("integrator")
+        operator_tok = self._login("operator")
+        status, low = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "do_mg_l": 2.2, "temp_c": 29.0, "source": "WEB_SIMULATOR"},
+            {"Authorization": f"Bearer {integrator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        alert_id = low["alert_created_id"]
+        operator_headers = {"Authorization": f"Bearer {operator_tok}"}
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action", {"action": "SIMULATED: respond"}, operator_headers
+        )
+        self.assertEqual(status, 409)
+        self._request("POST", f"/api/alerts/{alert_id}/acknowledge", {"note": "SIMULATED: acknowledged"}, operator_headers)
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action", {"action": "   "}, operator_headers
+        )
+        self.assertEqual(status, 400)
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action", {"action": "x" * 2001}, operator_headers
+        )
+        self.assertEqual(status, 400)
 
     def test_web_simulator_stale_sample_is_persisted_as_stale_and_synthetic(self):
         token = self._login("integrator")

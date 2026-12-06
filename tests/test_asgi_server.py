@@ -59,6 +59,38 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertRegex(response.headers.get("X-Request-ID", ""), r"^[0-9a-f]{32}$")
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
 
+    def test_asgi_corrective_action_route_records_audited_operator_action(self):
+        integrator = self._login("integrator")
+        operator = self._login("operator")
+        low = self._request(
+            "POST", "/api/telemetry",
+            json={"pond_id": "pond-01", "do_mg_l": 2.1, "temp_c": 29.0, "source": "WEB_SIMULATOR"},
+            headers={"Authorization": f"Bearer {integrator}"},
+        )
+        self.assertEqual(low.status_code, 200, low.text)
+        alert_id = low.json()["alert_created_id"]
+        ack = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            json={"note": "SIMULATED: acknowledged"},
+            headers={"Authorization": f"Bearer {operator}"},
+        )
+        self.assertEqual(ack.status_code, 200, ack.text)
+        action_text = "SIMULATED: <script>alert(1)</script> virtual aeration response"
+        action = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action",
+            json={"action": action_text},
+            headers={"Authorization": f"Bearer {operator}"},
+        )
+        self.assertEqual(action.status_code, 201, action.text)
+        self.assertEqual(action.json()["action"], action_text)
+        overview = self._request(
+            "GET", "/api/overview", headers={"Authorization": f"Bearer {operator}"}
+        )
+        event = next(log for log in overview.json()["audit_logs"] if log["event_type"] == "CORRECTIVE_ACTION_RECORDED")
+        self.assertIn(action_text, event["summary"])
+        page = self._request("GET", "/app/")
+        self.assertIn("escapeHtml(l.summary)", page.text)
+
     def test_role_permissions_are_enforced(self):
         token = self._login("owner")
         response = self._request(

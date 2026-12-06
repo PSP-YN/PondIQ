@@ -62,6 +62,14 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_alert_triage_ui_records_corrective_actions_separately(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('data-corrective-action="${a.id}"', html)
+        self.assertIn("Record Corrective Action", html)
+        self.assertIn("Describe the corrective action actually taken", html)
+        self.assertIn("/corrective-action", html)
+        self.assertIn("CORRECTIVE_ACTION_RECORDED", (Path(__file__).resolve().parents[1] / "backend" / "server.py").read_text(encoding="utf-8"))
+
     def test_operations_dashboard_exposes_data_boundary_and_triage_order(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn("Prototype data boundary", html)
