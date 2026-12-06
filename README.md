@@ -5,7 +5,7 @@
 PondIQ is an engineering prototype exploring a freshwater hatchery operations and oxygen-safety workflow across five connected layers:
 
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
-2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
+2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`src/main.cpp`) with two explicit pin maps: the physical ESP32 Dev Module profile and an ESP32-S3 simulation profile. The Wokwi circuit (`diagram.json`) runs the compiled `esp32s3_emu` firmware with GPIO 4 DO potentiometer, GPIO 18 aerator LED, GPIO 17 fault button, and GPIO 16 mode button.
 3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
 4. **Layer 4 — Backend & Persistence**: Python HTTP+JSON development server (`backend/server.py`) plus FastAPI/Uvicorn production ASGI entry point (`backend/asgi.py`). Local development uses SQLite; the hosted API uses Neon PostgreSQL and Upstash Redis-backed login throttling. Persistence covers farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
 5. **Layer 5 — Operator Application & Simulator**:
@@ -15,7 +15,7 @@ PondIQ is an engineering prototype exploring a freshwater hatchery operations an
 
 ## MVP scope — software simulation only
 
-The MVP and hackathon demo require **no physical hardware**. The browser simulator uses synthetic pond readings and simulated controller outputs. The optional Wokwi circuit is a virtual circuit only; it does not connect to a real sensor, relay, motor, or aerator. Do not purchase, wire, or connect physical hardware for this MVP. Any future hardware work is a separate post-MVP project and is not required to demonstrate PondIQ.
+The MVP and hackathon demo require **no physical hardware**. The browser simulator uses synthetic pond readings and simulated controller outputs. The Wokwi circuit is an external virtual electronics simulation running the compiled ESP32-S3 firmware; it does not connect to a real sensor, relay, motor, or aerator. Do not purchase, wire, or connect physical hardware for this MVP. Any future hardware work is a separate post-MVP project and is not required to demonstrate PondIQ.
 
 ## Quick Start
 
@@ -60,7 +60,7 @@ The operations app and simulator backend streaming require explicit username/pas
 
 ## No-hardware demo guide
 
-Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only.
+Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only. To run it in the actual electronics simulator, follow [the Wokwi Hardware Simulation guide](docs/hardware/README.md).
 
 ## Engineering readiness
 
@@ -74,4 +74,4 @@ The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md)
 **Current stage:** engineering prototype / hackathon demonstration. The simulator uses synthetic readings and the ESP32 proof-of-concept uses a potentiometer and LED. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the production-readiness document before presenting or deploying the project.
 
 
-- Hardware Lab (Espressif esp-emu firmware simulation): docs/hardware/ and hardware/esp-emulator/README.md
+- External Wokwi electronics simulation: `diagram.json`, `wokwi.toml`, and [Wokwi setup guide](docs/hardware/README.md). The optional Espressif esp-emu bridge remains documented in [hardware/esp-emulator](hardware/esp-emulator/README.md).
