@@ -4,6 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 import urllib.error
 import urllib.request
@@ -127,6 +128,96 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertIn("Broodstock Alpha", csv_text)
+
+    def test_web_simulator_synthetic_monitor_ack_recover_and_handover(self):
+        integrator_tok = self._login("integrator")
+        operator_tok = self._login("operator")
+        manager_tok = self._login("manager")
+        headers = {"Authorization": f"Bearer {integrator_tok}"}
+        observed_now = datetime.now(timezone.utc).isoformat()
+
+        # Browser simulator low-oxygen sample is persisted with explicit synthetic provenance.
+        status, low = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.3,
+             "temp_c": 29.0, "ph": 7.2, "tds_ppm": 350, "source": "WEB_SIMULATOR",
+             "observed_at": observed_now}, headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(low["decision"]["risk_status"], "Critical")
+        reading = self.app.conn.execute(
+            "SELECT quality_status, calibration_status, quality_flags FROM readings WHERE source = 'WEB_SIMULATOR' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(reading["quality_status"], "SYNTHETIC")
+        self.assertEqual(reading["calibration_status"], "SYNTHETIC")
+        self.assertIn("SYNTHETIC_SOURCE", reading["quality_flags"])
+        alert_id = low["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+
+        # The operator records acknowledgement/action context; premature recovery is rejected.
+        status, ack = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            {"note": "SIMULATION: operator acknowledged low-DO event; inspect simulated aeration response."},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(ack["alert"]["status"], "ACKNOWLEDGED")
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify",
+            {"note": "Premature simulated recovery check"},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 400)
+
+        # A subsequent fresh synthetic sample demonstrates recovery; no physical feedback is implied.
+        status, recovered = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 5.8,
+             "temp_c": 28.0, "ph": 7.3, "tds_ppm": 348, "source": "WEB_SIMULATOR",
+             "observed_at": datetime.now(timezone.utc).isoformat()}, headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(recovered["decision"]["risk_status"], "Normal")
+        self.assertEqual(recovered["pond"]["aerator_feedback"], "UNVERIFIED")
+        status, verified = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify",
+            {"note": "SIMULATION: subsequent synthetic DO reading recovered to 5.8 mg/L."},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(verified["alert"]["status"], "RESOLVED")
+
+        status, handover = self._request(
+            "POST", "/api/handovers",
+            {"shift_name": "Simulation day-to-night", "incoming_user": "Incoming operator",
+             "priority_ponds": "Pond 01 synthetic recovery scenario",
+             "summary": "Synthetic low-DO event acknowledged and recovery verified from subsequent simulated telemetry."},
+            {"Authorization": f"Bearer {manager_tok}"},
+        )
+        self.assertEqual(status, 201)
+        audit_types = {row["event_type"] for row in self.app.conn.execute("SELECT event_type FROM audit_logs").fetchall()}
+        self.assertIn("ALERT_TRIGGERED", audit_types)
+        self.assertIn("ALERT_ACK", audit_types)
+        self.assertIn("RECOVERY_VERIFIED", audit_types)
+        self.assertIn("SHIFT_HANDOVER", audit_types)
+
+    def test_web_simulator_stale_sample_is_persisted_as_stale_and_synthetic(self):
+        token = self._login("integrator")
+        status, result = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.4,
+             "temp_c": 29.0, "source": "WEB_SIMULATOR", "observed_at": "2020-01-01T00:00:00Z"},
+            {"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+        row = self.app.conn.execute(
+            "SELECT quality_status, quality_flags, observed_at_source FROM readings WHERE source = 'WEB_SIMULATOR' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(row["quality_status"], "STALE")
+        self.assertIn("SENSOR_STALE", row["quality_flags"])
+        self.assertIn("SYNTHETIC_SOURCE", row["quality_flags"])
+        self.assertEqual(row["observed_at_source"], "SOURCE_SUPPLIED")
+        self.assertEqual(result["pond"]["fault_active"], 1)
 
     def test_full_closed_loop_monitor_ack_recover_verify_audit(self):
         op_tok = self._login("operator")
