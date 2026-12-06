@@ -5,7 +5,7 @@ PondIQ uses Tinkercad for the physical appearance and a limited Arduino logic de
 ## Assets
 
 - pond_logic_demo.ino: Arduino Uno R3 logic-only sketch for Tinkercad Circuits.
-- ../cad/pondiq_controller_enclosure.scad: parametric enclosure and internal layout reference. Export its base and lid separately to STL from OpenSCAD, then import them into Tinkercad 3D Design.\n- ../cad/pondiq_pond_installation.scad: complete reduced-scale pond-side concept with enclosure, submerged probe placeholders, cables, aerator and optional solar panel. Export this as one STL for a fast whole-system overview.
+- ../cad/pondiq_controller_enclosure.scad: parametric enclosure and internal layout reference. Export its base and lid separately to STL from OpenSCAD, then import them into Tinkercad 3D Design.\n- ../cad/pondiq_pond_installation.scad: editable full scene in OpenSCAD.\n- ../cad/pondiq_tinkercad_import.scad: compact source used to export the ready-to-import STL kit (whole scene, enclosure base, and lid).
 
 ## Create the Tinkercad Circuits demo
 
