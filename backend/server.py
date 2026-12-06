@@ -201,7 +201,7 @@ class PondIQApp:
     """Application state & SQLite operations for PondIQ."""
 
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
-        self.db_path = Path(db_path)
+        self.db_path = str(db_path)
         self.demo_reset_enabled = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
         self.lock = threading.RLock()
         redis_url = os.environ.get("PONDIQ_REDIS_URL", "").strip()
@@ -1932,7 +1932,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run PondIQ full-stack server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--db", default=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)))
+    parser.add_argument(
+        "--db",
+        default=os.environ.get("DATABASE_URL") or os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
+        help="PostgreSQL DATABASE_URL or local SQLite database path",
+    )
     parser.add_argument("--seed-demo-data", dest="seed", action="store_true", default=None, help="Explicitly seed demonstration accounts and data")
     parser.add_argument("--no-seed", dest="seed", action="store_false", help="Do not create demonstration accounts or records")
     args = parser.parse_args()

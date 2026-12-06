@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -97,9 +98,21 @@ def hash_device_api_key(api_key: str) -> str:
     return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
 
 
+def _table_columns(conn: Any, table: str) -> set[str]:
+    """Return table columns for either SQLite or PostgreSQL."""
+    if getattr(conn, "is_postgres", False):
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = ?",
+            (table,),
+        ).fetchall()
+        return {row["column_name"] for row in rows}
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
 def migrate_device_api_keys(conn: sqlite3.Connection) -> None:
     """Move legacy plaintext device keys into one-way hash storage."""
-    columns = {row["name"] for row in conn.execute("PRAGMA table_info(devices)").fetchall()}
+    columns = _table_columns(conn, "devices")
     if "api_key_hash" not in columns:
         conn.execute("ALTER TABLE devices ADD COLUMN api_key_hash TEXT")
     legacy_rows = conn.execute(
@@ -134,6 +147,10 @@ def verify_password(password: str, encoded_hash: str) -> bool:
 
 def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     database_path = str(db_path)
+    if database_path.startswith(("postgres://", "postgresql://")):
+        from backend.postgres import connect
+
+        return connect(database_path)
     if database_path != ":memory:":
         Path(database_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(database_path, timeout=5.0, check_same_thread=False)
@@ -320,7 +337,16 @@ CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC);
 
 
 def _execute_sql_script(conn: sqlite3.Connection, script: str) -> None:
-    """Execute a SQL script statement-by-statement without executescript's implicit commit."""
+    """Execute a SQL script statement-by-statement without implicit commits."""
+    if getattr(conn, "is_postgres", False):
+        postgres_script = script.replace(
+            "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
+        )
+        postgres_script = re.sub(r"\bREAL\b", "DOUBLE PRECISION", postgres_script)
+        for statement in postgres_script.split(";"):
+            if statement.strip():
+                conn.execute(statement)
+        return
     pending = ""
     for line in script.splitlines(keepends=True):
         pending += line
@@ -337,9 +363,7 @@ def _migration_1_baseline(conn: sqlite3.Connection) -> None:
     """Create the baseline schema and upgrade databases from the pre-versioned layout."""
     _execute_sql_script(conn, SCHEMA_SQL)
 
-    session_columns = {
-        row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
-    }
+    session_columns = _table_columns(conn, "sessions")
     if "expires_at" not in session_columns:
         conn.execute("ALTER TABLE sessions ADD COLUMN expires_at TEXT")
         conn.execute(
@@ -347,9 +371,7 @@ def _migration_1_baseline(conn: sqlite3.Connection) -> None:
             (utc_now_iso(-720),),
         )
 
-    audit_columns = {
-        row["name"] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()
-    }
+    audit_columns = _table_columns(conn, "audit_logs")
     if "farm_id" not in audit_columns:
         conn.execute("ALTER TABLE audit_logs ADD COLUMN farm_id TEXT REFERENCES farms(id)")
     conn.execute(
@@ -360,9 +382,7 @@ def _migration_1_baseline(conn: sqlite3.Connection) -> None:
         """
     )
 
-    membership_columns = {
-        row["name"] for row in conn.execute("PRAGMA table_info(farm_memberships)").fetchall()
-    }
+    membership_columns = _table_columns(conn, "farm_memberships")
     if "role" not in membership_columns:
         conn.execute("ALTER TABLE farm_memberships ADD COLUMN role TEXT NOT NULL DEFAULT 'operator'")
 
@@ -424,8 +444,64 @@ MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 
+def _init_postgres_db(database_url: str, seed: bool = True) -> Any:
+    """Apply ordered migrations and seed data under PostgreSQL advisory locks."""
+    conn = get_connection(database_url)
+    try:
+        conn.execute("SELECT pg_advisory_xact_lock(?)", (7319042101,))
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                description TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            )
+            """
+        )
+        recorded_versions = [
+            int(row["version"])
+            for row in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+        ]
+        current_version = recorded_versions[-1] if recorded_versions else 0
+        if recorded_versions != list(range(1, current_version + 1)):
+            raise RuntimeError("PostgreSQL migration history is inconsistent")
+        if current_version > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"Database schema version {current_version} is newer than this application "
+                f"(maximum {SCHEMA_VERSION}); refusing to start"
+            )
+        for version, description, apply in MIGRATIONS:
+            if version <= current_version:
+                continue
+            apply(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+                (version, description, utc_now_iso()),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        conn.close()
+        raise
+
+    if seed:
+        try:
+            conn.execute("SELECT pg_advisory_xact_lock(?)", (7319042102,))
+            existing_farm = conn.execute("SELECT COUNT(*) FROM farms").fetchone()[0]
+            if existing_farm == 0:
+                seed_demo_data(conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            conn.close()
+            raise
+    return conn
+
+
 def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> sqlite3.Connection:
     """Apply every pending ordered migration atomically, then optionally seed an empty DB."""
+    if str(db_path).startswith(("postgres://", "postgresql://")):
+        return _init_postgres_db(str(db_path), seed=seed)
     conn = get_connection(db_path)
     try:
         # Acquire the SQLite write reservation before reading user_version.

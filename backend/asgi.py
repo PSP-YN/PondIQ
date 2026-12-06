@@ -6,6 +6,7 @@ legacy tests. Production deployments use this FastAPI/ASGI entry point.
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import json
 import logging
@@ -22,6 +23,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from backend.bootstrap import bootstrap_first_admin
 from backend.database import DEFAULT_DB_PATH, ROLE_PERMISSIONS, utc_now_iso
 from backend.server import (
     MAX_REQUEST_BODY_BYTES,
@@ -42,6 +44,16 @@ class APIError(Exception):
 
 def _client_ip(request: Request, pond_app: PondIQApp) -> str:
     remote = request.client.host if request.client else "unknown"
+
+    # Render routes public traffic through Cloudflare. Render documents that
+    # CF-Connecting-IP is overwritten at its edge, unlike caller-controlled XFF.
+    if os.environ.get("PONDIQ_TRUST_RENDER_CLIENT_IP", "").strip().lower() == "true":
+        forwarded_client = request.headers.get("cf-connecting-ip", "").strip()
+        try:
+            return str(ipaddress.ip_address(forwarded_client))
+        except ValueError:
+            pass
+
     try:
         remote_ip = ipaddress.ip_address(remote)
     except ValueError:
@@ -145,8 +157,9 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     async def lifespan(api: FastAPI):
         if api.state.pond_app is None:
             seed = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
+            database_url = os.environ.get("DATABASE_URL", "").strip()
             api.state.pond_app = PondIQApp(
-                db_path=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
+                db_path=database_url or os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
                 seed=seed,
             )
             api.state.owns_pond_app = True
@@ -230,7 +243,29 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             return {"type": "http.request", "body": request._body, "more_body": False}
 
         request._receive = replay_body
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            pond_app_for_transaction = api.state.pond_app
+            if pond_app_for_transaction is not None and getattr(
+                pond_app_for_transaction.conn, "is_postgres", False
+            ):
+                with pond_app_for_transaction.lock:
+                    pond_app_for_transaction.conn.rollback()
+            raise
+
+        pond_app_for_transaction = api.state.pond_app
+        if pond_app_for_transaction is not None and getattr(
+            pond_app_for_transaction.conn, "is_postgres", False
+        ):
+            # psycopg starts a transaction for reads as well as writes. Close it at
+            # the request boundary so idle requests do not retain stale snapshots.
+            with pond_app_for_transaction.lock:
+                if response.status_code < 400:
+                    pond_app_for_transaction.conn.commit()
+                else:
+                    pond_app_for_transaction.conn.rollback()
+
         response.headers["X-Request-ID"] = request_id
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -274,6 +309,44 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             return {"status": "ready", "service": "PondIQ", "time": utc_now_iso()}
         except Exception:
             raise APIError(503, {"status": "not_ready", "service": "PondIQ", "time": utc_now_iso()})
+
+    @api.post("/api/bootstrap")
+    def bootstrap_installation(request: Request, payload: dict[str, Any] = Body(default={})):
+        """One-time remote first-admin setup for hosts without shell access."""
+        expected_token = os.environ.get("PONDIQ_BOOTSTRAP_TOKEN", "")
+        supplied_token = request.headers.get("x-bootstrap-token", "")
+        if not expected_token:
+            raise APIError(404, {"error": "Bootstrap is disabled"})
+        if not supplied_token or not hmac.compare_digest(
+            supplied_token.encode("utf-8"), expected_token.encode("utf-8")
+        ):
+            raise APIError(403, {"error": "Invalid bootstrap token"})
+
+        pond_app = get_app(request)
+        try:
+            with pond_app.lock:
+                farm_id, user_id = bootstrap_first_admin(
+                    pond_app.db_path,
+                    str(payload.get("farm_name") or ""),
+                    str(payload.get("location") or ""),
+                    str(payload.get("district") or ""),
+                    str(payload.get("hatchery_type") or ""),
+                    str(payload.get("username") or ""),
+                    str(payload.get("display_name") or ""),
+                    str(payload.get("password") or ""),
+                )
+        except RuntimeError as exc:
+            raise APIError(409, {"error": str(exc)})
+        except ValueError as exc:
+            raise APIError(400, {"error": str(exc)})
+
+        # Remove the in-process copy immediately. Remove the dashboard variable
+        # after setup as well; the database guard prevents a second bootstrap.
+        os.environ.pop("PONDIQ_BOOTSTRAP_TOKEN", None)
+        return JSONResponse(
+            status_code=201,
+            content={"ok": True, "farm_id": farm_id, "user_id": user_id},
+        )
 
     @api.get("/api/overview")
     def overview(request: Request):

@@ -20,7 +20,20 @@ jobs:
     timeout-minutes: 30
     env:
       PONDIQ_TEST_REDIS_URL: redis://localhost:6379/15
+      PONDIQ_TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/pondiq_test
     services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pondiq_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pondiq_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
       redis:
         image: redis:7-alpine
         ports:
@@ -39,6 +52,8 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - name: Install Chromium for browser-level simulator tests
         run: python -m playwright install --with-deps chromium
+      - name: Compile Python application and tooling
+        run: python -m compileall -q backend tools
       - name: Run Python unit, integration & browser tests
         run: python -m unittest discover -s tests -v
       - name: Check shared browser JavaScript syntax
@@ -108,9 +123,9 @@ jobs:
           done
           docker exec pondiq-smoke-redis redis-cli ping | grep -q PONG
           docker run --detach --name pondiq-smoke --network pondiq-smoke-net \
-            --env PONDIQ_REDIS_URL=redis://pondiq-smoke-redis:6379/0 \
+            --env PONDIQ_REDIS_URL=redis://pondiq-smoke-redis:6379/0 --env PORT=10000 \
             --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-            --publish 127.0.0.1:18080:8080 \
+            --publish 127.0.0.1:18080:10000 \
             --mount type=volume,source=pondiq-smoke-data,target=/data pondiq-ci
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18080/api/health/ready >/tmp/pondiq-health.json; then
