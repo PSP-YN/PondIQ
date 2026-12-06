@@ -59,3 +59,8 @@ A public HTTPS page cannot call an HTTP loopback bridge because browsers block m
 ## Evidence boundaries
 
 The potentiometer maps ADC input to a synthetic 0–9 mg/L display value. It is not a real dissolved-oxygen probe. The LED is a GPIO command indicator, not an isolated relay or aerator motor. Thresholds are illustrative demo values. Neither Wokwi nor esp-emu validates water chemistry, probe calibration, mains safety or field reliability. Test the final circuit with physical hardware and qualified supervision before any real deployment.
+
+
+## Tinkercad physical design companion
+
+See [Tinkercad physical design and hardware reference](tinkercad-and-physical-design.md) for the full pond-side hardware concept, component zones, bill of materials, commissioning gates, and Tinkercad workflow. The companion files are in [hardware/tinkercad](../../hardware/tinkercad/README.md) and [hardware/cad](../../hardware/cad/pondiq_controller_enclosure.scad). Tinkercad Circuits is used only for an Arduino Uno logic demonstration; the ESP32-S3 firmware remains in Wokwi.
