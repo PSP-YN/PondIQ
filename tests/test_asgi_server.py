@@ -286,12 +286,27 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 201, created.text)
         user_id = created.json()["user"]["id"]
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("farm-session-survivor", "Surviving Membership Farm", "Test", "Test District",
+                 "Freshwater", "2026-12-06T00:00:00Z"),
+            )
+            self.pond_app.conn.execute(
+                """INSERT INTO farm_memberships (user_id, farm_id, role, created_at)
+                   VALUES (?, ?, ?, ?)""",
+                (user_id, "farm-session-survivor", "operator", "2026-12-06T00:00:00Z"),
+            )
         member_login = self._request(
             "POST", "/api/auth/login",
             json={"username": "asgi_member", "password": "a-strong-test-password"},
         )
         self.assertEqual(member_login.status_code, 200, member_login.text)
-        member_headers = {"Authorization": f"Bearer {member_login.json()['token']}"}
+        member_token = member_login.json()["token"]
+        member_headers = {"Authorization": f"Bearer {member_token}", "X-Farm-ID": "farm-mysuru-01"}
+        ambiguous_headers = {"Authorization": f"Bearer {member_token}"}
+        self.assertEqual(self._request("GET", "/api/overview", headers=ambiguous_headers).status_code, 401)
 
         changed = self._request(
             "POST", "/api/memberships",
@@ -325,8 +340,31 @@ class TestPondIQAsgiApplication(unittest.TestCase):
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         self.assertEqual(removed.status_code, 200, removed.text)
-        denied_after_removal = self._request("GET", "/api/overview", headers=member_headers)
+        survivor_headers = {
+            "Authorization": f"Bearer {member_token}",
+            "X-Farm-ID": "farm-session-survivor",
+        }
+        denied_after_removal = self._request("GET", "/api/overview", headers=survivor_headers)
         self.assertEqual(denied_after_removal.status_code, 401, denied_after_removal.text)
+        # Re-creating the removed membership must not resurrect the old token.
+        with self.pond_app.lock, self.pond_app.conn:
+            self.pond_app.conn.execute(
+                "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, "farm-mysuru-01", "manager", "2026-12-06T00:00:00Z"),
+            )
+        old_token_after_readd = self._request("GET", "/api/overview", headers=member_headers)
+        self.assertEqual(old_token_after_readd.status_code, 401, old_token_after_readd.text)
+        fresh_login = self._request(
+            "POST", "/api/auth/login",
+            json={"username": "asgi_member", "password": "a-strong-test-password"},
+        )
+        self.assertEqual(fresh_login.status_code, 200, fresh_login.text)
+        fresh_headers = {
+            "Authorization": f"Bearer {fresh_login.json()['token']}",
+            "X-Farm-ID": "farm-mysuru-01",
+        }
+        fresh_access = self._request("GET", "/api/overview", headers=fresh_headers)
+        self.assertEqual(fresh_access.status_code, 200, fresh_access.text)
         denied_telemetry_after_removal = self._request(
             "POST", "/api/telemetry",
             json={"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0},

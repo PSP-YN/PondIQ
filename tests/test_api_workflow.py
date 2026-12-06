@@ -754,6 +754,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
 
     def test_membership_removal_rolls_back_when_audit_write_fails(self):
         admin = self.app.login("admin", "pondiq123")["user"]
+        operator_session = self.app.login("operator", "pondiq123")["token"]
         with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
             with self.assertRaises(RuntimeError):
                 self.app.remove_farm_membership("farm-mysuru-01", "usr-operator", admin)
@@ -762,6 +763,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             ("farm-mysuru-01", "usr-operator"),
         ).fetchone()
         self.assertIsNotNone(membership)
+        self.assertIsNotNone(self.app.authenticate_token(operator_session), "Failed membership removal must preserve the user's session")
 
     def test_audit_events_require_valid_farm_ownership(self):
         pond = self.app.conn.execute("SELECT id, farm_id FROM ponds LIMIT 1").fetchone()

@@ -549,6 +549,10 @@ class PondIQApp:
                 "DELETE FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
                 (farm_id, user_id),
             )
+            # Membership removal is a security boundary change. Revoke every active
+            # session so an old token cannot keep another tenant context or revive
+            # if this membership is later re-created.
+            self.conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
             append_audit(
                 self.conn,
                 "MEMBERSHIP_REMOVED",
