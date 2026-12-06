@@ -80,7 +80,11 @@ def bootstrap_first_admin(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Create the first PondIQ farm administrator")
-    parser.add_argument("--db", default=os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)))
+    parser.add_argument(
+        "--db",
+        default=os.environ.get("DATABASE_URL") or os.environ.get("PONDIQ_DB_PATH", str(DEFAULT_DB_PATH)),
+        help="PostgreSQL DATABASE_URL or local SQLite database path",
+    )
     parser.add_argument("--farm-name", required=True)
     parser.add_argument("--location", required=True)
     parser.add_argument("--district", required=True)
