@@ -71,6 +71,12 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_audit_history_label_does_not_claim_immutability(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('Auditable History (Latest ${logs.length} Events)', html)
+        self.assertNotIn('Immutable Auditable History', html)
+
     def test_navigation_tabs_are_filtered_by_role_permissions(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")

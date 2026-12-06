@@ -766,6 +766,14 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(handover.status_code, 201, handover.text)
         self.assertEqual(handover.json()["handover"]["farm_id"], "farm-asgi-isolated")
 
+        audit_a = self._request("GET", "/api/overview", headers=auth_admin)
+        audit_b = self._request("GET", "/api/overview", headers=auth_admin_b)
+        self.assertEqual(audit_a.status_code, 200, audit_a.text)
+        self.assertEqual(audit_b.status_code, 200, audit_b.text)
+        self.assertTrue(all(event["farm_id"] == "farm-mysuru-01" for event in audit_a.json()["audit_logs"]))
+        self.assertTrue(all(event["farm_id"] == "farm-asgi-isolated" for event in audit_b.json()["audit_logs"]))
+        self.assertTrue(any(event["event_type"] == "SHIFT_HANDOVER" for event in audit_b.json()["audit_logs"]))
+
         users_b = self._request("GET", "/api/users", headers=auth_admin_b)
         self.assertEqual(users_b.status_code, 200, users_b.text)
         self.assertTrue(all(u["id"].startswith("usr-asgi-b-") for u in users_b.json()["users"]))
