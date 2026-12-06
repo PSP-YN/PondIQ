@@ -24,4 +24,4 @@ EXPOSE 10000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import os,urllib.request; p=os.environ.get('PORT','8080'); urllib.request.urlopen(f'http://127.0.0.1:{p}/api/health/ready', timeout=2).read()" || exit 1
 
-CMD ["sh", "-c", "exec uvicorn backend.asgi:app --host 0.0.0.0 --port \${PORT:-8080} --workers 1 --no-proxy-headers --limit-concurrency 128 --timeout-keep-alive 5 --timeout-graceful-shutdown 30"]
+CMD ["sh", "-c", "exec uvicorn backend.asgi:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1 --no-proxy-headers --limit-concurrency 128 --timeout-keep-alive 5 --timeout-graceful-shutdown 30"]
