@@ -65,7 +65,7 @@ def main() -> int:
         method="POST",
     )
     try:
-        with urlopen(request, timeout=30) as response:
+        with urlopen(request, timeout=120) as response:
             result = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         try:
