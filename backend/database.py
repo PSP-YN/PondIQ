@@ -449,11 +449,6 @@ def _init_postgres_db(database_url: str, seed: bool = True) -> Any:
     conn = get_connection(database_url)
     try:
         conn.execute("SELECT pg_advisory_xact_lock(?)", (7319042101,))
-        schema_sql = SCHEMA_SQL.replace(
-            "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
-        )
-        schema_sql = re.sub(r"\bREAL\b", "DOUBLE PRECISION", schema_sql)
-        _execute_sql_script(conn, schema_sql)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -463,9 +458,13 @@ def _init_postgres_db(database_url: str, seed: bool = True) -> Any:
             )
             """
         )
-        current_version = int(
-            conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()[0]
-        )
+        recorded_versions = [
+            int(row["version"])
+            for row in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+        ]
+        current_version = recorded_versions[-1] if recorded_versions else 0
+        if recorded_versions != list(range(1, current_version + 1)):
+            raise RuntimeError("PostgreSQL migration history is inconsistent")
         if current_version > SCHEMA_VERSION:
             raise RuntimeError(
                 f"Database schema version {current_version} is newer than this application "
