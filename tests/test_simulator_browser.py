@@ -119,6 +119,29 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertEqual(self.page.locator("#sim-auth-status").inner_text(), "Not signed in")
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
+    def test_simulation_speed_advances_exact_five_minute_substeps(self):
+        self.page.locator("#btn-play").click()  # pause wall-clock ticking
+
+        self.page.locator("#sim-speed").select_option("1")
+        self.page.evaluate("stepSimulation()")
+        self.assertEqual(self.page.locator("#clock-label").inner_text(), "05:20")
+
+        self.page.locator("#btn-reset").click()
+        self.page.locator("#sim-speed").select_option("5")
+        self.page.evaluate("stepSimulation()")
+        self.assertEqual(self.page.locator("#clock-label").inner_text(), "05:40")
+
+        self.page.locator("#btn-reset").click()
+        self.page.locator("#sim-speed").select_option("15")
+        self.page.evaluate("stepSimulation()")
+        self.assertEqual(self.page.locator("#clock-label").inner_text(), "06:30")
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
+    def test_simulator_streaming_copy_does_not_assume_sqlite_storage(self):
+        self.assertIn("Stream synthetic telemetry to API", self.page.locator("#btn-sync-toggle").inner_text())
+        self.assertNotIn("SQLite", self.page.locator("body").inner_text())
+        self.assertIn("SIMULATION ONLY — NO HARDWARE CONNECTED", self.page.locator("body").inner_text())
+
     def test_controls_and_pond_selection_remain_operable(self):
         self.page.locator("#btn-play").click()
         self.assertEqual(self.page.locator("#btn-play").inner_text(), "Resume Simulation")
