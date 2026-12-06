@@ -27,6 +27,17 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn("physical_feedback: \"UNVERIFIED — simulation only\"", simulator)
         self.assertIn("no physical output", simulator)
 
+    def test_simulator_exports_traceable_synthetic_incident_evidence(self):
+        simulator = (Path(__file__).resolve().parents[1] / "docs" / "simulator" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="btn-export-evidence"', simulator)
+        self.assertIn('schema: "pondiq.incident-evidence.v1"', simulator)
+        self.assertIn('reported_sensor_do_mg_l: reportedDo', simulator)
+        self.assertIn('decision_reason: p.lastDecision.decision_reason', simulator)
+        self.assertIn('recent_samples: p.history.slice(-50)', simulator)
+        self.assertIn('physical_feedback: "UNVERIFIED — simulation only"', simulator)
+        self.assertIn('SHA-256 of the JSON payload before the integrity object was added', simulator)
+        self.assertIn('SYNTHETIC — generated in the browser; not a field observation', simulator)
+
     def test_role_shortcuts_do_not_authenticate_automatically(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn("only fills the username", html)

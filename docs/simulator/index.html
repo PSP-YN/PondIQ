@@ -206,6 +206,10 @@
           <button id="scenario-clear-faults" class="btn btn-sm" type="button">Clear injected faults</button>
         </div>
         <p id="scenario-feedback" class="xs muted mt-1 mb-0" role="status" aria-live="polite">Choose a scenario to set the selected pond to a known test condition.</p>
+        <div class="flex flex-wrap items-center gap-1 mt-2">
+          <button id="btn-export-evidence" class="btn btn-sm btn-primary" type="button">Download incident evidence (JSON)</button>
+          <span id="evidence-export-status" class="xs muted" role="status" aria-live="polite">Exports the selected pond's synthetic inputs, validation, decision, and trace.</span>
+        </div>
       </div>
 
       <div class="grid grid-3 mt-2" style="align-items:center;">
@@ -391,6 +395,7 @@
       weather: "sunny",
       speed: 5,
       selectedId: "pond-03",
+      lastScenario: "baseline",
       backendOnline: false,
       syncEnabled: false,
       apiToken: null,
@@ -818,6 +823,7 @@
 
     function applyGuidedScenario(kind) {
       const p = getSelectedPond();
+      state.lastScenario = kind;
       const feedback = document.getElementById("scenario-feedback");
       if (kind === "low-do") {
         p.fault = false;
@@ -872,6 +878,96 @@
       evaluateAndRecord(p, `Guided demo scenario applied: ${kind}`);
       renderAll();
     }
+
+    async function exportIncidentEvidence() {
+      const p = getSelectedPond();
+      if (!p) return;
+      const reportedDo = p.fault ? null : (p.staleSeconds > 180 && p.staleReadingDo !== null
+        ? p.staleReadingDo : Number((p.do + p.sensorBias).toFixed(2)));
+      const evidence = {
+        schema: "pondiq.incident-evidence.v1",
+        generated_at: new Date().toISOString(),
+        source: "PondIQ browser simulator",
+        provenance: "SYNTHETIC — generated in the browser; not a field observation",
+        scenario: state.lastScenario || "baseline",
+        simulation_clock: formatClock(state.minutesOfDay),
+        weather: state.weather,
+        controller: {
+          mode: p.mode,
+          dissolved_oxygen_unit: "mg/L",
+          auto_on_below: 4.0,
+          hysteresis_hold_from: 4.0,
+          hysteresis_hold_to: 5.2,
+          auto_off_above: 5.2,
+          risk_bands: { critical_below: 3.0, warning_from: 3.0, normal_from: 4.5 }
+        },
+        pond: {
+          id: p.id, code: p.code, name: p.name, species: p.species,
+          batch: p.batch, biomass_kg: p.biomass,
+          modelled_water_do_mg_l: Number(p.do.toFixed(2)),
+          reported_sensor_do_mg_l: reportedDo,
+          sensor_bias_mg_l: p.sensorBias,
+          temperature_c: p.temp, ph: p.ph, tds_ppm: p.tds,
+          sensor_fault_injected: p.fault,
+          telemetry_stale_seconds: p.staleSeconds,
+          feed_load_index: Number(p.feedLoad.toFixed(2)),
+          simulated_aerator_available: p.aeratorAvailable,
+          simulated_aerator_command: p.aeratorOn,
+          physical_feedback: "UNVERIFIED — simulation only",
+          risk_status: p.risk,
+          validation: {
+            valid: Boolean(p.lastDecision.validation.valid),
+            flags: [...(p.lastDecision.validation.flags || [])]
+          },
+          decision_reason: p.lastDecision.decision_reason
+        },
+        trace: {
+          recent_samples: p.history.slice(-50).map((sample) => ({ ...sample })),
+          events: p.logs.slice(0, 30).map((entry) => ({ ...entry }))
+        },
+        fleet_snapshot: state.ponds.map((pond) => ({
+          code: pond.code, risk_status: pond.risk,
+          modelled_do_mg_l: Number(pond.do.toFixed(2)),
+          sensor_fault_injected: pond.fault,
+          simulated_aerator_command: pond.aeratorOn
+        })),
+        safety_boundary: "This evidence bundle documents a software simulation only. It does not prove sensor accuracy, biological outcomes, equipment actuation, or field safety."
+      };
+      const canonical = JSON.stringify(evidence);
+      let digest = null;
+      if (globalThis.crypto && globalThis.crypto.subtle && globalThis.TextEncoder) {
+        try {
+          const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+          digest = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        } catch (_) {
+          digest = null;
+        }
+      }
+      evidence.integrity = {
+        algorithm: digest ? "SHA-256" : "unavailable",
+        digest_hex: digest,
+        digest_scope: digest ? "SHA-256 of the JSON payload before the integrity object was added" : "No digest generated in this browser context"
+      };
+      const blob = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      link.href = url;
+      link.download = `pondiq-${p.code.toLowerCase()}-incident-evidence-${stamp}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      document.getElementById("evidence-export-status").textContent =
+        `Evidence exported for ${p.code}. ${digest ? "SHA-256 digest included." : "Digest unavailable in this browser."} Synthetic data only.`;
+    }
+
+    document.getElementById("btn-export-evidence").addEventListener("click", () => {
+      exportIncidentEvidence().catch((error) => {
+        document.getElementById("evidence-export-status").textContent =
+          `Export failed: ${error.message || "unknown error"}`;
+      });
+    });
 
     document.getElementById("scenario-low-do").addEventListener("click", () => applyGuidedScenario("low-do"));
     document.getElementById("scenario-threshold").addEventListener("click", () => applyGuidedScenario("threshold"));

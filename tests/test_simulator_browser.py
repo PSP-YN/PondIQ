@@ -119,6 +119,27 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertEqual(self.page.locator("#sim-auth-status").inner_text(), "Not signed in")
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
+    def test_incident_evidence_export_contains_provenance_trace_and_digest(self):
+        self.page.locator("#btn-play").click()  # freeze the simulation clock
+        self.page.locator("#scenario-low-do").click()
+        with self.page.expect_download() as download_info:
+            self.page.locator("#btn-export-evidence").click()
+        download = download_info.value
+        evidence_path = download.path()
+        self.assertIsNotNone(evidence_path)
+        evidence = json.loads(Path(evidence_path).read_text(encoding="utf-8"))
+        self.assertEqual(evidence["schema"], "pondiq.incident-evidence.v1")
+        self.assertEqual(evidence["scenario"], "low-do")
+        self.assertEqual(evidence["provenance"], "SYNTHETIC — generated in the browser; not a field observation")
+        self.assertAlmostEqual(evidence["pond"]["reported_sensor_do_mg_l"], 3.2)
+        self.assertIn("decision_reason", evidence["pond"])
+        self.assertTrue(evidence["trace"]["recent_samples"])
+        self.assertEqual(evidence["pond"]["physical_feedback"], "UNVERIFIED — simulation only")
+        self.assertEqual(evidence["integrity"]["algorithm"], "SHA-256")
+        self.assertEqual(len(evidence["integrity"]["digest_hex"]), 64)
+        self.assertIn("Evidence exported", self.page.locator("#evidence-export-status").inner_text())
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
     def test_extended_fault_and_process_scenarios_are_explicit_and_recoverable(self):
         self.page.locator("#btn-play").click()  # keep the scenario deterministic
 

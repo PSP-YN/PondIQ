@@ -74,6 +74,12 @@ The current hosted deployment is an evaluation environment, not a commercial pro
 See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) uses FastAPI/Uvicorn behind Caddy and is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. The [no-card hosting plan](docs/deployment/no-card-hosting.md) documents a Render + Neon + Upstash evaluation deployment and its PostgreSQL migration gate. The [Oracle Cloud guide](docs/deployment/hosted-api-oracle-cloud.md) remains an optional alternative. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
 
 
+## TATVA – National Hackathon 2026
+
+PondIQ is submitted as an open-problem solution for explainable pond oxygen-risk monitoring and accountable response workflows. The TATVA-specific improvement adds a versioned JSON incident-evidence export to the simulator, including synthetic-data provenance, validation flags, controller decision trace, recent samples and optional SHA-256 integrity metadata.
+
+See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md).
+
 ## Documentation and startup plan
 
 The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md). It includes the [startup and commercialisation plan](docs/business/startup-and-commercialisation-plan.md), [judge and investor evidence brief](docs/investors/product-and-evidence-brief.md), [technology roadmap](docs/engineering/technology-roadmap.md), [product requirements](docs/product/product-requirements.md), [developer/deployment guide](docs/guides/developer-and-deployment.md), [API reference](docs/engineering/api-reference.md), [data dictionary](docs/engineering/data-dictionary.md), and [supervised pilot protocol](docs/business/pilot-protocol.md).
