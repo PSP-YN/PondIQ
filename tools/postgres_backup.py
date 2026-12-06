@@ -100,8 +100,8 @@ def backup_database(database_url: str, output_path: str | Path) -> Path:
     pg_restore = _require_client("pg_restore")
     output = Path(output_path).expanduser()
     output.parent.mkdir(parents=True, exist_ok=True)
-    if output.exists():
-        raise FileExistsError(f"Refusing to overwrite existing backup: {output}")
+    file_descriptor = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(file_descriptor)
 
     with postgres_client_environment(database_url) as (environment, details):
         try:
@@ -156,10 +156,13 @@ def restore_database(
             )
 
         source_url = os.environ.get("PONDIQ_BACKUP_DATABASE_URL", "").strip()
-        if source_url:
-            source = parse_database_url(source_url)
-            if source["host"] == details["host"] and source["database"] == details["database"]:
-                raise ValueError("Restore target must be a separate database from the backup source")
+        if not source_url:
+            raise ValueError(
+                "Set PONDIQ_BACKUP_DATABASE_URL to identify the source database before restoring"
+            )
+        source = parse_database_url(source_url)
+        if source["host"] == details["host"] and source["database"] == details["database"]:
+            raise ValueError("Restore target must be a separate database from the backup source")
 
         print(
             f"Restoring {archive} into {details['host']}/{details['database']}. "
