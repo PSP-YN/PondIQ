@@ -13,7 +13,7 @@ from unittest.mock import patch
 import psycopg
 
 from backend.database import get_connection, init_db
-from tools.postgres_backup import _pgpass_escape, backup_database, parse_database_url, restore_database
+        self.assertEqual(_pgpass_escape(r"pass:word\value"), r"pass\:word\\value")
 
 
 DATABASE_URL = os.environ.get("PONDIQ_TEST_POSTGRES_URL", "").strip()
