@@ -261,10 +261,15 @@ function renderDOChart(container, readings, onThreshold = 4.0, offThreshold = 5.
   let aeratorRects = "";
   let linePoints = [];
   let faultMarkers = "";
+  let outOfOrderMarkers = "";
   let dots = "";
 
   list.forEach((r, idx) => {
     const x = xFor(idx);
+    if (r.quality_status === "OUT_OF_ORDER") {
+      outOfOrderMarkers += `<line x1="${x.toFixed(1)}" y1="${pad.top}" x2="${x.toFixed(1)}" y2="${pad.top + plotH}" stroke="#94a3b8" stroke-dasharray="2 4" stroke-width="1.5"><title>Out-of-order observation — excluded from pond state</title></line>`;
+      return;
+    }
     if (r.aerator_commanded && list.length > 1) {
       const segW = plotW / (list.length - 1);
       aeratorRects += `<rect x="${(x - segW / 2).toFixed(1)}" y="${pad.top}" width="${segW.toFixed(
@@ -334,7 +339,9 @@ function renderDOChart(container, readings, onThreshold = 4.0, offThreshold = 5.
           : ""
       }
       ${faultMarkers}
+      ${outOfOrderMarkers}
       ${dots}
+      ${outOfOrderMarkers ? `<text x="${pad.left + 4}" y="${pad.top + 11}" font-size="9.5" fill="#94a3b8">Grey marker: out-of-order · excluded</text>` : ""}
       <text x="${pad.left}" y="${height - 6}" font-size="10" fill="#7fa0b2">Older</text>
       <text x="${width - pad.right}" y="${height - 6}" text-anchor="end" font-size="10" fill="#7fa0b2">Latest (${
     list.length

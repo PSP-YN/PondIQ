@@ -584,11 +584,17 @@
         .map((p) => {
           const isSel = p.id === sel.id ? "selected" : "";
           const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
-          const latest = Array.isArray(p.recent_readings) ? p.recent_readings[p.recent_readings.length - 1] : null;
+          const readingHistory = Array.isArray(p.recent_readings) ? p.recent_readings : [];
+          const latestReceived = readingHistory.length ? readingHistory[readingHistory.length - 1] : null;
+          const latest = [...readingHistory].reverse().find((reading) => reading.quality_status !== "OUT_OF_ORDER") || null;
+          const outOfOrderCount = readingHistory.filter((reading) => reading.quality_status === "OUT_OF_ORDER").length;
           const source = escapeHtml(latest?.source || "source not recorded");
           const quality = escapeHtml(latest?.quality_status || "UNKNOWN");
           const calibration = escapeHtml(latest?.calibration_status || "UNKNOWN");
           const readingTime = latest?.observed_at || p.last_reading_at || latest?.recorded_at;
+          const rejectedPacketNotice = latestReceived?.quality_status === "OUT_OF_ORDER"
+            ? `<div class="xs" role="status">Latest received packet was OUT_OF_ORDER at ${formatTimeShort(latestReceived.received_at || latestReceived.recorded_at)}. It is retained in history and excluded from the current pond state.</div>`
+            : "";
           const parsedTime = Date.parse(readingTime || "");
           const ageMinutes = Number.isFinite(parsedTime) ? Math.max(0, Math.floor((Date.now() - parsedTime) / 60000)) : null;
           const ageLabel = ageMinutes === null
@@ -614,6 +620,8 @@
               <span>Quality: ${quality}</span>
               <span>Calibration: ${calibration}</span>
               <span>Source: ${source}</span>
+              <span>Recent out-of-order packets (up to 24): ${outOfOrderCount}</span>
+              ${rejectedPacketNotice}
             </div>
           </div>`;
         })

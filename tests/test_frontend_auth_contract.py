@@ -71,6 +71,17 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('name="reference_instrument_id"', html)
         self.assertIn('name="evidence_ref"', html)
 
+    def test_dashboard_distinguishes_out_of_order_history_from_latest_accepted_reading(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        shared = (root / "docs" / "assets" / "shared.js").read_text(encoding="utf-8")
+        self.assertIn('reading.quality_status !== "OUT_OF_ORDER"', html)
+        self.assertIn('latestReceived?.quality_status === "OUT_OF_ORDER"', html)
+        self.assertIn('excluded from the current pond state', html)
+        self.assertIn('Recent out-of-order packets (up to 24):', html)
+        self.assertIn('r.quality_status === "OUT_OF_ORDER"', shared)
+        self.assertIn('Out-of-order observation — excluded from pond state', shared)
+
     def test_alert_triage_ui_records_corrective_actions_separately(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn('data-corrective-action="${a.id}"', html)
