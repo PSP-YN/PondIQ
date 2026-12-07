@@ -2,7 +2,7 @@
 
 ## Status
 
-The repository contains a Tinkercad-ready **Arduino Uno R3 logic demonstration** (pond_logic_demo.ino) and a wiring reference (pond_logic_wiring.svg). It does **not** contain a saved Tinkercad circuit ID or share URL yet. Tinkercad circuits are created and saved in a signed-in Tinkercad account; build the circuit from this guide, then create a share link from Tinkercad.
+The repository contains a Tinkercad-ready **Arduino Uno R3 logic demonstration** (pond_logic_demo.ino) and a wiring reference (pond_logic_wiring.svg). The user has supplied this project URL: [https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard](https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard). The connected inspection session currently redirects to Tinkercad login, so the circuit canvas, saved wiring and simulation have not yet been verified. Treat this as a supplied project reference, not proof that the expected circuit is complete. Compare its wiring and sketch against this guide before using it as demo evidence.
 
 This starter is **not** the ESP32-S3 firmware simulator. The compiled ESP32-S3 proof-of-concept uses the root diagram.json / wokwi.toml in Wokwi and the separate Espressif emulator profile.
 
@@ -47,9 +47,11 @@ In Tinkercad, open **Code → Text**, replace the example content with pond_logi
 
 These are software logic demonstrations only. The potentiometer is not a dissolved-oxygen probe; the LED is not a relay; the model has no connection to a pond or aerator.
 
-## Generate the Tinkercad share URL
+## Project link and verification
 
-After constructing and naming the circuit in your signed-in account, use Tinkercad's **Share** action and select the access setting appropriate for your presentation. Copy the generated URL into the project README and judge notes only after testing that it opens for a viewer. Do not invent a share URL from the source files.
+User-supplied project URL: https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard
+
+Open the project while signed in, confirm the Arduino Uno, potentiometer, D2/D3 buttons and D9 LED/resistor wiring, paste the current sketch, run the six demonstration checks, save, then test the viewer link in a separate signed-out browser. Do not report the circuit as complete until those checks pass.
 
 ## Physical ESP32-S3 path
 
