@@ -61,7 +61,7 @@
   "connections": [
     [
       "doPot:VCC",
-      "esp:3V3",
+      "esp:3V3.1",
       "red",
       []
     ],
