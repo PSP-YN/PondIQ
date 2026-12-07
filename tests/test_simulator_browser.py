@@ -514,6 +514,8 @@ class TestOperationsDashboardXSS(unittest.TestCase):
         self.page_errors: list[str] = []
         self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
         self.payload = '<img src=x onerror="window.__xssFired=true">'
+        self.expire_overview = False
+        self.fail_logout = False
         self.user = {
             "id": "usr-admin-xss", "username": self.payload,
             "display_name": self.payload, "role": "admin", "active": True,
@@ -598,6 +600,14 @@ class TestOperationsDashboardXSS(unittest.TestCase):
                 body = {"status": "ready"}
             elif path.endswith("/api/auth/login") or path.endswith("/api/auth/me"):
                 body = {"token": "test-token", "user": self.user}
+            elif path.endswith("/api/auth/logout") and self.fail_logout:
+                route.fulfill(status=503, content_type="application/json", body=json.dumps({"error": "Temporary outage"}), headers={"Access-Control-Allow-Origin": "*"})
+                return
+            elif path.endswith("/api/auth/logout"):
+                body = {"ok": True}
+            elif path.endswith("/api/overview") and self.expire_overview:
+                route.fulfill(status=401, content_type="application/json", body=json.dumps({"error": "Session expired"}), headers={"Access-Control-Allow-Origin": "*"})
+                return
             elif path.endswith("/api/overview"):
                 body = self.overview
             elif path.endswith("/api/users"):
@@ -618,6 +628,85 @@ class TestOperationsDashboardXSS(unittest.TestCase):
         self.page.route("https://pondiq-api-gg5w.onrender.com/api/**", api_route)
         self.page.route("**/app/", app_route)
         self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
+
+    def _sign_in_to_dashboard(self):
+        self.page.locator("#login-username").fill("admin")
+        self.page.locator("#login-password").fill("test-password")
+        self.page.locator("#btn-login").click()
+        self.page.locator("#pond-list").wait_for()
+
+    def test_logout_clears_cached_farm_data_and_token_is_not_persisted(self):
+        self._sign_in_to_dashboard()
+        before = self.page.evaluate("""() => ({
+          hasToken: Boolean(appState.token),
+          hasOverview: Boolean(appState.overview),
+          localStorageKeys: localStorage.length,
+          sessionStorageKeys: sessionStorage.length,
+          cookie: document.cookie,
+        })""")
+        self.assertTrue(before["hasToken"])
+        self.assertTrue(before["hasOverview"])
+        self.assertEqual(before["localStorageKeys"], 0)
+        self.assertEqual(before["sessionStorageKeys"], 0)
+        self.assertNotIn("test-token", before["cookie"])
+
+        self.page.locator("#btn-logout").click()
+        self.page.locator("#tab-content .sign-in-required").wait_for()
+        after = self.page.evaluate("""() => ({
+          token: appState.token, user: appState.user, farmId: appState.activeFarmId,
+          overview: appState.overview, users: appState.users.length,
+          deviceKey: appState.deviceKeyOnce, localStorageKeys: localStorage.length,
+          sessionStorageKeys: sessionStorage.length,
+        })""")
+        self.assertIsNone(after["token"])
+        self.assertIsNone(after["user"])
+        self.assertIsNone(after["farmId"])
+        self.assertIsNone(after["overview"])
+        self.assertEqual(after["users"], 0)
+        self.assertIsNone(after["deviceKey"])
+        self.assertEqual(after["localStorageKeys"], 0)
+        self.assertEqual(after["sessionStorageKeys"], 0)
+        self.assertEqual(self.page.locator("#kpi-strip").inner_text(), "")
+        self.assertEqual(self.page.locator("#tab-bar button").count(), 0)
+        self.assertNotIn(self.payload, self.page.locator("#tab-content").inner_text())
+
+        self.page.reload(wait_until="networkidle")
+        self.page.locator("#tab-content .sign-in-required").wait_for()
+        self.assertFalse(self.page.evaluate("Boolean(appState.token || appState.overview)"))
+
+    def test_logout_network_failure_still_clears_browser_and_warns_about_server_revocation(self):
+        self._sign_in_to_dashboard()
+        self.fail_logout = True
+        self.page.locator("#btn-logout").click()
+        self.page.locator("#tab-content .sign-in-required").wait_for()
+        state = self.page.evaluate("({token: appState.token, user: appState.user, overview: appState.overview})")
+        self.assertIsNone(state["token"])
+        self.assertIsNone(state["user"])
+        self.assertIsNone(state["overview"])
+        toast = self.page.locator("#toast-stack .toast.warning").last
+        toast.wait_for()
+        self.assertIn("Server revocation could not be confirmed", toast.inner_text())
+        self.assertNotIn(self.payload, self.page.locator("#tab-content").inner_text())
+
+    def test_401_expiry_clears_cached_dashboard_and_tenant_context(self):
+        self._sign_in_to_dashboard()
+        self.expire_overview = True
+        self.page.evaluate("async () => { try { await apiFetch('/api/overview'); } catch (_) {} }")
+        self.page.locator("#tab-content .sign-in-required").wait_for()
+        state = self.page.evaluate("""() => ({
+          token: appState.token, user: appState.user, overview: appState.overview,
+          farmId: appState.activeFarmId, users: appState.users.length,
+          deviceKey: appState.deviceKeyOnce,
+        })""")
+        self.assertIsNone(state["token"])
+        self.assertIsNone(state["user"])
+        self.assertIsNone(state["overview"])
+        self.assertIsNone(state["farmId"])
+        self.assertEqual(state["users"], 0)
+        self.assertIsNone(state["deviceKey"])
+        self.assertEqual(self.page.locator("#kpi-strip").inner_text(), "")
+        self.assertEqual(self.page.locator("#tab-bar button").count(), 0)
+        self.assertNotIn(self.payload, self.page.locator("#tab-content").inner_text())
 
     def test_untrusted_farm_data_never_executes_markup_across_dashboard_tabs(self):
         self.page.locator("#login-username").fill("admin")

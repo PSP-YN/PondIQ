@@ -293,6 +293,25 @@
       deviceKeyOnce: null,
     };
 
+    function clearAuthenticatedState(message) {
+      appState.token = null;
+      appState.user = null;
+      appState.activeFarmId = null;
+      appState.role = "operator";
+      appState.activeTab = "ponds";
+      appState.selectedPondId = null;
+      appState.overview = null;
+      appState.users = [];
+      appState.deviceKeyOnce = null;
+      appState.authMessage = message || "Not signed in";
+      const farmSubtitle = document.getElementById("farm-subtitle");
+      if (farmSubtitle) farmSubtitle.textContent = "Sign in to view farm data";
+      renderKPIs();
+      renderSidebar();
+      renderTabs();
+      renderContent();
+    }
+
     async function apiFetch(url, options = {}) {
       const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
       if (appState.token && !headers["X-Device-Key"]) {
@@ -305,15 +324,7 @@
         const data = await res.json();
         if (!res.ok) {
           if (res.status === 401 && appState.token && !url.endsWith("/api/auth/login") && !url.endsWith("/api/auth/logout")) {
-            appState.token = null;
-            appState.user = null;
-            appState.activeFarmId = null;
-            appState.role = "operator";
-            appState.users = [];
-            const status = document.getElementById("auth-status");
-            appState.authMessage = "Your session expired. Sign in again to continue.";
-            if (status) status.textContent = appState.authMessage;
-            if (typeof renderSidebar === "function") renderSidebar();
+            clearAuthenticatedState("Your session expired. Sign in again to continue.");
           }
           throw new Error(data.error || `HTTP ${res.status}`);
         }
@@ -324,6 +335,7 @@
     }
 
     async function loginUser(username, password) {
+      let issuedToken = null;
       const loginButton = document.getElementById("btn-login");
       loginButton.disabled = true;
       loginButton.textContent = "Signing in…";
@@ -332,7 +344,8 @@
           method: "POST",
           body: JSON.stringify({ username, password }),
         });
-        appState.token = res.token;
+        issuedToken = res.token;
+        appState.token = issuedToken;
         appState.user = res.user;
         appState.deviceKeyOnce = null;
         appState.activeFarmId = res.user.farm_roles?.[0]?.farm_id || res.user.farm_ids?.[0] || null;
@@ -349,7 +362,18 @@
         showToast(`Signed in as ${res.user.display_name} (${appState.role})`);
         await loadOverview();
       } catch (err) {
-        appState.authMessage = err.message;
+        if (issuedToken) {
+          try {
+            await fetch(pondiqApiUrl("/api/auth/logout"), {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${issuedToken}` },
+              body: "{}",
+            });
+          } catch (revokeError) {
+            // The browser still discards the token; the server session expires normally if offline.
+          }
+        }
+        clearAuthenticatedState(err.message);
         showToast(err.message, "error");
       } finally {
         loginButton.disabled = false;
@@ -361,24 +385,21 @@
     }
 
     async function logoutUser() {
+      let serverRevoked = !appState.token;
       try {
         if (appState.token) {
           await apiFetch("/api/auth/logout", { method: "POST", body: "{}" });
+          serverRevoked = true;
         }
       } catch (err) {
-        // Local sign-out still clears the browser token if the server session expired.
+        // The browser still discards its token; report that server revocation was not confirmed.
       }
-      appState.token = null;
-      appState.user = null;
-      appState.activeFarmId = null;
-      appState.role = "operator";
-      appState.users = [];
-      appState.deviceKeyOnce = null;
-      appState.authMessage = "Signed out. Sign in to access protected actions.";
-      renderSidebar();
-      renderTabs();
-      renderContent();
-      showToast("Signed out");
+      clearAuthenticatedState("Signed out. Sign in to access protected actions.");
+      if (serverRevoked) {
+        showToast("Signed out");
+      } else {
+        showToast("Signed out locally. Server revocation could not be confirmed; the token expires within 12 hours.", "warning");
+      }
       await loadOverview();
     }
 
@@ -432,10 +453,14 @@
     }
 
     function renderKPIs() {
-      if (!appState.overview) return;
+      const strip = document.getElementById("kpi-strip");
+      if (!appState.overview) {
+        strip.innerHTML = "";
+        return;
+      }
       const s = appState.overview.summary;
       const rc = s.risk_counts;
-      document.getElementById("kpi-strip").innerHTML = `
+      strip.innerHTML = `
         <div class="card">
           <div class="xs muted">Monitored Ponds</div>
           <div class="kpi-value tabular">${s.total_ponds}</div>
@@ -524,7 +549,9 @@
         integrator: "ingest_telemetry",
         access: "manage_users",
       };
-      const visibleTabs = TABS.filter((t) => !tabPermissions[t.id] || hasPerm(tabPermissions[t.id]));
+      const visibleTabs = appState.user
+        ? TABS.filter((t) => !tabPermissions[t.id] || hasPerm(tabPermissions[t.id]))
+        : [];
       if (!visibleTabs.some((t) => t.id === appState.activeTab)) appState.activeTab = "ponds";
       bar.innerHTML = visibleTabs.map(
         (t) => `<button type="button" class="tab-btn ${appState.activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`
@@ -559,8 +586,11 @@
     }
 
     function renderContent() {
-      if (!appState.overview) return;
       const box = document.getElementById("tab-content");
+      if (!appState.overview || !appState.user) {
+        box.innerHTML = `<div class="card sign-in-required" role="status"><h3>Sign in required</h3><p class="small muted mb-0">Sign in to load your farm's operational data.</p></div>`;
+        return;
+      }
       if (appState.activeTab === "ponds") renderPondsTab(box);
       else if (appState.activeTab === "alerts") renderAlertsTab(box);
       else if (appState.activeTab === "handovers") renderHandoversTab(box);

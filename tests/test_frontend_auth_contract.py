@@ -195,6 +195,19 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('a.status === "ACKNOWLEDGED" ? `<button', html)
         self.assertIn('data-verify="${escapeHtml(a.id)}"', html)
 
+    def test_browser_auth_token_is_memory_only_and_logout_clears_cached_data(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("localStorage", html)
+        self.assertNotIn("sessionStorage", html)
+        self.assertNotIn("document.cookie", html)
+        self.assertIn("function clearAuthenticatedState(message)", html)
+        self.assertIn("appState.overview = null", html)
+        self.assertIn("appState.deviceKeyOnce = null", html)
+        self.assertIn("Your session expired. Sign in again to continue.", html)
+        self.assertIn("Server revocation could not be confirmed", html)
+        self.assertIn('class="card sign-in-required"', html)
+
     def test_calibration_table_marks_expired_verified_evidence_as_expired(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "docs" / "app" / "index.html").read_text(encoding="utf-8")

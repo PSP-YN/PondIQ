@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import ipaddress
 import json
 import tempfile
@@ -75,6 +76,33 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertIn("ip:198.51.100.55", self.app.login_limiter.attempts)
         self.assertNotIn("ip:203.0.113.8", self.app.login_limiter.attempts)
+
+    def test_session_token_is_hashed_expires_and_logout_revokes(self):
+        login = self.app.login("operator", "pondiq123")
+        self.assertIsNotNone(login)
+        token = login["token"]
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        stored = self.app.conn.execute(
+            "SELECT token, expires_at FROM sessions WHERE user_id='usr-operator' ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(stored["token"], token_hash)
+        self.assertNotEqual(stored["token"], token)
+        self.assertGreater(datetime.fromisoformat(stored["expires_at"]), datetime.now(timezone.utc))
+        self.assertIsNotNone(self.app.authenticate_token(token))
+
+        self.assertTrue(self.app.logout(token))
+        self.assertIsNone(self.app.authenticate_token(token))
+        self.assertFalse(self.app.logout(token))
+
+        expired_login = self.app.login("operator", "pondiq123")
+        expired_token = expired_login["token"]
+        expired_hash = hashlib.sha256(expired_token.encode("utf-8")).hexdigest()
+        self.app.conn.execute(
+            "UPDATE sessions SET expires_at='2000-01-01T00:00:00Z' WHERE token=?",
+            (expired_hash,),
+        )
+        self.app.conn.commit()
+        self.assertIsNone(self.app.authenticate_token(expired_token))
 
     def test_health_readiness_and_request_id_headers(self):
         req = urllib.request.Request(f"{self.base_url}/api/health/ready")

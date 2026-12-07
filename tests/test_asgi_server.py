@@ -898,6 +898,16 @@ class TestPondIQAsgiApplication(unittest.TestCase):
             self.assertEqual(report["mode"], "read-only-dry-run")
 
 
+    def test_logout_endpoint_revokes_token_and_auth_me_rejects_it(self):
+        token = self._login("operator")
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self._request("GET", "/api/auth/me", headers=headers).status_code, 200)
+        logged_out = self._request("POST", "/api/auth/logout", json={}, headers=headers)
+        self.assertEqual(logged_out.status_code, 200, logged_out.text)
+        self.assertEqual(logged_out.json(), {"ok": True})
+        self.assertEqual(self._request("GET", "/api/auth/me", headers=headers).status_code, 401)
+        self.assertEqual(self._request("POST", "/api/auth/logout", json={}, headers=headers).status_code, 401)
+
     def test_configured_cors_allows_only_the_exact_frontend_origin(self):
         with patch.dict(os.environ, {
             "PONDIQ_ENV": "development",
