@@ -44,14 +44,14 @@ class EmulatorUnavailable(RuntimeError):
 
 
 def emulator_command(command: str) -> str:
-    if not command.startswith("part ") or "\\n" in command or len(command) > 160:
+    if not command.startswith("part ") or "\n" in command or len(command) > 160:
         raise ValueError("Invalid emulator command")
     last_error = "Emulator returned no response"
     for attempt in range(2):
         try:
             with socket.create_connection((EMU_HOST, EMU_PORT), timeout=1.2) as conn:
                 conn.settimeout(1.0)
-                conn.sendall((command + "\\n").encode("ascii"))
+                conn.sendall((command + "\n").encode("ascii"))
                 chunks = []
                 deadline = time.monotonic() + 1.0
                 while time.monotonic() < deadline:

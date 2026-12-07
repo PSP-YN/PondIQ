@@ -6,7 +6,7 @@ PondProof is the TATVA-facing product identity for the pre-existing PondIQ engin
 
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
 2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`src/main.cpp`) with two explicit pin maps: the physical ESP32 Dev Module profile and an ESP32-S3 simulation profile. The Wokwi circuit (`diagram.json`) runs the compiled `esp32s3_emu` firmware with GPIO 4 DO potentiometer, GPIO 18 aerator LED, GPIO 17 fault button, and GPIO 16 mode button.
-3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
+3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault interlock (blocks threshold decisions and holds the previous command in this demo; this behavior is not certified as physically safe).
 4. **Layer 4 — Backend & Persistence**: Python HTTP+JSON development server (`backend/server.py`) plus FastAPI/Uvicorn production ASGI entry point (`backend/asgi.py`). Local development uses SQLite; the hosted API uses Neon PostgreSQL and Upstash Redis-backed login throttling. Persistence covers farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
 5. **Layer 5 — Operator Application & Simulator**:
    - **Landing Page** (`docs/index.html` / `/`)
@@ -70,7 +70,7 @@ The older standalone page under the repository's top-level demo directory is a h
 
 ## No-hardware demo guide
 
-Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only. To run it in the actual electronics simulator, follow [the Wokwi Hardware Simulation guide](docs/hardware/README.md).
+Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. For a presentation-ready local full-stack server and live compiled ESP32-S3 emulator, run `./tools/start_hardware_lab.sh` and use the [presentation pack](docs/demo/one-hour-presentation-pack.md). See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only. To run it in the actual electronics simulator, follow [the Wokwi Hardware Simulation guide](docs/hardware/README.md).
 
 ## Product and engineering readiness
 
@@ -86,7 +86,7 @@ PondProof (built on the pre-existing PondIQ codebase) is submitted as an open-pr
 
 See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md). See the [TATVA competitive and feasibility research](docs/hackathons/COMPETITIVE-RESEARCH.md) for competitor evidence, local market context and explicit feasibility boundaries.
 
-[Watch the silent simulator walkthrough](docs/demo/pondproof-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondproof-tatva-simulator.png).
+[Watch the silent simulator walkthrough](docs/demo/pondproof-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondproof-tatva-simulator.png) · [Open the live hardware-lab screenshot](docs/demo/hardware-lab-live.png).
 
 ## Documentation and startup plan
 

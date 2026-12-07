@@ -48,7 +48,7 @@ From the repository root:
 
     ./tools/start_hardware_lab.sh
 
-Open http://127.0.0.1:8080/hardware/. The existing PondIQ local web server should already be running on port 8080. The helper starts the emulator if needed and then starts the bridge.
+Open http://127.0.0.1:8080/hardware/. The helper starts the emulator, loopback bridge, and a local full-stack PondIQ development server (including the seeded demo database) when they are not already running.
 
 ## Network boundary
 

@@ -5,6 +5,7 @@ from backend.mfa import (
     generate_recovery_codes,
     generate_totp_secret,
     hash_recovery_code,
+    MFAKeyring,
     provisioning_uri,
     totp_at,
     verify_recovery_code,
@@ -86,6 +87,54 @@ class TestRecoveryCodePrimitives(unittest.TestCase):
             generate_recovery_codes(4)
         with self.assertRaises(ValueError):
             generate_recovery_codes(21)
+
+
+class MFAEncryptionTests(unittest.TestCase):
+    def setUp(self):
+        import base64
+        self.MFAKeyring = MFAKeyring
+        self.key = b"P" * 32
+        self.encoded = base64.b64encode(self.key).decode("ascii")
+        self.keyring = MFAKeyring({"v1": self.key}, "v1")
+        self.secret = generate_totp_secret()
+
+    def test_totp_secret_round_trips_with_versioned_aes_gcm(self):
+        ciphertext, version = self.keyring.encrypt_totp_secret(self.secret, "user-123")
+        self.assertEqual(version, "v1")
+        self.assertNotIn(self.secret, ciphertext)
+        self.assertEqual(self.keyring.decrypt_totp_secret(ciphertext, "user-123", version), self.secret)
+
+    def test_ciphertext_tampering_and_user_substitution_fail_closed(self):
+        ciphertext, version = self.keyring.encrypt_totp_secret(self.secret, "user-123")
+        import base64
+        raw = bytearray(base64.urlsafe_b64decode(ciphertext))
+        raw[-1] ^= 1
+        tampered = base64.urlsafe_b64encode(raw).decode("ascii")
+        with self.assertRaises(ValueError):
+            self.keyring.decrypt_totp_secret(tampered, "user-123", version)
+        with self.assertRaises(ValueError):
+            self.keyring.decrypt_totp_secret(ciphertext, "user-456", version)
+
+    def test_missing_or_unknown_key_configuration_fails_closed(self):
+        with self.assertRaises(ValueError):
+            self.MFAKeyring.from_environment({})
+        with self.assertRaises(ValueError):
+            self.keyring.decrypt_totp_secret("invalid", "user-123", "missing-version")
+
+    def test_environment_keyring_loads_valid_versioned_key(self):
+        import json
+        ring = self.MFAKeyring.from_environment({
+            "PONDIQ_MFA_ENCRYPTION_KEYS": json.dumps({"v1": self.encoded}),
+            "PONDIQ_MFA_ACTIVE_KEY_VERSION": "v1",
+        })
+        ciphertext, version = ring.encrypt_totp_secret(self.secret, "user-123")
+        self.assertEqual(ring.decrypt_totp_secret(ciphertext, "user-123", version), self.secret)
+
+    def test_invalid_key_length_and_missing_active_version_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.MFAKeyring({"v1": b"short"}, "v1")
+        with self.assertRaises(ValueError):
+            self.MFAKeyring({"v1": self.key}, "v2")
 
 
 if __name__ == "__main__":

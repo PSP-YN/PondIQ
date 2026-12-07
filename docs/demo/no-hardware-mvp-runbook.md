@@ -65,6 +65,22 @@ Do not use a public seeded demo password for a deployed environment. Production 
 
 The Wokwi circuit is an optional visual teaching aid, not a requirement for the MVP. Follow [Wokwi README](../../wokwi/README.md). The potentiometer is a synthetic dissolved-oxygen input and the LED is only a simulated command indicator. Wokwi does not validate real probe calibration, electrical isolation, motor switching, relay feedback, or aerator operation.
 
+
+## One-hour presentation: live hardware-emulator setup
+
+This is a local software simulation of compiled ESP32-S3 firmware. It is not a physical probe or aerator installation.
+
+1. From the repository root, run `./tools/start_hardware_lab.sh`.
+2. Open `http://127.0.0.1:8080/hardware/` on the same laptop. The helper starts the pinned Espressif emulator, the loopback-only HTTP bridge, and a local documentation server if they are not already running.
+3. Wait for the connection pill to show **Firmware live**. If it shows **Interactive preview**, do not describe the page as live firmware; inspect `/tmp/pondiq-esp-emulator.log` and `/tmp/pondiq-hardware-bridge.log`.
+4. Select **Low oxygen**. The potentiometer model moves to 20% (about 1.8 mg/L) and the compiled firmware should turn the green command LED ON.
+5. Select **Sensor fault**. The firmware reports the fault and holds its previous command. Clear the fault before continuing.
+6. Select **Recovery**. The input moves to 80% (about 7.2 mg/L) and the firmware should turn the command LED OFF.
+7. Toggle AUTO/MANUAL once if time permits, then return to AUTO.
+8. Explain that the LED is an observed emulator output for a GPIO command only. No physical relay, motor, mains circuit, probe calibration or pond response is tested.
+
+The bridge is bound to `127.0.0.1` and permits only the local documentation origins. Do not expose it on a LAN or public interface.
+
 ## MVP acceptance checklist
 
 - [ ] Landing page links to the simulator and operations app.

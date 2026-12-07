@@ -2353,6 +2353,18 @@ def make_handler(app: PondIQApp):
 
             mime, _ = mimetypes.guess_type(str(target))
             content = target.read_bytes()
+            # Local full-stack development serves the browser client and API
+            # from one origin. Keep the checked-in/deployed API origin intact;
+            # rewrite only this public config response for loopback requests.
+            if clean == "assets/config.js" and self.headers.get("Host", "").split(":", 1)[0] in {"127.0.0.1", "localhost"}:
+                config_text = content.decode("utf-8")
+                config_text = re.sub(
+                    r"(apiBaseUrl\s*:\s*)['\"][^'\"]*['\"]",
+                    r'\1""',
+                    config_text,
+                    count=1,
+                )
+                content = config_text.encode("utf-8")
             if (mime or "").startswith("text/html"):
                 self.response_csp = build_content_security_policy(content.decode("utf-8", errors="replace"))
                 # The local Hardware Lab may talk only to its loopback emulator bridge.

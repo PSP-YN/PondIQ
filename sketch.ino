@@ -1,17 +1,28 @@
+#define PONDIQ_EMULATOR_S3
 /*
  * PondIQ ESP32 controller proof-of-concept
  * GPIO34: potentiometer representing simulated DO (0-9 mg/L)
- * GPIO26: LED representing isolated aerator relay command
+ * GPIO26: LED representing the simulated aerator command only (not a relay)
  * GPIO27: pushbutton to inject sensor fault (to GND)
  * GPIO14: pushbutton to toggle manual override / auto mode (to GND)
  * DEMO ONLY: thresholds are illustrative, not operating instructions.
  */
 #include <Arduino.h>
 
+#if defined(PONDIQ_EMULATOR_S3)
+// esp-emu v1.3.0 does not model the original ESP32 SAR ADC.
+// This emulator-only pin map keeps the controller logic shared.
+constexpr int DO_PIN = 4;
+constexpr int AERATOR_LED_PIN = 18;
+constexpr int FAULT_BUTTON_PIN = 17;
+constexpr int MODE_BUTTON_PIN = 16;
+#else
+// Physical ESP32 Dev Module reference pinout.
 constexpr int DO_PIN = 34;
-constexpr int AERATOR_LED_PIN = 26;
+constexpr int AERATOR_LED_PIN = 26; // LED only; not a real relay driver
 constexpr int FAULT_BUTTON_PIN = 27;
 constexpr int MODE_BUTTON_PIN = 14;
+#endif
 constexpr float DO_ON_DEMO = 4.0f;
 constexpr float DO_OFF_DEMO = 5.2f;
 constexpr unsigned long SAMPLE_MS = 1000;
@@ -46,7 +57,7 @@ void setup() {
   digitalWrite(AERATOR_LED_PIN, LOW);
   Serial.println("PondIQ ESP32 controller demo booted.");
   Serial.println("Potentiometer = simulated DO; green LED = simulated relay command.");
-  Serial.println("GPIO27 = sensor fault; GPIO14 = toggle manual override / auto.");
+  Serial.printf("GPIO%d = sensor fault; GPIO%d = toggle manual override / auto.\n", FAULT_BUTTON_PIN, MODE_BUTTON_PIN);
   Serial.println("Demo setpoints are illustrative. Configure with aquaculture experts.");
 }
 

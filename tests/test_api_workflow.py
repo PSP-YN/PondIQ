@@ -138,6 +138,9 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             status, body = self._request("GET", route)
             self.assertEqual(status, 200, f"Failed serving {route}")
             self.assertTrue(len(body) > 100)
+        status, config = self._request("GET", "/assets/config.js")
+        self.assertEqual(status, 200)
+        self.assertIn('apiBaseUrl: ""', config, "Loopback development must use its same-origin API")
 
     def test_rbac_enforcement_across_roles(self):
         owner_tok = self._login("owner")

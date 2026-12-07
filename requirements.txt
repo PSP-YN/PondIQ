@@ -2,3 +2,4 @@ fastapi==0.115.12
 uvicorn[standard]==0.34.0
 redis==5.2.1
 psycopg[binary]==3.2.9
+cryptography==50.0.0

@@ -1,7 +1,7 @@
 /*
  * PondIQ ESP32 controller proof-of-concept
  * GPIO34: potentiometer representing simulated DO (0-9 mg/L)
- * GPIO26: LED representing isolated aerator relay command
+ * GPIO26: LED representing the simulated aerator command only (not a relay)
  * GPIO27: pushbutton to inject sensor fault (to GND)
  * GPIO14: pushbutton to toggle manual override / auto mode (to GND)
  * DEMO ONLY: thresholds are illustrative, not operating instructions.
@@ -56,7 +56,7 @@ void setup() {
   digitalWrite(AERATOR_LED_PIN, LOW);
   Serial.println("PondIQ ESP32 controller demo booted.");
   Serial.println("Potentiometer = simulated DO; green LED = simulated relay command.");
-  Serial.printf("GPIO%d = sensor fault; GPIO%d = toggle manual override / auto.\\n", FAULT_BUTTON_PIN, MODE_BUTTON_PIN);
+  Serial.printf("GPIO%d = sensor fault; GPIO%d = toggle manual override / auto.\n", FAULT_BUTTON_PIN, MODE_BUTTON_PIN);
   Serial.println("Demo setpoints are illustrative. Configure with aquaculture experts.");
 }
 

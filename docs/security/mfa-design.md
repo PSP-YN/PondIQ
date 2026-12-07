@@ -1,18 +1,25 @@
 # PondIQ MFA design and implementation boundary
 
+
+## Encrypted TOTP seed storage
+
+`backend.mfa.MFAKeyring` provides AES-256-GCM authenticated encryption for pending and active TOTP seeds. The environment variables are `PONDIQ_MFA_ENCRYPTION_KEYS` (JSON object mapping key version to base64-encoded 32-byte key) and `PONDIQ_MFA_ACTIVE_KEY_VERSION`. Generate a key outside the application with `openssl rand -base64 32`, store it in the deployment secret manager, and never commit it or put it in the database. Keep old versions available while ciphertexts still reference them; switch the active version only after the new key is installed on every application instance.
+
+Ciphertexts include a fresh 96-bit nonce and are authenticated against the key version, user ID, and TOTP purpose. A missing key, unknown version, modified ciphertext, or user-ID mismatch raises an error; callers must fail closed and must not bypass MFA. This checkpoint supplies encryption primitives only: MFA enrollment, confirmation, login challenges, recovery-code consumption, and user-facing MFA settings are not enabled yet.
+
 ## Scope
 
 PondIQ's next authentication control is account-level TOTP MFA (RFC 6238), with
 one-time recovery codes. The implementation currently contains standards-based cryptographic primitives in
 `backend/mfa.py` and an additive persistence migration (schema version 7) in
-`backend/database.py`. The schema is deliberately dormant: login, enrollment, secret
-encryption, challenge expiry/consumption, recovery-code use, UI, and session issuance
-are not wired to it. MFA is **not enabled** for any account.
+`backend/database.py`. The schema is deliberately dormant: versioned AES-256-GCM seed-encryption primitives are implemented, but login, enrollment,
+challenge expiry/consumption, recovery-code use, UI, and session issuance are not wired
+to it. MFA is **not enabled** for any account.
 
 ## Required security properties before activation
 
-1. **Seed confidentiality:** encrypt pending and active TOTP seeds at rest with an
-   authenticated-encryption key supplied through a managed secret. Never store the
+1. **Seed confidentiality:** use the implemented versioned AES-256-GCM keyring to
+   encrypt pending and active TOTP seeds at rest with a managed secret. Never store the
    seed plaintext, place it in logs, include it in API responses after enrollment, or
    reuse the database encryption key for unrelated purposes. Key rotation and loss
    procedures must be documented and tested before production enablement.
@@ -55,8 +62,7 @@ are not wired to it. MFA is **not enabled** for any account.
 ## Compatibility and rollout gates
 
 - Schema version 7 creates `user_mfa`, `auth_challenges`, and `mfa_recovery_codes`.
-  The migration has been exercised against SQLite; live PostgreSQL migration execution
-  remains unverified in this checkpoint.
+  The migration has been exercised against SQLite and a disposable PostgreSQL 16 instance.
 - Every further schema change must use the append-only migration registry and work on
   SQLite and the PostgreSQL adapter.
 - The login response contract and browser flow must be upgraded together; a backend
