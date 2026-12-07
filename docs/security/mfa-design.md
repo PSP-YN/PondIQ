@@ -61,7 +61,7 @@ to it. MFA is **not enabled** for any account.
 
 ## Compatibility and rollout gates
 
-- Schema version 7 creates `user_mfa`, `auth_challenges`, and `mfa_recovery_codes`.
+- Schema version 7 creates `user_mfa`, `auth_challenges`, and `mfa_recovery_codes`; version 8 adds operator reading provenance and consent-based pilot enquiry storage.
   The migration has been exercised against SQLite and a disposable PostgreSQL 16 instance.
 - Every further schema change must use the append-only migration registry and work on
   SQLite and the PostgreSQL adapter.

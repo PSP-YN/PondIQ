@@ -37,7 +37,7 @@ Wokwi is free for personal use. A Wokwi account may be required for the online/I
 
 ## Hardware Lab web interface
 
-The PondIQ Hardware Lab is a companion monitoring/explanation interface. It is not the circuit simulation itself.
+The PondIQ Hardware Lab is a companion monitoring/explanation interface. It is not the circuit simulation itself. In the local loopback lab, an authenticated operator can optionally stream `ESP32_EMULATOR_SIM` observations to a selected test pond in the Operations API. The stream is synthetic and read-only; it never sends an aerator command. HTTPS-hosted pages cannot access the HTTP loopback bridge, so the live stream is intentionally local-only.
 
 - Interactive preview works on the public Vercel deployment and without a local emulator. Its values and events are browser-side demonstrations only.
 - Live firmware on the development laptop connects the browser to a loopback-only bridge. The bridge drives Espressif esp-emu v1.3.0 and reads virtual ADC/GPIO state.

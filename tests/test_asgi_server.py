@@ -98,6 +98,58 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         page = self._request("GET", "/app/")
         self.assertIn("escapeHtml(l.summary)", page.text)
 
+
+    def test_asgi_manual_field_reading_is_audited_and_read_only(self):
+        token = self._login("operator")
+        before = self.pond_app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        response = self._request("POST", "/api/readings/manual", json={
+            "pond_id": "pond-01", "do_mg_l": 5.8,
+            "measurement_method": "HANDHELD_DO_METER",
+        }, headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(response.status_code, 200, response.text)
+        reading = response.json()["reading"]
+        self.assertEqual(reading["quality_status"], "LIVE_UNVERIFIED")
+        self.assertEqual(reading["measurement_method"], "HANDHELD_DO_METER")
+        self.assertEqual(reading["recorded_by_user_id"], "usr-operator")
+        after = self.pond_app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        self.assertEqual(after, before)
+        bad = self._request("POST", "/api/readings/manual", json={
+            "pond_id": "pond-01", "do_mg_l": 5.8,
+            "measurement_method": "UNKNOWN",
+        }, headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_asgi_pilot_enquiry_consent_admin_inbox_and_token_deletion(self):
+        payload = {
+            "contact_name": "Mysuru hatchery operator", "email": "operator@example.test",
+            "preferred_contact": "EMAIL", "district": "Mysuru",
+            "farm_type": "HATCHERY", "pond_count": 3,
+            "biggest_challenge": "MULTI_POND_RECORDS", "consent": True,
+        }
+        denied = self._request("POST", "/api/pilot-interest", json={**payload, "consent": False})
+        self.assertEqual(denied.status_code, 400)
+        created = self._request("POST", "/api/pilot-interest", json=payload)
+        self.assertEqual(created.status_code, 201, created.text)
+        token = created.json()["deletion_token"]
+        enquiry_id = created.json()["id"]
+        owner = self._login("owner")
+        self.assertEqual(self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {owner}"}).status_code, 403)
+        admin = self._login("admin")
+        inbox = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {admin}"})
+        self.assertEqual(inbox.status_code, 200)
+        self.assertEqual(len(inbox.json()["enquiries"]), 1)
+        self.pond_app.environment = "production"
+        denied_production = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {admin}"})
+        self.assertEqual(denied_production.status_code, 403)
+        self.pond_app.environment = "development"
+        updated = self._request("POST", f"/api/pilot-interest/{enquiry_id}/status", json={"status": "QUALIFIED"}, headers={"Authorization": f"Bearer {admin}"})
+        self.assertEqual(updated.status_code, 200)
+        wrong = self._request("DELETE", f"/api/pilot-interest/{enquiry_id}", headers={"X-Deletion-Token": "bad-token-value-123456789012345678"})
+        self.assertEqual(wrong.status_code, 404)
+        deleted = self._request("DELETE", f"/api/pilot-interest/{enquiry_id}", headers={"X-Deletion-Token": token})
+        self.assertEqual(deleted.status_code, 200)
+        self.assertTrue(deleted.json()["deleted"])
+
     def test_role_permissions_are_enforced(self):
         token = self._login("owner")
         response = self._request(
@@ -961,11 +1013,12 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         methods = response.headers.get("Access-Control-Allow-Methods", "")
         self.assertIn("POST", methods)
         self.assertIn("GET", methods)
-        self.assertNotIn("DELETE", methods)
+        self.assertIn("DELETE", methods)
         allowed_headers = response.headers.get("Access-Control-Allow-Headers", "").lower()
         self.assertIn("authorization", allowed_headers)
         self.assertIn("x-farm-id", allowed_headers)
         self.assertIn("x-device-key", allowed_headers)
+        self.assertIn("x-deletion-token", allowed_headers)
         self.assertFalse(response.headers.get("Access-Control-Allow-Credentials"))
         self.assertEqual(response.headers.get("Strict-Transport-Security"), "max-age=31536000; includeSubDomains")
         self.assertEqual(rejected.status_code, 400)

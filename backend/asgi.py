@@ -31,6 +31,8 @@ from backend.server import (
     PondIQApp,
     RateLimitUnavailable,
     build_content_security_policy,
+    normalize_manual_reading,
+    submit_pilot_enquiry,
 )
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
@@ -235,8 +237,8 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=allowed_origins,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type", "X-Farm-ID", "X-Device-Key"],
+            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Farm-ID", "X-Device-Key", "X-Deletion-Token"],
             max_age=600,
         )
 
@@ -401,6 +403,14 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         user = _require_permission(request, pond_app, "manage_users")
         return {"users": pond_app.list_users(user["farm_id"]), "roles": sorted(ROLE_PERMISSIONS)}
 
+    @api.get("/api/pilot-interest")
+    def list_pilot_interest(request: Request):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        if not pond_app.can_manage_pilot_enquiries(user):
+            raise APIError(403, {"error": "Pilot enquiries require the designated platform inbox administrator"})
+        return {"enquiries": pond_app.list_pilot_enquiries()}
+
     @api.get("/api/auth/me")
     def auth_me(request: Request):
         user = _current_user(request, get_app(request))
@@ -505,6 +515,45 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         if target_user_id == user["id"]:
             raise APIError(409, {"error": "You cannot remove your own active membership"})
         status, result = pond_app.remove_farm_membership(user["farm_id"], target_user_id, user)
+        return _result(status, result)
+
+    @api.post("/api/readings/manual")
+    def manual_reading(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "record_readings")
+        status, observation = normalize_manual_reading(payload)
+        if status != 200:
+            return _result(status, observation)
+        if not pond_app.user_can_access_pond(user, observation["pond_id"]):
+            raise APIError(404, {"error": "Pond not found"})
+        status, result = pond_app.ingest_telemetry(
+            observation, user["display_name"], user["role"], actor_user_id=user["id"]
+        )
+        return _result(status, result)
+
+    @api.post("/api/pilot-interest")
+    def create_pilot_interest(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        status, result = submit_pilot_enquiry(pond_app, payload, _client_ip(request, pond_app))
+        return _result(status, result)
+
+    @api.delete("/api/pilot-interest/{enquiry_id}")
+    def delete_pilot_interest(enquiry_id: str, request: Request):
+        pond_app = get_app(request)
+        status, result = pond_app.delete_pilot_enquiry(
+            enquiry_id, request.headers.get("x-deletion-token", "")
+        )
+        return _result(status, result)
+
+    @api.post("/api/pilot-interest/{enquiry_id}/status")
+    def update_pilot_interest_status(enquiry_id: str, request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        if not pond_app.can_manage_pilot_enquiries(user):
+            raise APIError(403, {"error": "Pilot enquiries require the designated platform inbox administrator"})
+        status, result = pond_app.update_pilot_enquiry_status(
+            enquiry_id, str(payload.get("status") or ""), user
+        )
         return _result(status, result)
 
     @api.post("/api/telemetry")

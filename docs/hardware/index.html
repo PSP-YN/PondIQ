@@ -27,8 +27,8 @@
     <section class="lab-intro">
       <div class="intro-copy">
         <div class="eyebrow"><span class="pulse-dot"></span> PondProof / Field systems / Lab 01</div>
-        <h1>From water signal<br><span>to aerator action.</span></h1>
-        <p>Explore the embedded control loop. Change a simulated dissolved-oxygen signal, inject a sensor fault and watch the compiled ESP32 firmware respond.</p>
+        <h1>From synthetic signal<br><span>to verified software response.</span></h1>
+        <p>Exercise the compiled ESP32-S3 firmware in Espressif's emulator, inspect the controller decision, and optionally stream synthetic observations into your PondIQ test farm. No physical probe, relay or aerator is connected.</p>
         <div class="intro-meta">
           <span><i class="meta-dot green"></i> Open-source firmware emulator</span>
           <span><i class="meta-dot"></i> Deterministic demo circuit</span>
@@ -51,7 +51,7 @@
 
     <section class="workspace-grid">
       <article class="panel circuit-panel">
-        <div class="panel-heading"><div><span class="overline">01 / SYSTEM TOPOLOGY</span><h2>Live circuit</h2><p>Signal path from sensor input through controller logic to the aerator output.</p></div><span class="live-label"><i></i> LIVE VIEW</span></div>
+        <div class="panel-heading"><div><span class="overline">01 / SYSTEM TOPOLOGY</span><h2>Live circuit</h2><p>Signal path from sensor input through controller logic to the aerator output.</p></div><span class="live-label"><i></i> EMULATOR VIEW</span></div>
         <div class="circuit-stage">
           <div class="circuit-watermark">PONDPROOF / EDGE CONTROL</div>
           <svg class="circuit-svg" viewBox="0 0 900 430" role="img" aria-labelledby="circuit-title circuit-desc">
@@ -88,8 +88,8 @@
               <rect class="node-card" width="150" height="126" rx="15"/>
               <rect class="node-icon-bg output-icon-bg" x="14" y="14" width="42" height="42" rx="11"/>
               <circle class="output-bulb" id="svg-output-bulb" cx="35" cy="35" r="11"/>
-              <text class="node-kicker" x="68" y="30">OUTPUT</text><text class="node-title" x="68" y="47">Aerator</text>
-              <text class="node-value" id="svg-output-value" x="16" y="83">OFF</text><text class="node-sub" x="16" y="105">LED observer · GPIO 18</text>
+              <text class="node-kicker" x="68" y="30">GPIO OUTPUT</text><text class="node-title" x="68" y="47">Command LED</text>
+              <text class="node-value" id="svg-output-value" x="16" y="83">OFF</text><text class="node-sub" x="16" y="105">No relay / motor · GPIO 18</text>
             </g>
             <g class="circuit-node fault-node" transform="translate(34 280)">
               <rect class="node-card node-card-small" width="178" height="96" rx="13"/>
@@ -132,6 +132,18 @@
       </aside>
     </section>
 
+    <section class="panel" id="pondiq-stream-panel" style="margin:0 0 22px;padding:22px;border-radius:14px;">
+      <div class="panel-heading"><div><span class="overline">05 / PONDIQ OPERATIONS INTEGRATION</span><h2>Stream emulator observations to a farm</h2><p>Send synthetic emulator readings into the authenticated PondIQ API. This is a software integration test, not real sensor telemetry.</p></div><span class="state-pill state-preview">SYNTHETIC ONLY</span></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;align-items:end;">
+        <div><label for="stream-username">PondIQ operator username</label><input id="stream-username" autocomplete="username" maxlength="80" placeholder="operator" /></div>
+        <div><label for="stream-password">Password</label><input id="stream-password" type="password" autocomplete="current-password" maxlength="200" /></div>
+        <div><label for="stream-pond">Target pond</label><select id="stream-pond" disabled><option value="">Sign in to load ponds</option></select></div>
+        <div class="flex flex-wrap gap-2"><button id="stream-login" type="button" class="btn btn-sm">Sign in</button><button id="stream-start" type="button" class="btn btn-primary btn-sm" disabled>Start stream</button><button id="stream-stop" type="button" class="btn btn-sm" disabled>Stop</button></div>
+      </div>
+      <div id="stream-status" class="xs muted mt-2" role="status" aria-live="polite">Not signed in. Use a farm operator or manager account. The access token stays in this browser tab's memory only.</div>
+      <div class="flex flex-wrap gap-2 mt-2"><span class="badge badge-neutral">15-second samples</span><span class="badge badge-neutral">Read-only telemetry</span><span class="badge badge-neutral">No physical probe</span><span class="badge badge-neutral">No aerator command API</span></div>
+    </section>
+
     <section class="lower-grid">
       <article class="panel logic-panel"><div class="panel-heading"><div><span class="overline">03 / DECISION TRACE</span><h2>Why the controller acted</h2><p>Explainable rule evaluation for every signal change.</p></div><span class="trace-badge">RULE ENGINE</span></div>
         <div class="decision-state"><div class="decision-icon" id="decision-icon">◌</div><div><span class="overline">CURRENT DECISION</span><strong id="decision-title">Waiting for controller sample</strong><p id="decision-reason">The firmware samples the ADC and evaluates the configured demonstration thresholds.</p></div></div>
@@ -153,7 +165,9 @@
     </section>
     <footer class="lab-footer"><span>PONDPROOF · BY PONDIQ · HARDWARE LAB</span><span>ESPRESSIF ESP-EMU v1.3.0 · APACHE-2.0</span><a href="https://github.com/PSP-YN/PondIQ" target="_blank" rel="noopener">SOURCE REPOSITORY ↗</a></footer>
   </main>
+  <script src="../assets/config.js"></script>
   <script src="../assets/shared.js"></script>
   <script src="./lab.js" defer></script>
+  <script src="./backend-stream.js" defer></script>
 </body>
 </html>

@@ -261,10 +261,10 @@
     initThemeToggle();
 
     const ROLE_META = [
-      { key: "operator", label: "Pond Operator", desc: "Acknowledge alerts, toggle aerators, verify recovery, and log shift handovers." },
-      { key: "manager", label: "Hatchery Manager", desc: "Triage alerts, configure pond thresholds & seed batches, oversee shift handovers, export reports." },
+      { key: "operator", label: "Pond Operator", desc: "Record field readings, acknowledge alerts, record corrective actions, verify recovery, and complete shift handovers." },
+      { key: "manager", label: "Hatchery Manager", desc: "Record and review pond readings, triage alerts, configure pond context, oversee handovers, and export reports." },
       { key: "owner", label: "Farm Owner", desc: "Read-only fleet status, biomass overview, energy consumption (kWh), and CSV/JSON exports." },
-      { key: "technician", label: "Technician", desc: "Inspect probe health, inject/clear faults, and log two-point sensor calibrations." },
+      { key: "technician", label: "Technician", desc: "Record instrument readings, inspect probe health, inject demo faults, and record calibration evidence." },
       { key: "admin", label: "System Admin", desc: "Manage users/permissions, register edge devices, configure ponds, and audit all events." },
       { key: "integrator", label: "Equipment Integrator", desc: "Send live HTTP-JSON telemetry packets, test edge validation, and manage device API keys." },
     ];
@@ -277,6 +277,7 @@
       { id: "reports", label: "Reports & Audit" },
       { id: "integrator", label: "Edge API Sandbox" },
       { id: "access", label: "Farm Access" },
+      { id: "pilot", label: "Pilot Enquiries" },
     ];
 
     let appState = {
@@ -548,6 +549,7 @@
         reports: "view_reports",
         integrator: "ingest_telemetry",
         access: "manage_users",
+        pilot: "manage_users",
       };
       const visibleTabs = appState.user
         ? TABS.filter((t) => !tabPermissions[t.id] || hasPerm(tabPermissions[t.id]))
@@ -598,6 +600,7 @@
       else if (appState.activeTab === "reports") renderReportsTab(box);
       else if (appState.activeTab === "integrator") renderIntegratorTab(box);
       else if (appState.activeTab === "access") renderAccessTab(box);
+      else if (appState.activeTab === "pilot") renderPilotEnquiriesTab(box);
     }
 
     function renderPondsTab(box) {
@@ -628,6 +631,8 @@
           const source = escapeHtml(latest?.source || "source not recorded");
           const quality = escapeHtml(latest?.quality_status || "UNKNOWN");
           const calibration = escapeHtml(latest?.calibration_status || "UNKNOWN");
+          const measurementMethod = escapeHtml(latest?.measurement_method || "UNSPECIFIED");
+          const recordedBy = escapeHtml(latest?.recorded_by_user_id ? "Named operator" : "Device / system");
           const readingTime = latest?.observed_at || p.last_reading_at || latest?.recorded_at;
           const rejectedPacketNotice = latestReceived?.quality_status === "OUT_OF_ORDER"
             ? `<div class="xs" role="status">Latest received packet was OUT_OF_ORDER at ${formatTimeShort(latestReceived.received_at || latestReceived.recorded_at)}. It is retained in history and excluded from the current pond state.</div>`
@@ -657,6 +662,8 @@
               <span>Quality: ${quality}</span>
               <span>Calibration: ${calibration}</span>
               <span>Source: ${source}</span>
+              <span>Method: ${measurementMethod}</span>
+              <span>Recorded by: ${recordedBy}</span>
               <span>Recent out-of-order packets (up to 24): ${outOfOrderCount}</span>
               ${rejectedPacketNotice}
             </div>
@@ -667,6 +674,7 @@
       const canCmd = hasPerm("command_aerator") && appState.overview.capabilities?.actuation_enabled !== false;
       const canFault = hasPerm("manage_faults");
       const canCfg = hasPerm("configure_pond");
+      const canRecord = hasPerm("record_readings");
 
       box.innerHTML = `
         <div class="prototype-boundary mb-2" role="note">
@@ -721,6 +729,29 @@
           </div>
 
           <div class="grid" style="gap: 1rem;">
+            ${canRecord ? `<div class="card">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="mb-0">Record a field reading</h3>
+                <span class="badge badge-accent">Operator-reported</span>
+              </div>
+              <p class="xs muted mb-2">Enter a value from a handheld DO meter, test kit, or laboratory report. PondIQ does not claim this manual entry is calibrated or sensor-verified. It cannot issue an aerator command.</p>
+              <form id="manual-reading-form" class="grid" style="gap:0.55rem;">
+                <input type="hidden" name="pond_id" value="${escapeHtml(sel.id)}" />
+                <div class="grid grid-2" style="gap:0.55rem;">
+                  <div><label for="manual-do">Dissolved oxygen (mg/L)</label><input id="manual-do" name="do_mg_l" type="number" min="0" max="20" step="0.01" required placeholder="e.g. 5.42" /></div>
+                  <div><label for="manual-method">Measurement method</label><select id="manual-method" name="measurement_method" required><option value="HANDHELD_DO_METER">Handheld DO meter</option><option value="COLORIMETRIC_TEST_KIT">Colorimetric test kit</option><option value="LAB_RESULT">Laboratory result</option><option value="OTHER">Other documented method</option></select></div>
+                </div>
+                <div class="grid grid-3" style="gap:0.55rem;">
+                  <div><label>Temperature °C (optional)</label><input name="temp_c" type="number" min="5" max="45" step="0.1" placeholder="—" /></div>
+                  <div><label>pH (optional)</label><input name="ph" type="number" min="4" max="10.5" step="0.1" placeholder="—" /></div>
+                  <div><label>TDS ppm (optional)</label><input name="tds_ppm" type="number" min="0" max="5000" step="1" placeholder="—" /></div>
+                </div>
+                <div><label>Observed at (optional)</label><input name="observed_at" type="datetime-local" /><p class="xs muted">Leave blank to use server receipt time.</p></div>
+                <div><label>Field note (optional)</label><input name="measurement_note" maxlength="500" placeholder="Sampling location / instrument reference (no personal data)" /></div>
+                <button class="btn btn-primary btn-sm" type="submit">Save field observation</button>
+                <p class="xs muted mb-0">Saved as LIVE_UNVERIFIED with calibration UNKNOWN unless device calibration evidence exists. This is not a real-time sensor connection.</p>
+              </form>
+            </div>` : ""}
             <div class="card">
               <h3>${appState.overview.capabilities?.actuation_enabled === false ? "Actuation disabled · read-only release" : "Aerator Command &amp; Safety Interlock"}</h3>
               <p class="xs muted mb-2">
@@ -782,6 +813,35 @@
       `;
 
       renderDOChart(document.getElementById("pond-detail-chart"), sel.recent_readings, sel.on_threshold, sel.off_threshold);
+
+      const manualForm = document.getElementById("manual-reading-form");
+      if (manualForm) {
+        manualForm.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const fd = new FormData(manualForm);
+          const observedInput = String(fd.get("observed_at") || "").trim();
+          const payload = {
+            pond_id: sel.id,
+            do_mg_l: Number(fd.get("do_mg_l")),
+            measurement_method: fd.get("measurement_method"),
+            temp_c: fd.get("temp_c") === "" ? null : Number(fd.get("temp_c")),
+            ph: fd.get("ph") === "" ? null : Number(fd.get("ph")),
+            tds_ppm: fd.get("tds_ppm") === "" ? null : Number(fd.get("tds_ppm")),
+            observed_at: observedInput ? new Date(observedInput).toISOString() : undefined,
+            measurement_note: fd.get("measurement_note"),
+          };
+          try {
+            const result = await apiFetch("/api/readings/manual", {
+              method: "POST", body: JSON.stringify(payload),
+            });
+            showToast(`Field reading saved for ${sel.code}; operator-reported and not probe-verified.`);
+            manualForm.reset();
+            await loadOverview();
+          } catch (error) {
+            showToast(error.message, "error");
+          }
+        });
+      }
 
       box.querySelectorAll("[data-select-pond]").forEach((el) => {
         const selectPond = () => {
@@ -1452,6 +1512,45 @@
           } catch (error) { showToast(error.message, "error"); }
         });
       });
+    }
+
+    async function renderPilotEnquiriesTab(box) {
+      box.innerHTML = `<div class="card"><h3>Loading pilot enquiries…</h3><p class="xs muted">Consent-based submissions only. Contact details are visible to authorised farm administrators.</p></div>`;
+      try {
+        const response = await apiFetch("/api/pilot-interest");
+        const enquiries = Array.isArray(response.enquiries) ? response.enquiries : [];
+        box.innerHTML = `
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div><h3 class="mb-0">Mysuru pilot enquiry inbox</h3><p class="xs muted mb-0">Only people who explicitly asked to be contacted appear here. No scraped contacts or unsolicited marketing lists.</p></div>
+            <span class="badge badge-accent">${enquiries.length} enquiries</span>
+          </div>
+          <div class="prototype-boundary mb-2"><strong>Privacy</strong><div class="xs mt-1">Enquiries expire after 90 days. Each submitter receives a one-time deletion token. Keep contact information out of notes, audit summaries and exported screenshots.</div></div>
+          ${enquiries.length ? `<div class="table-wrap"><table><thead><tr><th>Prospect</th><th>Contact</th><th>Location / farm</th><th>Need</th><th>Received</th><th>Status</th></tr></thead><tbody>
+            ${enquiries.map((item) => `<tr>
+              <td><strong>${escapeHtml(item.contact_name)}</strong><div class="xs muted mono">${escapeHtml(item.id)}</div></td>
+              <td class="xs">${item.phone ? `<div>${escapeHtml(item.phone)}</div>` : ""}${item.email ? `<div>${escapeHtml(item.email)}</div>` : ""}<div class="muted">Preferred: ${escapeHtml(item.preferred_contact)}</div></td>
+              <td class="xs">${escapeHtml(item.district)}<div class="muted">${escapeHtml(item.farm_type)} · ${Number(item.pond_count)} pond(s)</div></td>
+              <td class="xs">${escapeHtml(item.biggest_challenge)}${item.notes ? `<div class="muted">${escapeHtml(item.notes)}</div>` : ""}</td>
+              <td class="xs">${escapeHtml(formatTimeShort(item.created_at))}</td>
+              <td><div class="grid" style="gap:0.35rem;min-width:130px;"><select data-pilot-status="${escapeHtml(item.id)}" aria-label="Enquiry status">${["NEW","CONTACTED","QUALIFIED","DECLINED"].map((status) => `<option value="${status}" ${item.status === status ? "selected" : ""}>${status}</option>`).join("")}</select><button type="button" class="btn btn-sm" data-pilot-save="${escapeHtml(item.id)}">Save status</button></div></td>
+            </tr>`).join("")}
+          </tbody></table></div>` : `<div class="card"><h3>No consented enquiries yet</h3><p class="small muted mb-0">Share the public pilot form with a hatchery, fish farmer or producer group. Do not import contacts from private WhatsApp groups.</p><a class="btn btn-sm mt-2" href="../#pilot" target="_blank" rel="noopener">Open public enquiry form</a></div>`}`;
+        box.querySelectorAll("[data-pilot-save]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const id = button.dataset.pilotSave;
+            const select = box.querySelector(`[data-pilot-status="${CSS.escape(id)}"]`);
+            try {
+              await apiFetch(`/api/pilot-interest/${encodeURIComponent(id)}/status`, {
+                method: "POST", body: JSON.stringify({ status: select.value }),
+              });
+              showToast("Pilot enquiry status saved.");
+              await renderPilotEnquiriesTab(box);
+            } catch (error) { showToast(error.message, "error"); }
+          });
+        });
+      } catch (error) {
+        box.innerHTML = `<div class="card"><h3>Enquiry inbox unavailable</h3><p class="small muted">${escapeHtml(error.message)}</p></div>`;
+      }
     }
 
     function renderIntegratorTab(box) {

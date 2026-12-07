@@ -135,7 +135,7 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
             path = Path(directory) / "mfa.db"
             conn = init_db(path, seed=False)
             try:
-                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 7)
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 8)
                 tables = {
                     row["name"] for row in conn.execute(
                         "SELECT name FROM sqlite_master WHERE type='table'"
@@ -155,7 +155,7 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
                 migration = conn.execute(
                     "SELECT description FROM schema_migrations WHERE version = 7"
                 ).fetchone()
-                self.assertEqual(migration["description"], database.MIGRATIONS[-1][1])
+                self.assertEqual(migration["description"], database.MIGRATIONS[6][1])
             finally:
                 conn.close()
 
@@ -181,7 +181,7 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
 
             upgraded = init_db(path, seed=False)
             try:
-                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 7)
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 8)
                 self.assertIsNone(upgraded.execute(
                     "SELECT user_id FROM user_mfa WHERE user_id = ?", ("user-mfa-test",)
                 ).fetchone())
@@ -189,6 +189,22 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
                 self.assertEqual(upgraded.execute("SELECT COUNT(*) FROM mfa_recovery_codes").fetchone()[0], 0)
             finally:
                 upgraded.close()
+
+
+    def test_v8_adds_manual_reading_provenance_and_pilot_enquiry_privacy_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            conn = init_db(Path(directory) / "operator-workflows.db", seed=False)
+            try:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 8)
+                reading_columns = database._table_columns(conn, "readings")
+                self.assertTrue({"measurement_method", "recorded_by_user_id", "measurement_note"}.issubset(reading_columns))
+                lead_columns = database._table_columns(conn, "pilot_enquiries")
+                self.assertTrue({"contact_name", "phone", "email", "preferred_contact", "consent_at", "deletion_token_hash", "status"}.issubset(lead_columns))
+                self.assertNotIn("deletion_token", lead_columns)
+                migration = conn.execute("SELECT description FROM schema_migrations WHERE version = 8").fetchone()
+                self.assertEqual(migration["description"], database.MIGRATIONS[7][1])
+            finally:
+                conn.close()
 
     def test_mfa_persistence_enforces_user_foreign_keys_and_factor_pair_integrity(self):
         with tempfile.TemporaryDirectory() as directory:

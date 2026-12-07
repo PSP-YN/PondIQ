@@ -70,6 +70,8 @@ The older standalone page under the repository's top-level demo directory is a h
 
 ## No-hardware demo guide
 
+Follow the [Mysuru market and business model](docs/research/mysuru-market-and-business-model.md), [90-day pilot validation plan](docs/business/mysuru-pilot-validation-plan.md), and [Kannada operator field guide](docs/kannada-field-guide/index.html). The public landing page now includes a consent-based pilot enquiry form; its global prospect inbox is restricted to the designated platform admin. Production must configure `PONDIQ_PILOT_ADMIN_USER_IDS`; without it the inbox fails closed. Manual field observations are operator-labelled and the emulator can stream clearly labelled synthetic samples to a selected test pond. The 17-slide [Mysuru hackathon pitch](docs/demo/PondIQ-Mysuru-Hackathon-Pitch.pptx), 1080p [visual walkthrough](docs/demo/PondIQ-Mysuru-Visual-Walkthrough.mp4), and [slide-by-slide speaker notes](docs/demo/PondIQ-Mysuru-Pitch-Speaker-Notes.md) are in `docs/demo/`.
+
 Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. For a presentation-ready local full-stack server and live compiled ESP32-S3 emulator, run `./tools/start_hardware_lab.sh` and use the [presentation pack](docs/demo/one-hour-presentation-pack.md). See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only. To run it in the actual electronics simulator, follow [the Wokwi Hardware Simulation guide](docs/hardware/README.md).
 
 ## Product and engineering readiness

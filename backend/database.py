@@ -35,6 +35,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "ack_alert",
         "verify_recovery",
         "command_aerator",
+        "record_readings",
         "configure_pond",
         "create_handover",
         "view_audit",
@@ -47,6 +48,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "ack_alert",
         "verify_recovery",
         "command_aerator",
+        "record_readings",
         "create_handover",
         "view_audit",
     },
@@ -56,6 +58,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "ack_alert",
         "calibrate_sensor",
         "manage_faults",
+        "record_readings",
         "view_devices",
         "view_audit",
     },
@@ -582,6 +585,53 @@ def _migration_7_mfa_persistence(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migration_8_operator_workflows_and_pilot_enquiries(conn: sqlite3.Connection) -> None:
+    """Add provenance for operator-entered observations and consent-based pilot enquiries."""
+    columns = _table_columns(conn, "readings")
+    additions = {
+        "measurement_method": "TEXT NOT NULL DEFAULT 'UNSPECIFIED'",
+        "recorded_by_user_id": "TEXT REFERENCES users(id)",
+        "measurement_note": "TEXT",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            conn.execute(f"ALTER TABLE readings ADD COLUMN {name} {definition}")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_readings_recorded_by_user "
+        "ON readings(recorded_by_user_id, recorded_at DESC)"
+    )
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS pilot_enquiries (
+            id TEXT PRIMARY KEY,
+            contact_name TEXT NOT NULL,
+            phone TEXT,
+            email TEXT,
+            preferred_contact TEXT NOT NULL,
+            district TEXT NOT NULL,
+            farm_type TEXT NOT NULL,
+            pond_count INTEGER NOT NULL,
+            biggest_challenge TEXT NOT NULL,
+            notes TEXT,
+            consent_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'NEW',
+            deletion_token_hash TEXT NOT NULL UNIQUE,
+            CHECK (length(contact_name) BETWEEN 2 AND 120),
+            CHECK ((phone IS NOT NULL AND phone != '') OR (email IS NOT NULL AND email != '')),
+            CHECK (pond_count BETWEEN 1 AND 250),
+            CHECK (status IN ('NEW', 'CONTACTED', 'QUALIFIED', 'DECLINED'))
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_pilot_enquiries_status_created "
+        "ON pilot_enquiries(status, created_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_pilot_enquiries_district "
+        "ON pilot_enquiries(district, created_at DESC)"
+    )
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
@@ -592,6 +642,7 @@ MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (5, "Persist salinity context on sensor readings", _migration_5_reading_salinity),
     (6, "Add explicit human and device audit actor identifiers", _migration_6_audit_actor_identity),
     (7, "Add MFA factor, pre-auth challenge, and recovery-code persistence", _migration_7_mfa_persistence),
+    (8, "Add manual-reading provenance and consent-based pilot enquiries", _migration_8_operator_workflows_and_pilot_enquiries),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

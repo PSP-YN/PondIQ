@@ -2,6 +2,7 @@ import csv
 import hashlib
 import ipaddress
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -132,6 +133,133 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", csp)
         self.assertIn("https://pondiq-api-gg5w.onrender.com", csp)
         self.assertIn("http://127.0.0.1:8766", csp)
+
+
+    def test_manual_field_reading_is_tenant_scoped_audited_and_never_commands_hardware(self):
+        operator = self._login("operator")
+        before_commands = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        pond_before = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        status, result = self._request("POST", "/api/readings/manual", {
+            "pond_id": "pond-01", "do_mg_l": 3.25,
+            "measurement_method": "HANDHELD_DO_METER",
+            "measurement_note": "Morning handheld reading",
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["reading"]["quality_status"], "LIVE_UNVERIFIED")
+        self.assertEqual(result["reading"]["calibration_status"], "UNKNOWN")
+        self.assertEqual(result["reading"]["measurement_method"], "HANDHELD_DO_METER")
+        self.assertEqual(result["reading"]["recorded_by_user_id"], "usr-operator")
+        reading = self.app.conn.execute(
+            "SELECT source, measurement_method, recorded_by_user_id FROM readings WHERE id=(SELECT MAX(id) FROM readings WHERE pond_id='pond-01')"
+        ).fetchone()
+        self.assertEqual(dict(reading), {
+            "source": "MANUAL_FIELD_ENTRY",
+            "measurement_method": "HANDHELD_DO_METER",
+            "recorded_by_user_id": "usr-operator",
+        })
+        after_commands = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        self.assertEqual(after_commands, before_commands)
+        pond_after = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        for field in ("mode", "aerator_commanded", "aerator_feedback", "runtime_hours", "energy_kwh", "fault_active", "fault_reason"):
+            self.assertEqual(pond_after[field], pond_before[field], field)
+        audit = self.app.conn.execute(
+            "SELECT event_type, actor_user_id FROM audit_logs WHERE event_type='MANUAL_READING_RECORDED' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(audit["actor_user_id"], "usr-operator")
+        self.assertEqual(audit["event_type"], "MANUAL_READING_RECORDED")
+
+    def test_manual_field_reading_rejects_invalid_method_and_unauthorised_role(self):
+        operator = self._login("operator")
+        status, result = self._request("POST", "/api/readings/manual", {
+            "pond_id": "pond-01", "do_mg_l": 4.2, "measurement_method": "GUESSED"
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 400)
+        owner = self._login("owner")
+        status, result = self._request("POST", "/api/readings/manual", {
+            "pond_id": "pond-01", "do_mg_l": 4.2, "measurement_method": "HANDHELD_DO_METER"
+        }, {"Authorization": f"Bearer {owner}"})
+        self.assertEqual(status, 403)
+
+    def test_emulator_telemetry_is_synthetic_and_cannot_create_equipment_commands(self):
+        operator = self._login("operator")
+        before = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        status, result = self._request("POST", "/api/telemetry", {
+            "pond_id": "pond-02", "do_mg_l": 1.8, "source": "ESP32_EMULATOR_SIM",
+            "measurement_method": "SYNTHETIC_EMULATOR",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "sequence_id": "emu-test-0001",
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["reading"]["measurement_method"], "SYNTHETIC_EMULATOR")
+        self.assertEqual(result["reading"]["calibration_status"], "SYNTHETIC")
+        self.assertIn("SYNTHETIC_SOURCE", result["reading"]["quality_flags"])
+        after = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        self.assertEqual(after, before)
+
+
+    def test_synthetic_emulator_source_is_rejected_in_production(self):
+        operator = self._login("operator")
+        self.app.environment = "production"
+        status, result = self._request("POST", "/api/telemetry", {
+            "pond_id": "pond-01", "do_mg_l": 4.2,
+            "source": "ESP32_EMULATOR_SIM", "sequence_id": "prod-sim-reject-01",
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 403)
+        self.assertEqual(result["code"], "SYNTHETIC_SOURCE_DISABLED")
+
+    def test_pilot_enquiry_requires_consent_is_admin_only_and_deletion_token_works(self):
+        payload = {
+            "contact_name": "Mysuru pond operator", "phone": "+91 98765 43210",
+            "preferred_contact": "WHATSAPP", "district": "Mysuru",
+            "farm_type": "CARP_POND", "pond_count": 2,
+            "biggest_challenge": "NIGHTTIME_OXYGEN", "consent": True,
+        }
+        no_consent = dict(payload, consent=False)
+        status, result = self._request("POST", "/api/pilot-interest", no_consent)
+        self.assertEqual(status, 400)
+        status, result = self._request("POST", "/api/pilot-interest", payload)
+        self.assertEqual(status, 201, result)
+        self.assertIn("deletion_token", result)
+        self.assertEqual(len(result["deletion_token"]), 43)
+        self.assertNotIn("deletion_token", {r["name"] for r in self.app.conn.execute("PRAGMA table_info(pilot_enquiries)")})
+        owner = self._login("owner")
+        status, _ = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {owner}"})
+        self.assertEqual(status, 403)
+        admin = self._login("admin")
+        status, inbox = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {admin}"})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(inbox["enquiries"]), 1)
+        enquiry_id = result["id"]
+        status, changed = self._request("POST", f"/api/pilot-interest/{enquiry_id}/status", {"status": "CONTACTED"}, {"Authorization": f"Bearer {admin}"})
+        self.assertEqual(status, 200)
+        self.assertEqual(changed["status"], "CONTACTED")
+        status, denied = self._request("DELETE", f"/api/pilot-interest/{enquiry_id}", headers={"X-Deletion-Token": "wrong-token-value-000000000000000"})
+        self.assertEqual(status, 404)
+        status, deleted = self._request("DELETE", f"/api/pilot-interest/{enquiry_id}", headers={"X-Deletion-Token": result["deletion_token"]})
+        self.assertEqual(status, 200)
+        self.assertTrue(deleted["deleted"])
+
+
+    def test_global_pilot_inbox_fails_closed_in_production_without_platform_allowlist(self):
+        admin = self._login("admin")
+        self.app.environment = "production"
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PONDIQ_PILOT_ADMIN_USER_IDS", None)
+            status, denied = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {admin}"})
+            self.assertEqual(status, 403)
+            self.assertIn("designated platform inbox administrator", denied["error"])
+        self.assertFalse(self.app.can_manage_pilot_enquiries({"id": "usr-other", "role": "admin"}))
+        with patch.dict(os.environ, {"PONDIQ_PILOT_ADMIN_USER_IDS": "usr-admin"}):
+            self.assertTrue(self.app.can_manage_pilot_enquiries({"id": "usr-admin", "role": "admin"}))
+            self.assertFalse(self.app.can_manage_pilot_enquiries({"id": "usr-admin", "role": "owner"}))
+
+    def test_pilot_honeypot_returns_generic_ack_without_storing_data(self):
+        before = self.app.conn.execute("SELECT COUNT(*) FROM pilot_enquiries").fetchone()[0]
+        status, result = self._request("POST", "/api/pilot-interest", {"website": "spam"})
+        self.assertEqual(status, 202)
+        self.assertNotIn("deletion_token", result)
+        after = self.app.conn.execute("SELECT COUNT(*) FROM pilot_enquiries").fetchone()[0]
+        self.assertEqual(after, before)
 
     def test_static_pages_served(self):
         for route in ["/", "/simulator/", "/app/", "/assets/styles.css", "/assets/shared.js"]:

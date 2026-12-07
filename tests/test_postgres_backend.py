@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 import unittest
@@ -43,6 +44,12 @@ class TestPostgresPersistence(unittest.TestCase):
         )
         self.connection.execute(
             "SELECT user_id, code_hash, used_at FROM mfa_recovery_codes LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT measurement_method, recorded_by_user_id, measurement_note FROM readings LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT contact_name, consent_at, deletion_token_hash, status FROM pilot_enquiries LIMIT 0"
         )
 
         farm = self.connection.execute(
@@ -223,6 +230,69 @@ class TestPostgresPersistence(unittest.TestCase):
             self.connection.execute("DELETE FROM audit_logs WHERE pond_id = ?", (pond_id,))
             self.connection.execute("DELETE FROM ponds WHERE id = ?", (pond_id,))
             self.connection.commit()
+
+
+    def test_manual_reading_and_pilot_enquiry_roundtrip_on_postgres(self):
+        app = PondIQApp(db_path=DATABASE_URL, seed=False)
+        deletion_token = "postgres-pilot-delete-token-" + uuid.uuid4().hex
+        try:
+            login = app.login("operator", "pondiq123")
+            self.assertIsNotNone(login)
+            actor = app.authenticate_token(login["token"])
+            self.assertIsNotNone(actor)
+            before_commands = app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+            pond_before = dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+            status, result = app.ingest_telemetry(
+                {
+                    "pond_id": "pond-01",
+                    "do_mg_l": 6.25,
+                    "unit": "mg/L",
+                    "source": "MANUAL_FIELD_ENTRY",
+                    "measurement_method": "HANDHELD_DO_METER",
+                    "measurement_note": "PostgreSQL adapter integration test",
+                },
+                actor["display_name"], actor["role"], actor_user_id=actor["id"],
+            )
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["reading"]["quality_status"], "LIVE_UNVERIFIED")
+            self.assertEqual(result["reading"]["calibration_status"], "UNKNOWN")
+            self.assertEqual(result["reading"]["recorded_by_user_id"], actor["id"])
+            stored = app.conn.execute(
+                """SELECT device_id, source, measurement_method, recorded_by_user_id, measurement_note
+                   FROM readings WHERE id = (SELECT MAX(id) FROM readings WHERE pond_id='pond-01')"""
+            ).fetchone()
+            self.assertIsNone(stored["device_id"])
+            self.assertEqual(stored["source"], "MANUAL_FIELD_ENTRY")
+            self.assertEqual(stored["measurement_method"], "HANDHELD_DO_METER")
+            self.assertEqual(stored["recorded_by_user_id"], actor["id"])
+            self.assertEqual(stored["measurement_note"], "PostgreSQL adapter integration test")
+            self.assertEqual(app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0], before_commands)
+            pond_after = dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+            for field in ("mode", "aerator_commanded", "aerator_feedback", "runtime_hours", "energy_kwh", "fault_active", "fault_reason"):
+                self.assertEqual(pond_after[field], pond_before[field], field)
+
+            payload = {
+                "contact_name": "PostgreSQL pilot test",
+                "email": "postgres-pilot@example.test",
+                "preferred_contact": "EMAIL",
+                "district": "Mysuru",
+                "farm_type": "HATCHERY",
+                "pond_count": 2,
+                "biggest_challenge": "DO_MONITORING",
+                "consent": True,
+            }
+            token_hash = hashlib.sha256(deletion_token.encode("utf-8")).hexdigest()
+            status, enquiry = app.create_pilot_enquiry(payload, token_hash)
+            self.assertEqual(status, 201, enquiry)
+            self.assertEqual(enquiry["status"], "NEW")
+            rows = app.list_pilot_enquiries()
+            self.assertTrue(any(item["id"] == enquiry["id"] for item in rows))
+            status, deleted = app.delete_pilot_enquiry(enquiry["id"], deletion_token)
+            self.assertEqual(status, 200, deleted)
+            self.assertTrue(deleted["deleted"])
+            self.assertFalse(any(item["id"] == enquiry["id"] for item in app.list_pilot_enquiries()))
+        finally:
+            app.close()
 
     def test_device_credential_migration_uses_postgres_introspection(self):
         device_id = "pg-device-test-" + uuid.uuid4().hex[:10]

@@ -21,7 +21,7 @@ if ! curl -fsS --max-time 2 http://127.0.0.1:8080/api/health/ready >/dev/null 2>
     echo "Port 8080 is occupied by a server that is not the PondIQ API. Stop it and rerun this helper." >&2
     exit 1
   fi
-  PONDIQ_ENV=development nohup .venv/bin/python -m backend.server --host 127.0.0.1 --port 8080 --db /tmp/pondiq-presentation.sqlite3 --seed-demo-data >/tmp/pondiq-app-server.log 2>&1 </dev/null &
+  PONDIQ_ENV=development PONDIQ_ENABLE_ACTUATION=false nohup .venv/bin/python -m backend.server --host 127.0.0.1 --port 8080 --db /tmp/pondiq-presentation.sqlite3 --seed-demo-data >/tmp/pondiq-app-server.log 2>&1 </dev/null &
   echo "Starting local full-stack demo server; log: /tmp/pondiq-app-server.log"
 fi
 for _ in $(seq 1 15); do curl -fsS --max-time 2 http://127.0.0.1:8080/api/health/ready >/dev/null 2>&1 && break; sleep 1; done
