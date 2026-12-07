@@ -25,3 +25,6 @@ backups/
 
 backend/*.db-shm
 backend/*.db-wal
+
+# LibreOffice lock files
+.~lock.*#
