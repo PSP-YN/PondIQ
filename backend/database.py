@@ -522,6 +522,66 @@ def _migration_6_audit_actor_identity(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor_device ON audit_logs(actor_device_id)")
 
 
+def _migration_7_mfa_persistence(conn: sqlite3.Connection) -> None:
+    """Add isolated MFA factors, pre-auth challenges, and one-time recovery hashes."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_mfa (
+            user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            secret_ciphertext TEXT,
+            secret_key_version TEXT,
+            pending_secret_ciphertext TEXT,
+            pending_secret_key_version TEXT,
+            pending_expires_at TEXT,
+            enabled_at TEXT,
+            last_totp_step BIGINT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            CHECK (
+                (secret_ciphertext IS NULL AND secret_key_version IS NULL)
+                OR (secret_ciphertext IS NOT NULL AND secret_key_version IS NOT NULL)
+            ),
+            CHECK (
+                (pending_secret_ciphertext IS NULL AND pending_secret_key_version IS NULL)
+                OR (pending_secret_ciphertext IS NOT NULL AND pending_secret_key_version IS NOT NULL)
+            )
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_challenges (
+            token_hash TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            consumed_at TEXT,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            CHECK (failed_attempts >= 0)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_auth_challenges_user_expiry "
+        "ON auth_challenges(user_id, expires_at)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            used_at TEXT,
+            PRIMARY KEY (user_id, code_hash)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_mfa_recovery_codes_user_unused "
+        "ON mfa_recovery_codes(user_id, used_at)"
+    )
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
@@ -531,6 +591,7 @@ MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (4, "Add sensor identity and calibration evidence provenance", _migration_4_sensor_identity_and_calibration_evidence),
     (5, "Persist salinity context on sensor readings", _migration_5_reading_salinity),
     (6, "Add explicit human and device audit actor identifiers", _migration_6_audit_actor_identity),
+    (7, "Add MFA factor, pre-auth challenge, and recovery-code persistence", _migration_7_mfa_persistence),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

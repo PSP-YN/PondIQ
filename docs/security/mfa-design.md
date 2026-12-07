@@ -3,10 +3,11 @@
 ## Scope
 
 PondIQ's next authentication control is account-level TOTP MFA (RFC 6238), with
-one-time recovery codes. The initial implementation foundation in `backend/mfa.py`
-contains only standards-based cryptographic primitives. It is **not an enabled MFA
-feature**: login, enrollment, persistence, challenge expiry, recovery, UI, and session
-issuance are not wired to these primitives yet.
+one-time recovery codes. The implementation currently contains standards-based cryptographic primitives in
+`backend/mfa.py` and an additive persistence migration (schema version 7) in
+`backend/database.py`. The schema is deliberately dormant: login, enrollment, secret
+encryption, challenge expiry/consumption, recovery-code use, UI, and session issuance
+are not wired to it. MFA is **not enabled** for any account.
 
 ## Required security properties before activation
 
@@ -53,12 +54,17 @@ issuance are not wired to these primitives yet.
 
 ## Compatibility and rollout gates
 
-- Every schema change must use the append-only migration registry and work on SQLite
-  and the PostgreSQL adapter.
+- Schema version 7 creates `user_mfa`, `auth_challenges`, and `mfa_recovery_codes`.
+  The migration has been exercised against SQLite; live PostgreSQL migration execution
+  remains unverified in this checkpoint.
+- Every further schema change must use the append-only migration registry and work on
+  SQLite and the PostgreSQL adapter.
 - The login response contract and browser flow must be upgraded together; a backend
   challenge without a working first-party UI is not a releasable feature.
 - Add RFC test vectors, replay/concurrency tests, challenge expiry tests, recovery
   single-use tests, rate-limit tests, and rollback tests before wiring routes.
+- The migration does not create any `user_mfa` rows, so all existing accounts remain
+  password-only and no login behavior changes.
 - Keep MFA disabled until the complete flow passes end-to-end tests. No email/SMS
   password-reset flow is implied; account recovery remains a separate, unimplemented
   capability requiring a verified delivery channel and one-time token lifecycle.

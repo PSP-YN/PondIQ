@@ -129,6 +129,84 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
             finally:
                 upgraded.close()
 
+
+    def test_mfa_migration_adds_isolated_factor_challenge_and_recovery_tables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mfa.db"
+            conn = init_db(path, seed=False)
+            try:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 7)
+                tables = {
+                    row["name"] for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+                self.assertTrue({"user_mfa", "auth_challenges", "mfa_recovery_codes"}.issubset(tables))
+                factor_columns = database._table_columns(conn, "user_mfa")
+                self.assertTrue({
+                    "secret_ciphertext", "secret_key_version", "pending_secret_ciphertext",
+                    "pending_secret_key_version", "pending_expires_at", "enabled_at",
+                    "last_totp_step", "updated_at",
+                }.issubset(factor_columns))
+                challenge_columns = database._table_columns(conn, "auth_challenges")
+                self.assertTrue({"token_hash", "user_id", "expires_at", "consumed_at", "failed_attempts"}.issubset(challenge_columns))
+                recovery_columns = database._table_columns(conn, "mfa_recovery_codes")
+                self.assertTrue({"user_id", "code_hash", "created_at", "used_at"}.issubset(recovery_columns))
+                migration = conn.execute(
+                    "SELECT description FROM schema_migrations WHERE version = 7"
+                ).fetchone()
+                self.assertEqual(migration["description"], database.MIGRATIONS[-1][1])
+            finally:
+                conn.close()
+
+    def test_existing_v6_database_upgrades_to_mfa_schema_without_enabling_any_account(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "v6.db"
+            released_migrations = database.MIGRATIONS
+            with patch.object(database, "MIGRATIONS", released_migrations[:6]):
+                legacy = init_db(path, seed=False)
+                try:
+                    self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 6)
+                    legacy.execute(
+                        "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        ("farm-mfa-test", "MFA test farm", "Test", "Test", "Freshwater", "2026-12-07T00:00:00Z"),
+                    )
+                    legacy.execute(
+                        "INSERT INTO users (id, username, display_name, role, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        ("user-mfa-test", "mfa-test", "MFA Test", "owner", "not-a-real-hash", 1, "2026-12-07T00:00:00Z"),
+                    )
+                    legacy.commit()
+                finally:
+                    legacy.close()
+
+            upgraded = init_db(path, seed=False)
+            try:
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 7)
+                self.assertIsNone(upgraded.execute(
+                    "SELECT user_id FROM user_mfa WHERE user_id = ?", ("user-mfa-test",)
+                ).fetchone())
+                self.assertEqual(upgraded.execute("SELECT COUNT(*) FROM auth_challenges").fetchone()[0], 0)
+                self.assertEqual(upgraded.execute("SELECT COUNT(*) FROM mfa_recovery_codes").fetchone()[0], 0)
+            finally:
+                upgraded.close()
+
+    def test_mfa_persistence_enforces_user_foreign_keys_and_factor_pair_integrity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            conn = init_db(Path(directory) / "constraints.db", seed=False)
+            try:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    conn.execute(
+                        "INSERT INTO auth_challenges (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                        ("challenge-hash", "missing-user", "2026-12-07T00:00:00Z", "2026-12-07T00:05:00Z"),
+                    )
+                with self.assertRaises(sqlite3.IntegrityError):
+                    conn.execute(
+                        "INSERT INTO user_mfa (user_id, secret_ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                        ("missing-user", "ciphertext", "2026-12-07T00:00:00Z", "2026-12-07T00:00:00Z"),
+                    )
+            finally:
+                conn.close()
+
     def test_reopening_database_does_not_duplicate_migration_record(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "pondiq.db"

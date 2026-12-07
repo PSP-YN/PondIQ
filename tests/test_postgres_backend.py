@@ -32,9 +32,18 @@ class TestPostgresPersistence(unittest.TestCase):
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
         self.assertEqual([row["version"] for row in migrations], list(range(1, SCHEMA_VERSION + 1)))
-        # Latest migrations persist site salinity and explicit audit actor identity.
+        # Latest migrations persist site salinity, explicit audit actors, and dormant MFA state.
         self.connection.execute("SELECT salinity_ppt FROM readings LIMIT 0")
         self.connection.execute("SELECT actor_user_id, actor_device_id FROM audit_logs LIMIT 0")
+        self.connection.execute(
+            "SELECT secret_ciphertext, pending_secret_ciphertext, last_totp_step FROM user_mfa LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT token_hash, expires_at, consumed_at, failed_attempts FROM auth_challenges LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT user_id, code_hash, used_at FROM mfa_recovery_codes LIMIT 0"
+        )
 
         farm = self.connection.execute(
             "SELECT id, name FROM farms WHERE id = ?",
