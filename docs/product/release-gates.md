@@ -4,7 +4,7 @@ PondIQ uses evidence-based release states. Passing software tests does not estab
 
 | Gate | Required evidence | Current status |
 |---|---|---|
-| G0 — Reproducible software demo | Clean install, deterministic synthetic scenarios, automated tests, clear demo labels | Partially evidenced; rerun full suite on release commit |
+| G0 — Reproducible software demo | Clean install, deterministic synthetic scenarios, automated tests, clear demo labels | Local validation complete: 258 tests, 0 skipped, 0 failed on Python 3.15.2 with disposable PostgreSQL 16/Redis 7; firmware, browser, frontend-label accessibility contracts, CSP and container checks passed. GitHub Actions on PR #8 is externally blocked before runner allocation. Vercel Preview is successful. |
 | G1 — Read-only product MVP | DO-only user workflow, measurement provenance/freshness, incident and handover traceability | Existing operations foundation; product simplification and data-contract work remain |
 | G2 — Bench validated | Selected real probe, vendor interface, calibrated reference comparison, drift/fault tests | Not started / no selected production probe |
 | G3 — Supervised pilot ready | Site consent, safety review, encrypted backups, restore drill, security review, operator SOP | Not ready |
@@ -20,12 +20,34 @@ PondIQ uses evidence-based release states. Passing software tests does not estab
 
 Only claim capabilities that have reproducible evidence. Label simulated readings, bench prototypes, planned integrations, and field-validated performance separately. Do not claim paying customers, recurring revenue, retention, mortality reduction, energy savings, sensor accuracy, regulatory compliance, or production SLA without documented evidence.
 
+## PR #8 verification and hosted CI status
+
+PR [#8](https://github.com/PSP-YN/PondIQ/pull/8) is open and unmerged on branch `feature/pond-tinkercad-canonical-sync-20261208`.
+
+- Basic Quick Start suite on Python 3.15.2, with integration URLs unset: 253 tests ran, 9 PostgreSQL/Redis integration cases skipped, 0 failures.
+- Local full integration suite: **258 passed, 0 skipped, 0 failed** on Python 3.15.2 with disposable PostgreSQL 16, Redis 7 and PostgreSQL 16 client containers. The reproducible command is `./tools/run_integration_tests.sh`.
+- Local Python compileall, JavaScript syntax, ESP32-S3 build, Docker image build, Compose/Caddy validation and container smoke tests passed.
+- Live Vercel Preview deployment status is successful. Hosted frontend CSP/HSTS and API HSTS/readiness/CORS checks passed.
+- GitHub Actions is **externally blocked before runner allocation**, not a code or test failure. The affected jobs completed in approximately 2–3 seconds with `runner_id=0`, an empty runner name and `steps=[]`; no workflow step started and the logs endpoint returned `BlobNotFound`.
+
+| Run | Commit | Job IDs / attempts | Observed result |
+|---|---|---|---|
+| #617 — 47931073087 | Initial PR commit `87467326` | 147019330516 (attempt 1), 147019650277 (attempt 2) | Both failed before runner assignment; runner_id 0; no steps/logs |
+| #618 — 47931346548 | PR head at attempt time `d42dd0f` | 147020287862 (attempt 1), 147020701736 (attempt 2) | Both failed before runner assignment; runner_id 0; no steps/logs |
+| #619 — 47931555757 (`workflow_dispatch`) | PR head at attempt time `d42dd0f` | 147021047665 (attempt 1) | Failed before runner assignment; runner_id 0; no steps/logs |
+| #620 — 47937432958 | PR head at attempt time `f466d92` | 147041705990 (attempt 1) | Failed before runner assignment; runner_id 0; no steps/logs |
+
+Do not classify these runs as failed application tests. Do not repeatedly rerun the same pre-runner failure. Resolution requires GitHub-hosted runner/account entitlement support outside this code change. No repository billing changes, extra token scopes, payment method, or self-hosted runner were configured.
+
+Review coverage is limited: CodeRabbit returned a summary-only walkthrough with no inline findings and excluded the PNG evidence due to its path filter. Octopus Review did not produce a technical review because the organization reported that its review credits were exhausted. Neither bot provides an application-code finding to fix in this PR.
+
 ## Current known blockers
 
-- No selected and bench-validated real dissolved-oxygen probe/interface.
-- No real sensor calibration/reference comparison or longitudinal field dataset.
-- No customer pilot, signed contract, paid conversion, or validated pricing.
-- No independent actuator feedback or qualified electrical/safety commissioning.
+- No selected and bench-validated real dissolved-oxygen probe/interface; no calibration/reference comparison or longitudinal field dataset.
+- No supervised field pilot, signed customer contract, paying customer, validated pricing, or independently measured product outcome.
+- No independent actuator feedback or qualified electrical/safety commissioning; production actuation remains disabled by default.
 - Evaluation hosting uses free-tier services and is not a production SLA.
-- MFA, account recovery, scheduled encrypted off-host backups/restore drills, independent security review, and broader multi-farm tests remain release blockers.
-- GitHub Actions runner startup failures have been observed before workflow steps; release CI must execute successfully on a supported runner.
+- MFA persistence and TOTP/recovery-code primitives exist, but end-to-end enrollment, login verification and account-recovery flows are not integrated.
+- Scheduled encrypted off-host backups, retention and recurring hosted restore drills remain outstanding; PostgreSQL dump/restore has been exercised against a disposable local database only.
+- Independent security review, service monitoring/alerting/SLOs, broad commercial multi-tenant assurance and full WCAG 2.2 AA accessibility audit remain open.
+- GitHub-hosted Actions runner allocation for PR #8 remains externally blocked as recorded above; local test validation is green.

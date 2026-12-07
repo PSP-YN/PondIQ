@@ -23,21 +23,54 @@ See [PondIQ 1.0 product definition](docs/product/pond-oxygen-response-mvp.md) an
 
 ## Quick Start
 
-### 1. Run the local development demo
+### 1. Prepare the Python environment
+
+Use Python 3.12 or newer. From the repository root:
+
+```bash
+python3 --version
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
+```
+
+Install the Playwright Chromium browser once for a new environment (or after upgrading Playwright):
+
+```bash
+python -m playwright install chromium
+```
+
+Keep the virtual environment activated for the commands below. On a fresh Linux machine, Playwright may also require its system browser libraries. See the [browser E2E test guide](docs/testing/browser-e2e.md).
+
+### 2. Run the local development demo
+
 ```bash
 python -m backend.server --port 8080
 ```
+
 Then open:
 - Landing Page: `http://127.0.0.1:8080/`
 - Interactive Simulator: `http://127.0.0.1:8080/simulator/`
 - Operations App: `http://127.0.0.1:8080/app/`
 
-### 2. Run Automated Tests
+### 3. Run automated tests
+
+**Basic local suite** — no PostgreSQL or Redis services are started. PostgreSQL persistence/backup and Redis integration tests are skipped unless their test endpoints and PostgreSQL client tools are configured:
+
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-### 3. Demo Role Credentials
+**Full integration suite** — starts disposable PostgreSQL 16 and Redis 7 Docker containers, then runs the same complete test discovery with all integration paths enabled:
+
+```bash
+./tools/run_integration_tests.sh
+```
+
+Requirements: Linux Docker Engine running and the Python virtual environment above activated. The script uses random container names, Docker-assigned ports bound only to `127.0.0.1`, temporary credentials, and tmpfs-only database storage. See the [local integration-test guide](docs/testing/local-integration-tests.md) for its isolation model and cleanup behaviour. It creates no Docker volumes and removes only its own labelled containers and temporary files on exit. It refuses to run if `PONDIQ_TEST_POSTGRES_URL` or `PONDIQ_TEST_REDIS_URL` is already set, so it cannot silently target an externally configured test database. PostgreSQL 16 client commands are provided through disposable containers; no host `pg_dump`/`pg_restore` installation is required. Do not stop or remove the test containers manually while the script is running.
+
+### 4. Demo Role Credentials
 All demo accounts use password `pondiq123` (role shortcuts only prefill the username; sign-in remains explicit):
 - `operator` (Pond Operator)
 - `manager` (Hatchery Manager)
@@ -102,4 +135,4 @@ The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md)
 
 ## Physical hardware concept
 
-The Tinkercad Arduino Uno R3 logic demonstration is now built and simulation-verified in the [PondIQ Tinkercad circuit](https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard): synthetic DO input on A0, fault button on D2, AUTO/MANUAL button on D3, and green command LED on D9 through 220 Ω. The Serial Monitor checks passed for low input (2.70 mg/L → ON), hysteresis (4.50 mg/L → hold), recovery (7.65 mg/L → OFF), sensor-fault hold/clear, and manual override/return to AUTO. The supplied URL is an owner/editor link; public link sharing remains disabled because the available share dialog warned that link recipients may be able to make changes. See [the wiring reference](docs/hardware/pondiq-tinkercad-wiring.svg), [Arduino sketch](hardware/tinkercad/pond_logic_demo.ino), and [verified build guide](hardware/tinkercad/README.md). This remains an Arduino Uno logic demo, not the ESP32-S3 firmware simulation (Wokwi / Espressif esp-emu). The potentiometer is not a real DO probe and the LED is not an aerator driver. The 3D enclosure remains a CAD concept, not a fabricated or certified system.
+The Tinkercad Arduino Uno R3 logic demonstration is built and simulation-verified in the [PondIQ Tinkercad circuit](https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard) (saved title: **PondIQ - Water Quality Response Logic Demo**). It uses a synthetic potentiometer input on A0, an active-low fault button on D2, an active-low AUTO/MANUAL button on D3, and a green command-indicator LED on D9 through 220 Ω. Verified Serial Monitor scenarios: 3.15 mg/L → AUTO command ON; 7.65 mg/L → OFF; 4.50 mg/L → retain prior OFF state; manual override retained ON at 7.65 mg/L; returning to AUTO at 7.65 mg/L → OFF; injected sensor fault held the previous ON command while readings changed; clearing the fault at 7.65 mg/L resumed AUTO and turned the command OFF. Final saved simulator state: potentiometer position 0.85 (approximately 7.65 mg/L), AUTO, fault NO, command OFF, simulation running, collaboration pending 0 and connection `ok`. The supplied URL is an owner/editor link; a read-only public viewer link has not been verified and public sharing remains disabled. See the [wiring reference](docs/hardware/pondiq-tinkercad-wiring.svg), [live-exported Arduino sketch](hardware/tinkercad/pond_logic_demo.ino), [build and test guide](hardware/tinkercad/README.md), and [captured Tinkercad evidence](docs/demo/evidence/tinkercad/README.md). This is an Arduino Uno logic-only simulation, separate from the ESP32-S3 firmware path (`diagram.json`, Wokwi / Espressif esp-emu). The potentiometer is not a physical DO probe; the LED indicates a software command only and is not an aerator driver. No probe accuracy, calibration, field operation, independent actuator feedback, or physical safety has been validated.

@@ -1,62 +1,74 @@
 # PondIQ — Tinkercad Arduino Uno logic demo
 
-## Status: built and simulation-verified
+## Verified status
 
-The saved Tinkercad circuit **PondIQ - Water Quality Response Logic Demo** contains an Arduino Uno R3, a 10 kΩ potentiometer used as a synthetic dissolved-oxygen input, two pushbuttons, a green command LED, a 220 Ω series resistor, and a small breadboard. The sketch in this repository matches the Tinkercad Text-mode sketch and compiles in its Arduino environment.
+**Built, compiled and simulation-verified in the signed-in Tinkercad editor.** The saved circuit title is **PondIQ - Water Quality Response Logic Demo**.
 
-**Project link (owner/editor):** https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard
+**Owner/editor link:** <https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard>
 
-The circuit is saved to the signed-in Tinkercad account. Public link sharing remains disabled: the Send To dialog warns that people with a shared link may be able to make changes, and no read-only viewer setting was exposed in the checked dialog. This URL should be treated as the owner's account link, not a verified public viewer link.
+The circuit is saved to the signed-in Tinkercad account. The link is an owner/editor URL, not a verified public read-only viewer link. Public sharing remains disabled because the share flow did not establish a safe read-only recipient mode. The title, saved circuit, live editor state and collaboration sync were checked directly.
 
-This is an **Arduino Uno logic-only demo**, not the ESP32-S3 firmware simulation. The ESP32-S3 profile remains the separate Wokwi / Espressif emulator path.
+The live Arduino Uno Text-mode source was exported from the canonical signed-in circuit after simulation checks. The checked-in `pond_logic_demo.ino` is that exact 3,882-character source (SHA-256 `f0856c8cd62b27f3d56b7e6bddf6ca744d8b8bbe72bed6d84494fc11bd0b7b28`). It is Tinkercad-compatible and does not contain the desktop-only `#include <Arduino.h>` or `F()` / `__FlashStringHelper` usage that the Tinkercad compiler rejected.
 
-## Components and wiring
+This is an **Arduino Uno logic-only demonstration**, not the ESP32-S3 firmware simulation. The ESP32-S3 firmware path remains separate: root `diagram.json` / `wokwi.toml`, Wokwi, and the optional local Espressif emulator.
 
-| Component | Connection |
+## Components and pin map
+
+| Component | Wiring / role |
 |---|---|
-| Arduino Uno R3 | 5 V logic board |
-| 10 kΩ potentiometer | Outer terminal 0 → GND; outer terminal 1 → 5V; wiper → A0 |
-| Fault pushbutton | D2 to GND; active-low `INPUT_PULLUP` |
-| AUTO / MANUAL pushbutton | D3 to GND; active-low `INPUT_PULLUP` |
-| Green LED | D9 → 220 Ω resistor → LED anode; LED cathode → GND |
+| Arduino Uno R3 | 5 V logic board; Tinkercad simulation target |
+| 10 kΩ potentiometer | Outer terminal 0 → GND; outer terminal 1 → 5 V; wiper → A0 |
+| Fault pushbutton | D2 to GND; active-low `INPUT_PULLUP`; toggles the simulated sensor-fault state |
+| AUTO / MANUAL pushbutton | D3 to GND; active-low `INPUT_PULLUP`; toggles logic mode |
+| Green LED | D9 → 220 Ω series resistor → LED anode; LED cathode → GND; software command indicator only |
+| Small breadboard | Resistor placement and wiring layout |
 
-The breadboard is used for the resistor placement and routing reference. See [the wiring diagram](../../docs/hardware/pondiq-tinkercad-wiring.svg).
+See the [wiring diagram](../../docs/hardware/pondiq-tinkercad-wiring.svg) and the [captured circuit view](../../docs/demo/evidence/tinkercad/tinkercad-circuit-final-state.png).
 
 ## Verified simulation scenarios
 
-The simulation was run with the Serial Monitor open. The potentiometer value is converted to a synthetic 0–9 mg/L display value; the following checks passed:
+The potentiometer maps to a **synthetic 0–9 mg/L input**. These are Tinkercad logic tests, not sensor measurements or agronomic recommendations.
 
-| Scenario | Observed result |
+| Test | Observed serial / controller behavior |
 |---|---|
-| Low input, 2.70 mg/L | AUTO command switched ON |
-| Hysteresis band, 4.50 mg/L | Prior command remained unchanged |
-| Recovery, 7.65 mg/L | AUTO command switched OFF |
-| D2 fault press | `SENSOR_FAULT | INJECTED`; fault state became YES |
-| Low reading while faulted | Reading ignored; prior command held |
-| D2 fault clear | Fault state cleared and AUTO decision resumed |
-| D3 manual mode | MANUAL entered; command held when DO input rose to 7.65 mg/L |
-| Return to AUTO | Recovery logic resumed and command switched OFF at 7.65 mg/L |
+| Low input, 3.15 mg/L | AUTO command switched ON |
+| High input, 7.65 mg/L | AUTO command switched OFF |
+| Hysteresis band, 4.50 mg/L after OFF | Previous OFF command was retained |
+| Manual override | Existing ON command remained ON when the synthetic reading rose to 7.65 mg/L |
+| Return to AUTO at 7.65 mg/L | AUTO decision resumed and command switched OFF |
+| Fault injection while command ON | Fault state asserted; changing readings were ignored and the prior ON command was held |
+| Fault clear at 7.65 mg/L | Fault cleared; AUTO decision resumed and command switched OFF |
 
-The saved circuit model was checked after editing: 7 devices, 12 wire objects, 7 electrical nets, and no pending collaboration operations. The Arduino sketch in the editor matched the Tinkercad-compatible source in this repository.
+**Final saved simulator state:** potentiometer position `0.85` (approximately `7.65 mg/L`), `mode=AUTO`, `fault=NO`, `command=OFF`. The simulation was left running. A direct editor audit reported 7 devices, 12 wire objects, 7 electrical nets, collaboration `pending=0`, connection `ok`; the Serial Monitor continued to emit the expected final-state line. The editor also contained a generic error element, but it was hidden (`display:none`, zero-size) while the simulator continued running; it did not appear as an active warning or stop serial output.
 
-## Sketch compatibility
+Evidence captures:
 
-Tinkercad's compiler rejected an explicit `#include <Arduino.h>` and the Arduino `F()` / `__FlashStringHelper` usage from the original desktop-oriented sketch. The checked-in sketch therefore uses the Tinkercad editor's built-in Arduino declarations and ordinary string literals. This is an environment compatibility adjustment; the control logic and thresholds are unchanged.
+- [Full circuit and wiring](../../docs/demo/evidence/tinkercad/tinkercad-circuit-final-state.png)
+- [Sketch, circuit and final Serial Monitor state](../../docs/demo/evidence/tinkercad/tinkercad-sketch-serial-final-state.png)
+- [Low-input ON](../../docs/demo/evidence/tinkercad/tinkercad-test-low-do-on.png)
+- [High-input OFF](../../docs/demo/evidence/tinkercad/tinkercad-test-high-do-off.png)
+- [Hysteresis retains OFF](../../docs/demo/evidence/tinkercad/tinkercad-test-hysteresis-hold-off.png)
+- [Manual override holds ON](../../docs/demo/evidence/tinkercad/tinkercad-test-manual-override-hold-on.png)
+- [Return to AUTO turns OFF](../../docs/demo/evidence/tinkercad/tinkercad-test-return-auto-off.png)
+- [Fault holds ON](../../docs/demo/evidence/tinkercad/tinkercad-test-fault-hold-on.png)
+- [Fault clear resumes AUTO](../../docs/demo/evidence/tinkercad/tinkercad-test-fault-clear-auto-off.png)
+- [Evidence notes and verified scenario matrix](../../docs/demo/evidence/tinkercad/README.md)
 
-## Important engineering boundary
+## Scope and engineering boundaries
 
-- The potentiometer is a synthetic input, **not** a dissolved-oxygen probe.
-- The 4.0 mg/L ON and 5.2 mg/L OFF thresholds are illustrative software values, not operating advice for a real pond.
-- The green LED is a command indicator, **not** a relay, contactor, motor, or aerator output.
-- This model does not test ESP32 ADC/Wi-Fi/BLE behavior, a physical probe, calibration, electrical safety, actuator feedback, or field operation.
-- Do not connect prototype GPIO directly to mains, contactors, motors, or aerators.
+- The potentiometer is a **synthetic input**, not a dissolved-oxygen probe.
+- `3.15`, `4.50`, and `7.65 mg/L` are test values generated by the potentiometer mapping, not calibrated readings from water.
+- The 4.0 mg/L ON and 5.2 mg/L OFF thresholds are illustrative software thresholds; they are not operating advice for a pond.
+- The green LED is a **software command indicator**, not a relay, contactor, motor, aerator, or independent equipment feedback signal.
+- The circuit does not validate ESP32 ADC/Wi-Fi/BLE behavior, a physical probe, calibration, temperature compensation, electrical safety, actuator feedback, field operation, biological benefit, or customer demand.
+- Do not connect this prototype GPIO directly to mains, contactors, motors, or aerators. Do not enable real actuation on the basis of this simulation.
 
-## Separate ESP32-S3 simulation
+## Separate ESP32-S3 / Wokwi path
 
-The actual ESP32-S3 firmware profile uses the repository's root `diagram.json` and `wokwi.toml` in Wokwi or the local Espressif emulator. Build it with:
+The actual ESP32-S3 firmware profile is separate from this Uno sketch. It uses the repository root `diagram.json` and `wokwi.toml` in Wokwi, or the local Espressif emulator. Build the firmware with:
 
 ```bash
 pio run -e esp32s3_emu
 ```
 
-That path remains separate from this Arduino Uno Tinkercad demonstration.
+That build does not turn the Tinkercad Uno simulation into ESP32 firmware evidence, and neither simulation is evidence of a physical DO probe or aerator connection.
