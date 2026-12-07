@@ -185,15 +185,31 @@ The signed-in circuit `PondIQ - Water Quality Response Logic Demo` was directly 
 
 The complete prescribed suite was rerun with temporary, disposable PostgreSQL 16 and Redis 7 services, and temporary `pg_dump`/`pg_restore` wrappers:
 
-- `python -m unittest discover -s tests -v`: **256 tests passed, zero skipped, zero failures** (78.324 seconds). This included PostgreSQL persistence, an actual custom-format backup/restore into a separate test database, Redis shared login-rate-limiter tests, and Playwright browser tests. The containers and temporary wrappers were removed after the run.
-- `python -m compileall -q backend tools`, shared JavaScript syntax, and extracted app/simulator inline JavaScript syntax all passed.
+- `./tools/run_integration_tests.sh` with an activated Python 3.15.2 `.venv`: **258 tests passed, zero skipped, zero failures** (78.033 seconds). This included PostgreSQL persistence, a real custom-format backup/restore into a per-run unique restore database, Redis shared login-rate-limiter tests, and Playwright Chromium tests. The harness verified localhost-only dynamic ports and tmpfs-only PostgreSQL/Redis storage, then removed its two labelled containers and private temporary directory.
+- The basic README command `env -u PONDIQ_TEST_POSTGRES_URL -u PONDIQ_TEST_REDIS_URL python -m unittest discover -s tests -v` ran 253 tests, skipped 9 PostgreSQL/Redis integration cases, and had zero failures (76.951 seconds). The full integration command runs those services and client tools automatically.
+- Operations-app form labelling was corrected across field readings, pond configuration, handovers, calibration, device registration, access provisioning and telemetry ingestion. A static contract test checks all 43 explicit `label for` targets and unique IDs; a Chromium browser test signs in and checks the rendered controls on five operations tabs. The changed inline app script's SHA-256 CSP hash was refreshed in both synchronized Vercel config files; the CSP contract test passes. This is targeted form-control labelling coverage, not a full WCAG 2.2 AA audit.
+- `python -m compileall -q backend tools tests`, shared JavaScript syntax, and extracted app/simulator inline JavaScript syntax all passed. The Psycopg binary dependency was updated from 3.2.9 to 3.3.9 because the prior pin did not install on the workstation's Python 3.15; binary wheels were confirmed for Python 3.15 and the GitHub workflow's Python 3.11.
 - `pio run -e esp32s3_emu` completed successfully (ESP32-S3 firmware profile; separate from Tinkercad Uno).
 - Docker production image build, `PONDIQ_DOMAIN=example.com docker compose config --quiet`, and Caddy validation passed. Caddy emitted a non-blocking formatting warning.
-- Isolated Compose Redis+app smoke reached a healthy app and Redis PING. A separate hardened, read-only production image container with Redis returned `/api/health/ready` HTTP 200 and served the app with a hash-based CSP.
+- Isolated Compose Redis+app smoke reached a healthy app and Redis PING. The rebuilt Python 3.11 production image (Psycopg 3.3.9) also passed a hardened smoke in an internal-only network: read-only filesystem, dropped capabilities, `no-new-privileges`, tmpfs-only `/data` and `/tmp`, Redis dependency, healthy Docker probe, `/api/health/ready` HTTP 200 and `/app/` hash-based CSP. No host port was published; the app/Redis containers and temporary network were removed.
 - Live deployment recheck: Vercel landing/app HTTP 200 with CSP and HSTS; hosted API readiness HTTP 200 with HSTS and no-store. The exact production frontend origin received API CORS preflight HTTP 200; an unlisted example origin received HTTP 400 without an allow-origin response.
 - Migration CLI status and dry-run were executed read-only. This clean worktree had no local `backend/pondiq.db`; status correctly reported a new database, current version 0 and registry latest version 8. No migration was applied to an existing database.
 
-The above is local engineering evidence, **not a declaration of production readiness**. A fresh GitHub Actions run for the feature PR must still complete successfully on the exact PR commit before merge.
+The above is local engineering evidence, **not a declaration of production readiness**.
+
+### PR #8 hosted checks — 8 December 2026
+
+PR [#8](https://github.com/PSP-YN/PondIQ/pull/8) remains open and unmerged on `feature/pond-tinkercad-canonical-sync-20261208`. The Vercel Preview deployment status was successful on the preceding PR head; the commit author matches the authenticated Vercel project member. Live Vercel CSP/HSTS, hosted API readiness/HSTS, and exact-origin CORS preflight checks returned the expected results.
+
+GitHub Actions is **externally blocked before runner allocation**, not failing application tests. For each failed job below, GitHub reported `runner_id=0`, an empty runner name, no workflow steps (`steps=[]`), and a failure within approximately 2–3 seconds. The job log endpoint returned `BlobNotFound` because no runner log was produced:
+
+- Run #617 (`47931073087`), initial head `87467326`: jobs `147019330516` and `147019650277` (two attempts).
+- Run #618 (`47931346548`), PR head at attempt time `d42dd0f`: jobs `147020287862` and `147020701736` (two attempts).
+- Run #619 (`47931555757`), `workflow_dispatch` on PR head at attempt time `d42dd0f`: job `147021047665`.
+
+All attempts ended before a runner was assigned; no tests executed in hosted CI. The same result on PR and manual-dispatch triggers indicates a GitHub-hosted runner/account entitlement blocker. Do not report this as a code/test failure or green CI. No extra GitHub token scopes, billing changes, payment methods, or self-hosted runners were configured.
+
+Review services did not provide a full independent review: CodeRabbit posted a summary-only walkthrough with no inline findings and excluded the nine PNG evidence files through its path filter. Octopus Review reported that the organization had exhausted its review credits and did not produce a technical review. Independent human security review remains outstanding.
 
 ### Remaining release blockers / scope limits
 

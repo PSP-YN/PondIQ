@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from unittest.mock import patch
@@ -51,31 +52,48 @@ class TestPostgresBackupRestoreIntegration(unittest.TestCase):
         cls.source_connection.close()
 
         parsed = urlsplit(cls.source_url)
-        cls.target_database = "pondiq_restore_test"
+        cls.target_database = f"pondiq_restore_test_{uuid.uuid4().hex[:12]}"
         cls.target_url = urlunsplit(
             (parsed.scheme, parsed.netloc, "/" + cls.target_database, parsed.query, parsed.fragment)
         )
         cls.temporary_directory = tempfile.TemporaryDirectory(prefix="pondiq-backup-test-")
         cls.archive = Path(cls.temporary_directory.name) / "pondiq-test.dump"
 
-        admin = psycopg.connect(cls.source_url, autocommit=True)
+        cls.target_created = False
         try:
-            admin.execute(f"DROP DATABASE IF EXISTS {cls.target_database} WITH (FORCE)")
-            admin.execute(f"CREATE DATABASE {cls.target_database}")
-        finally:
-            admin.close()
+            admin = psycopg.connect(cls.source_url, autocommit=True)
+            try:
+                # Create a unique restore target; never drop a pre-existing database.
+                admin.execute(f"CREATE DATABASE {cls.target_database}")
+                cls.target_created = True
+            finally:
+                admin.close()
 
-        with patch.dict(os.environ, {"PONDIQ_BACKUP_DATABASE_URL": cls.source_url}):
-            backup_database(cls.source_url, cls.archive)
-            restore_database(cls.target_url, cls.archive, cls.target_database)
+            with patch.dict(os.environ, {"PONDIQ_BACKUP_DATABASE_URL": cls.source_url}):
+                backup_database(cls.source_url, cls.archive)
+                restore_database(cls.target_url, cls.archive, cls.target_database)
+        except Exception:
+            try:
+                if cls.target_created:
+                    cleanup_admin = psycopg.connect(cls.source_url, autocommit=True)
+                    try:
+                        cleanup_admin.execute(f"DROP DATABASE {cls.target_database} WITH (FORCE)")
+                    finally:
+                        cleanup_admin.close()
+            finally:
+                cls.temporary_directory.cleanup()
+            raise
 
     @classmethod
     def tearDownClass(cls):
-        admin = psycopg.connect(cls.source_url, autocommit=True)
         try:
-            admin.execute(f"DROP DATABASE IF EXISTS {cls.target_database} WITH (FORCE)")
+            if cls.target_created:
+                admin = psycopg.connect(cls.source_url, autocommit=True)
+                try:
+                    admin.execute(f"DROP DATABASE {cls.target_database} WITH (FORCE)")
+                finally:
+                    admin.close()
         finally:
-            admin.close()
             cls.temporary_directory.cleanup()
 
     def test_restored_database_contains_schema_and_tenant_data(self):

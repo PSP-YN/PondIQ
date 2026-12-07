@@ -41,6 +41,34 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
                 with self.subTest(page=str(html_path.relative_to(root)), digest=digest):
                     self.assertIn("'sha256-" + digest + "'", script_policy)
 
+    def test_operations_form_labels_are_associated_with_unique_control_ids(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        all_ids = re.findall(r'\bid="([^"]+)"', html)
+        id_counts = {value: all_ids.count(value) for value in set(all_ids)}
+
+        label_targets = re.findall(r'<label\s+for="([^"]+)"', html)
+        self.assertGreaterEqual(len(label_targets), 40)
+        for target in label_targets:
+            with self.subTest(label_target=target):
+                self.assertEqual(id_counts.get(target), 1, f"Label target {target!r} must resolve to exactly one element ID")
+
+        # The one intentionally implicit label wraps its checkbox control.
+        implicit_labels = re.findall(r'<label(?![^>]*\bfor=)[^>]*>([\s\S]*?)</label>', html)
+        self.assertEqual(len(implicit_labels), 1)
+        self.assertIn('<input type="checkbox"', implicit_labels[0])
+
+        required_pairs = {
+            "manual-temp", "manual-ph", "manual-tds", "manual-observed-at", "manual-note",
+            "pond-species", "pond-seed-batch", "pond-biomass", "pond-on-threshold", "pond-off-threshold",
+            "handover-shift", "handover-incoming", "handover-priority-ponds", "handover-summary",
+            "cal-device", "cal-parameter", "cal-reference", "cal-measured", "cal-method",
+            "cal-reference-instrument", "cal-uncertainty", "cal-temperature", "cal-expires",
+            "cal-evidence", "cal-notes", "device-pond", "device-hardware-id", "device-protocol",
+            "device-firmware", "member-username", "member-display-name", "member-password",
+            "member-role", "ingest-pond", "ingest-do", "ingest-temp", "ingest-ph", "ingest-tds",
+        }
+        self.assertTrue(required_pairs.issubset(set(label_targets)))
+
     def test_public_landing_page_prioritises_no_login_simulator(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(encoding="utf-8")
         self.assertIn('<title>PondIQ — Aquaculture Operations &amp; Response Assurance</title>', html)

@@ -743,12 +743,12 @@
                   <div><label for="manual-method">Measurement method</label><select id="manual-method" name="measurement_method" required><option value="HANDHELD_DO_METER">Handheld DO meter</option><option value="COLORIMETRIC_TEST_KIT">Colorimetric test kit</option><option value="LAB_RESULT">Laboratory result</option><option value="OTHER">Other documented method</option></select></div>
                 </div>
                 <div class="grid grid-3" style="gap:0.55rem;">
-                  <div><label>Temperature °C (optional)</label><input name="temp_c" type="number" min="5" max="45" step="0.1" placeholder="—" /></div>
-                  <div><label>pH (optional)</label><input name="ph" type="number" min="4" max="10.5" step="0.1" placeholder="—" /></div>
-                  <div><label>TDS ppm (optional)</label><input name="tds_ppm" type="number" min="0" max="5000" step="1" placeholder="—" /></div>
+                  <div><label for="manual-temp">Temperature °C (optional)</label><input id="manual-temp" name="temp_c" type="number" min="5" max="45" step="0.1" placeholder="—" /></div>
+                  <div><label for="manual-ph">pH (optional)</label><input id="manual-ph" name="ph" type="number" min="4" max="10.5" step="0.1" placeholder="—" /></div>
+                  <div><label for="manual-tds">TDS ppm (optional)</label><input id="manual-tds" name="tds_ppm" type="number" min="0" max="5000" step="1" placeholder="—" /></div>
                 </div>
-                <div><label>Observed at (optional)</label><input name="observed_at" type="datetime-local" /><p class="xs muted">Leave blank to use server receipt time.</p></div>
-                <div><label>Field note (optional)</label><input name="measurement_note" maxlength="500" placeholder="Sampling location / instrument reference (no personal data)" /></div>
+                <div><label for="manual-observed-at">Observed at (optional)</label><input id="manual-observed-at" name="observed_at" type="datetime-local" /><p class="xs muted">Leave blank to use server receipt time.</p></div>
+                <div><label for="manual-note">Field note (optional)</label><input id="manual-note" name="measurement_note" maxlength="500" placeholder="Sampling location / instrument reference (no personal data)" /></div>
                 <button class="btn btn-primary btn-sm" type="submit">Save field observation</button>
                 <p class="xs muted mb-0">Saved as LIVE_UNVERIFIED with calibration UNKNOWN unless device calibration evidence exists. This is not a real-time sensor connection.</p>
               </form>
@@ -784,26 +784,26 @@
               <form id="pond-config-form" class="grid" style="gap:0.6rem;">
                 <div class="grid grid-2" style="gap:0.6rem;">
                   <div>
-                    <label>Species</label>
-                    <input name="species" value="${escapeHtml(sel.species)}" ${canCfg ? "" : "disabled"} />
+                    <label for="pond-species">Species</label>
+                    <input id="pond-species" name="species" value="${escapeHtml(sel.species)}" ${canCfg ? "" : "disabled"} />
                   </div>
                   <div>
-                    <label>Seed Batch Code</label>
-                    <input name="seed_batch_code" value="${escapeHtml(sel.seed_batch_code)}" ${canCfg ? "" : "disabled"} />
+                    <label for="pond-seed-batch">Seed Batch Code</label>
+                    <input id="pond-seed-batch" name="seed_batch_code" value="${escapeHtml(sel.seed_batch_code)}" ${canCfg ? "" : "disabled"} />
                   </div>
                 </div>
                 <div class="grid grid-3" style="gap:0.6rem;">
                   <div>
-                    <label>Biomass (kg)</label>
-                    <input name="biomass_kg" type="number" step="1" value="${sel.biomass_kg}" ${canCfg ? "" : "disabled"} />
+                    <label for="pond-biomass">Biomass (kg)</label>
+                    <input id="pond-biomass" name="biomass_kg" type="number" step="1" value="${sel.biomass_kg}" ${canCfg ? "" : "disabled"} />
                   </div>
                   <div>
-                    <label>ON &lt; (mg/L)</label>
-                    <input name="on_threshold" type="number" step="0.1" value="${sel.on_threshold}" ${canCfg ? "" : "disabled"} />
+                    <label for="pond-on-threshold">ON &lt; (mg/L)</label>
+                    <input id="pond-on-threshold" name="on_threshold" type="number" step="0.1" value="${sel.on_threshold}" ${canCfg ? "" : "disabled"} />
                   </div>
                   <div>
-                    <label>OFF &gt; (mg/L)</label>
-                    <input name="off_threshold" type="number" step="0.1" value="${sel.off_threshold}" ${canCfg ? "" : "disabled"} />
+                    <label for="pond-off-threshold">OFF &gt; (mg/L)</label>
+                    <input id="pond-off-threshold" name="off_threshold" type="number" step="0.1" value="${sel.off_threshold}" ${canCfg ? "" : "disabled"} />
                   </div>
                 </div>
                 <button class="btn btn-primary btn-sm" type="submit" ${canCfg ? "" : "disabled"}>Save Pond Configuration</button>
@@ -1026,20 +1026,20 @@
             <p class="xs muted mb-2">Ensure incoming shift operators know which ponds are critical, under fault hold, or recovering.</p>
             <form id="handover-form" class="grid" style="gap:0.7rem;">
               <div>
-                <label>Shift Transition</label>
-                <input name="shift_name" value="Morning -> Afternoon Shift" required ${canCreate ? "" : "disabled"} />
+                <label for="handover-shift">Shift Transition</label>
+                <input id="handover-shift" name="shift_name" value="Morning -> Afternoon Shift" required ${canCreate ? "" : "disabled"} />
               </div>
               <div>
-                <label>Incoming Lead / Operator</label>
-                <input name="incoming_user" value="Meenakshi Devi" required ${canCreate ? "" : "disabled"} />
+                <label for="handover-incoming">Incoming Lead / Operator</label>
+                <input id="handover-incoming" name="incoming_user" value="Meenakshi Devi" required ${canCreate ? "" : "disabled"} />
               </div>
               <div>
-                <label>Priority Ponds</label>
-                <input name="priority_ponds" value="Pond 03 (Monitor recovery), Pond 04 (Check DO probe)" required ${canCreate ? "" : "disabled"} />
+                <label for="handover-priority-ponds">Priority Ponds</label>
+                <input id="handover-priority-ponds" name="priority_ponds" value="Pond 03 (Monitor recovery), Pond 04 (Check DO probe)" required ${canCreate ? "" : "disabled"} />
               </div>
               <div>
-                <label>Operational Summary</label>
-                <textarea name="summary" rows="3" placeholder="Summarize active aerators, DO trends, and pending checks..." required ${canCreate ? "" : "disabled"}></textarea>
+                <label for="handover-summary">Operational Summary</label>
+                <textarea id="handover-summary" name="summary" rows="3" placeholder="Summarize active aerators, DO trends, and pending checks..." required ${canCreate ? "" : "disabled"}></textarea>
               </div>
               <button class="btn btn-primary btn-sm" type="submit" ${canCreate ? "" : "disabled"}>Submit Shift Handover</button>
             </form>
@@ -1095,14 +1095,14 @@
             <form id="cal-form" class="grid" style="gap:0.65rem;">
               <div class="grid grid-2" style="gap:0.65rem;">
                 <div>
-                  <label>Device</label>
-                  <select name="device_id" ${canCal ? "" : "disabled"}>
+                  <label for="cal-device">Device</label>
+                  <select id="cal-device" name="device_id" ${canCal ? "" : "disabled"}>
                     ${devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.hardware_id)} (${escapeHtml(d.pond_code)})</option>`).join("")}
                   </select>
                 </div>
                 <div>
-                  <label>Parameter</label>
-                  <select name="parameter" ${canCal ? "" : "disabled"}>
+                  <label for="cal-parameter">Parameter</label>
+                  <select id="cal-parameter" name="parameter" ${canCal ? "" : "disabled"}>
                     <option>DO (mg/L)</option>
                     <option>pH</option>
                     <option>Temperature (°C)</option>
@@ -1112,25 +1112,25 @@
               </div>
               <div class="grid grid-2" style="gap:0.65rem;">
                 <div>
-                  <label>Reference Standard</label>
-                  <input name="reference_value" type="number" step="0.01" value="8.20" ${canCal ? "" : "disabled"} />
+                  <label for="cal-reference">Reference Standard</label>
+                  <input id="cal-reference" name="reference_value" type="number" step="0.01" value="8.20" ${canCal ? "" : "disabled"} />
                 </div>
                 <div>
-                  <label>Measured Value</label>
-                  <input name="measured_value" type="number" step="0.01" value="8.05" ${canCal ? "" : "disabled"} />
+                  <label for="cal-measured">Measured Value</label>
+                  <input id="cal-measured" name="measured_value" type="number" step="0.01" value="8.05" ${canCal ? "" : "disabled"} />
                 </div>
               </div>
               <div class="grid grid-2" style="gap:0.65rem;">
-                <div><label>Calibration Method</label><input name="method" placeholder="Two-point / air-saturation check" ${canCal ? "" : "disabled"} /></div>
-                <div><label>Reference Instrument ID</label><input name="reference_instrument_id" placeholder="Reference meter serial" ${canCal ? "" : "disabled"} /></div>
-                <div><label>Uncertainty (mg/L)</label><input name="uncertainty_mg_l" type="number" min="0" max="30" step="0.001" ${canCal ? "" : "disabled"} /></div>
-                <div><label>Calibration Temperature (°C)</label><input name="temperature_c" type="number" min="-5" max="60" step="0.1" ${canCal ? "" : "disabled"} /></div>
-                <div><label>Expiry (local time)</label><input name="expires_at" type="datetime-local" ${canCal ? "" : "disabled"} /></div>
-                <div><label>Evidence Reference</label><input name="evidence_ref" placeholder="Logbook / certificate / file reference" ${canCal ? "" : "disabled"} /></div>
+                <div><label for="cal-method">Calibration Method</label><input id="cal-method" name="method" placeholder="Two-point / air-saturation check" ${canCal ? "" : "disabled"} /></div>
+                <div><label for="cal-reference-instrument">Reference Instrument ID</label><input id="cal-reference-instrument" name="reference_instrument_id" placeholder="Reference meter serial" ${canCal ? "" : "disabled"} /></div>
+                <div><label for="cal-uncertainty">Uncertainty (mg/L)</label><input id="cal-uncertainty" name="uncertainty_mg_l" type="number" min="0" max="30" step="0.001" ${canCal ? "" : "disabled"} /></div>
+                <div><label for="cal-temperature">Calibration Temperature (°C)</label><input id="cal-temperature" name="temperature_c" type="number" min="-5" max="60" step="0.1" ${canCal ? "" : "disabled"} /></div>
+                <div><label for="cal-expires">Expiry (local time)</label><input id="cal-expires" name="expires_at" type="datetime-local" ${canCal ? "" : "disabled"} /></div>
+                <div><label for="cal-evidence">Evidence Reference</label><input id="cal-evidence" name="evidence_ref" placeholder="Logbook / certificate / file reference" ${canCal ? "" : "disabled"} /></div>
               </div>
               <div>
-                <label>Calibration Notes</label>
-                <input name="notes" value="Cleaned optical cap and verified zero-DO check" ${canCal ? "" : "disabled"} />
+                <label for="cal-notes">Calibration Notes</label>
+                <input id="cal-notes" name="notes" value="Cleaned optical cap and verified zero-DO check" ${canCal ? "" : "disabled"} />
               </div>
               <p class="xs muted">Saving creates a RECORDED_UNVERIFIED entry. An operator-submitted record is not proof of calibration; independent verification is not yet enabled.</p>
               <button class="btn btn-primary btn-sm" type="submit" ${canCal ? "" : "disabled"}>Save Calibration Record</button>
@@ -1142,28 +1142,28 @@
             <form id="dev-form" class="grid" style="gap:0.65rem;">
               <div class="grid grid-2" style="gap:0.65rem;">
                 <div>
-                  <label>Target Pond</label>
-                  <select name="pond_id" ${canReg ? "" : "disabled"}>
+                  <label for="device-pond">Target Pond</label>
+                  <select id="device-pond" name="pond_id" ${canReg ? "" : "disabled"}>
                     ${ponds.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.code)} · ${escapeHtml(p.name)}</option>`).join("")}
                   </select>
                 </div>
                 <div>
-                  <label>Hardware ID</label>
-                  <input name="hardware_id" placeholder="PONDIQ-ESP32-06" ${canReg ? "" : "disabled"} required />
+                  <label for="device-hardware-id">Hardware ID</label>
+                  <input id="device-hardware-id" name="hardware_id" placeholder="PONDIQ-ESP32-06" ${canReg ? "" : "disabled"} required />
                 </div>
               </div>
               <div class="grid grid-2" style="gap:0.65rem;">
                 <div>
-                  <label>Protocol</label>
-                  <select name="protocol" ${canReg ? "" : "disabled"}>
+                  <label for="device-protocol">Protocol</label>
+                  <select id="device-protocol" name="protocol" ${canReg ? "" : "disabled"}>
                     <option>HTTP-JSON / RS485-Modbus</option>
                     <option>MQTT-TLS Gateway</option>
                     <option>ESP32-S3 Direct</option>
                   </select>
                 </div>
                 <div>
-                  <label>Firmware</label>
-                  <input name="firmware_version" value="v1.4.2-poc" ${canReg ? "" : "disabled"} />
+                  <label for="device-firmware">Firmware</label>
+                  <input id="device-firmware" name="firmware_version" value="v1.4.2-poc" ${canReg ? "" : "disabled"} />
                 </div>
               </div>
               <button class="btn btn-primary btn-sm" type="submit" ${canReg ? "" : "disabled"}>Register Device &amp; Issue API Key</button>
@@ -1443,10 +1443,10 @@
             <h3>Provision Farm User</h3>
             <p class="xs muted mb-2">Creates a new login and grants access only to the active hatchery. Passwords must be at least 12 characters.</p>
             <form id="farm-user-form" class="grid" style="gap:0.65rem;">
-              <div><label>Username</label><input name="username" minlength="3" maxlength="80" required autocomplete="off" /></div>
-              <div><label>Display name</label><input name="display_name" minlength="2" maxlength="120" required /></div>
-              <div><label>Temporary password</label><input name="password" type="password" minlength="12" maxlength="200" required autocomplete="new-password" /></div>
-              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("")}</select></div>
+              <div><label for="member-username">Username</label><input id="member-username" name="username" minlength="3" maxlength="80" required autocomplete="off" /></div>
+              <div><label for="member-display-name">Display name</label><input id="member-display-name" name="display_name" minlength="2" maxlength="120" required /></div>
+              <div><label for="member-password">Temporary password</label><input id="member-password" name="password" type="password" minlength="12" maxlength="200" required autocomplete="new-password" /></div>
+              <div><label for="member-role">Farm role</label><select id="member-role" name="role">${roles.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("")}</select></div>
               <button class="btn btn-primary btn-sm" type="submit">Create user &amp; grant access</button>
             </form>
           </div>
@@ -1569,20 +1569,20 @@
             <form id="ingest-form" class="grid" style="gap:0.65rem;">
               <div class="grid grid-2" style="gap:0.65rem;">
                 <div>
-                  <label>Pond</label>
-                  <select name="pond_id">
+                  <label for="ingest-pond">Pond</label>
+                  <select id="ingest-pond" name="pond_id">
                     ${ponds.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.code)} · ${escapeHtml(p.name)}</option>`).join("")}
                   </select>
                 </div>
                 <div>
-                  <label>DO (mg/L) — leave empty to test missing fault</label>
-                  <input name="do_mg_l" type="number" step="0.01" value="3.45" />
+                  <label for="ingest-do">DO (mg/L) — leave empty to test missing fault</label>
+                  <input id="ingest-do" name="do_mg_l" type="number" step="0.01" value="3.45" />
                 </div>
               </div>
               <div class="grid grid-3" style="gap:0.65rem;">
-                <div><label>Temp (°C)</label><input name="temp_c" type="number" step="0.1" value="28.4" /></div>
-                <div><label>pH</label><input name="ph" type="number" step="0.1" value="7.3" /></div>
-                <div><label>TDS (ppm)</label><input name="tds_ppm" type="number" step="1" value="390" /></div>
+                <div><label for="ingest-temp">Temp (°C)</label><input id="ingest-temp" name="temp_c" type="number" step="0.1" value="28.4" /></div>
+                <div><label for="ingest-ph">pH</label><input id="ingest-ph" name="ph" type="number" step="0.1" value="7.3" /></div>
+                <div><label for="ingest-tds">TDS (ppm)</label><input id="ingest-tds" name="tds_ppm" type="number" step="1" value="390" /></div>
               </div>
               <div class="flex items-center gap-2">
                 <label style="display:flex;align-items:center;gap:0.45rem;margin:0;cursor:pointer;">

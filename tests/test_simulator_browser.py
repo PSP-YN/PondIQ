@@ -520,7 +520,7 @@ class TestOperationsDashboardXSS(unittest.TestCase):
             "id": "usr-admin-xss", "username": self.payload,
             "display_name": self.payload, "role": "admin", "active": True,
             "permissions": [
-                "view_ponds", "view_alerts", "view_audit", "view_devices", "view_reports",
+                "view_ponds", "view_alerts", "view_audit", "view_devices", "view_reports", "record_readings",
                 "export_reports", "manage_users", "manage_devices", "calibrate_sensor",
                 "create_handover", "ingest_telemetry", "command_aerator", "configure_pond",
                 "manage_faults", "ack_alert", "verify_recovery",
@@ -721,6 +721,27 @@ class TestOperationsDashboardXSS(unittest.TestCase):
             self.assertFalse(self.page.evaluate("window.__xssFired === true"), f"script executed in {tab}")
 
         self.assertEqual(self.page.locator("#tab-content img").count(), 0)
+        self.assertFalse(self.page_errors, "dashboard raised browser exceptions: " + "; ".join(self.page_errors))
+
+    def test_operations_tab_controls_have_programmatic_labels(self):
+        self._sign_in_to_dashboard()
+        for tab in ("ponds", "handovers", "devices", "access", "integrator"):
+            with self.subTest(tab=tab):
+                self.page.locator(f"#tab-bar [data-tab='{tab}']").click()
+                self.page.wait_for_timeout(40)
+                unlabelled = self.page.locator(
+                    "#tab-content input:not([type='hidden']), #tab-content select, #tab-content textarea"
+                ).evaluate_all("""elements => elements.filter(element => {
+                    const hasLabel = Boolean(element.labels && element.labels.length);
+                    const hasAriaLabel = Boolean(element.getAttribute("aria-label"));
+                    const hasAriaLabelledBy = Boolean(element.getAttribute("aria-labelledby"));
+                    return !hasLabel && !hasAriaLabel && !hasAriaLabelledBy;
+                }).map(element => ({
+                    tag: element.tagName.toLowerCase(),
+                    name: element.getAttribute("name"),
+                    id: element.id,
+                }))""")
+                self.assertEqual(unlabelled, [], f"Unlabelled form controls in {tab}: {unlabelled}")
         self.assertFalse(self.page_errors, "dashboard raised browser exceptions: " + "; ".join(self.page_errors))
 
     def tearDown(self):

@@ -23,21 +23,54 @@ See [PondIQ 1.0 product definition](docs/product/pond-oxygen-response-mvp.md) an
 
 ## Quick Start
 
-### 1. Run the local development demo
+### 1. Prepare the Python environment
+
+Use Python 3.12 or newer. From the repository root:
+
+```bash
+python3 --version
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
+```
+
+Install the Playwright Chromium browser once for a new environment (or after upgrading Playwright):
+
+```bash
+python -m playwright install chromium
+```
+
+Keep the virtual environment activated for the commands below. On a fresh Linux machine, Playwright may also require its system browser libraries. See the [browser E2E test guide](docs/testing/browser-e2e.md).
+
+### 2. Run the local development demo
+
 ```bash
 python -m backend.server --port 8080
 ```
+
 Then open:
 - Landing Page: `http://127.0.0.1:8080/`
 - Interactive Simulator: `http://127.0.0.1:8080/simulator/`
 - Operations App: `http://127.0.0.1:8080/app/`
 
-### 2. Run Automated Tests
+### 3. Run automated tests
+
+**Basic local suite** — no PostgreSQL or Redis services are started. PostgreSQL persistence/backup and Redis integration tests are skipped unless their test endpoints and PostgreSQL client tools are configured:
+
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-### 3. Demo Role Credentials
+**Full integration suite** — starts disposable PostgreSQL 16 and Redis 7 Docker containers, then runs the same complete test discovery with all integration paths enabled:
+
+```bash
+./tools/run_integration_tests.sh
+```
+
+Requirements: Linux Docker Engine running and the Python virtual environment above activated. The script uses random container names, Docker-assigned ports bound only to `127.0.0.1`, temporary credentials, and tmpfs-only database storage. See the [local integration-test guide](docs/testing/local-integration-tests.md) for its isolation model and cleanup behaviour. It creates no Docker volumes and removes only its own labelled containers and temporary files on exit. It refuses to run if `PONDIQ_TEST_POSTGRES_URL` or `PONDIQ_TEST_REDIS_URL` is already set, so it cannot silently target an externally configured test database. PostgreSQL 16 client commands are provided through disposable containers; no host `pg_dump`/`pg_restore` installation is required. Do not stop or remove the test containers manually while the script is running.
+
+### 4. Demo Role Credentials
 All demo accounts use password `pondiq123` (role shortcuts only prefill the username; sign-in remains explicit):
 - `operator` (Pond Operator)
 - `manager` (Hatchery Manager)
