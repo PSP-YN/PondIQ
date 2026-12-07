@@ -138,26 +138,26 @@
       <div class="tinkercad-head">
         <div>
           <span class="overline">TINKERCAD · STARTER CIRCUIT</span>
-          <h2 id="tinkercad-title">Arduino logic reference · Tinkercad project link supplied</h2>
-          <p>The user supplied a Tinkercad project URL. Its editor canvas, saved wiring and simulation are not yet independently verified in this connected session. Use the reference below to check the Arduino Uno logic demo before treating it as completed evidence.</p>
+          <h2 id="tinkercad-title">Arduino Uno logic demo · Tinkercad simulation verified</h2>
+          <p>The saved PondIQ Tinkercad circuit has been inspected and its Arduino Uno simulation has been exercised with the Serial Monitor. Low-input activation, hysteresis hold, recovery, sensor-fault injection/clear, and AUTO/MANUAL override all produced the expected software traces. The potentiometer supplies synthetic DO values only; this is not a sensor or aerator controller.</p>
         </div>
         <a class="btn btn-primary" href="https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard" target="_blank" rel="noopener noreferrer">Open PondIQ Tinkercad project ↗</a>
       </div>
       <div class="tinkercad-grid">
         <div class="tinkercad-figure">
           <img src="./pondiq-tinkercad-wiring.svg" alt="PondIQ Arduino Uno Tinkercad circuit wiring reference showing the synthetic dissolved oxygen potentiometer, fault and mode buttons, and a command indicator LED." loading="lazy" />
-          <div class="tinkercad-caption"><span>REFERENCE WIRING</span><span>Arduino Uno R3 · 5 V logic</span></div>
+          <div class="tinkercad-caption"><span>VERIFIED LOGIC CIRCUIT</span><span>Arduino Uno R3 · 5 V logic</span></div>
         </div>
         <div class="tinkercad-steps">
           <div class="tinkercad-step"><span>01</span><div><strong>Create the circuit</strong><p>In Tinkercad Circuits, add an Arduino Uno R3, 10 kΩ potentiometer, two pushbuttons, green LED and 220 Ω resistor.</p></div></div>
           <div class="tinkercad-step"><span>02</span><div><strong>Wire the inputs</strong><p>Pot: 5V / GND / A0. Fault button: D2 to GND. AUTO/MANUAL button: D3 to GND. Buttons use INPUT_PULLUP.</p></div></div>
           <div class="tinkercad-step"><span>03</span><div><strong>Wire the indicator</strong><p>D9 → 220 Ω resistor → LED anode; LED cathode → GND. The LED is a command indicator, not an aerator output.</p></div></div>
           <div class="tinkercad-step"><span>04</span><div><strong>Load the sketch</strong><p>Choose Code → Text and paste <code>hardware/tinkercad/pond_logic_demo.ino</code>. Start simulation and open Serial Monitor.</p></div></div>
-          <div class="tinkercad-step"><span>05</span><div><strong>Run the four checks</strong><p>Move the potentiometer through low, hold and recovery; inject a sensor fault; switch AUTO/MANUAL; confirm the serial decision trace.</p></div></div>
+          <div class="tinkercad-step"><span>05</span><div><strong>Simulation checks passed</strong><p>2.70 mg/L switched ON; 4.50 mg/L held the prior state; 7.65 mg/L switched OFF. D2 fault held the command and ignored readings; D3 MANUAL held output until AUTO resumed.</p></div></div>
           <div class="tinkercad-links"><a href="https://github.com/PSP-YN/PondIQ/blob/main/hardware/tinkercad/pond_logic_demo.ino" target="_blank" rel="noopener">Arduino sketch ↗</a><a href="https://github.com/PSP-YN/PondIQ/blob/main/hardware/tinkercad/README.md" target="_blank" rel="noopener">Build instructions ↗</a></div>
         </div>
       </div>
-      <div class="tinkercad-boundary"><strong>Project verification pending. Do not confuse the two simulators.</strong> Tinkercad's optional circuit is an Arduino Uno logic demo, not ESP32 firmware. The actual compiled ESP32-S3 proof-of-concept uses the root <code>diagram.json</code> and <code>wokwi.toml</code> with Wokwi or the local Espressif emulator. Neither simulator contains a real dissolved-oxygen probe, relay, motor or live aerator.</div>
+      <div class="tinkercad-boundary"><strong>Simulation verified; physical hardware is not validated.</strong> This Tinkercad project link is owner/editor scoped; public sharing remains disabled because the available link-sharing dialog may grant edit access. The Arduino Uno sketch is a logic-only demonstration, not ESP32 firmware. The actual compiled ESP32-S3 proof-of-concept uses the root <code>diagram.json</code> and <code>wokwi.toml</code> with Wokwi or the local Espressif emulator. Neither simulator contains a real dissolved-oxygen probe, calibration path, relay, motor or live aerator.</div>
     </section>
 
     <section class="panel" id="pondiq-stream-panel" style="margin:0 0 22px;padding:22px;border-radius:14px;">

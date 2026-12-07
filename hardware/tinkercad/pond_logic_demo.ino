@@ -11,8 +11,6 @@
  * Illustrative thresholds: ON below 4.0 mg/L, OFF above 5.2 mg/L.
  * Hysteresis band holds the prior output. LED is not an aerator driver.
  */
-#include <Arduino.h>
-
 constexpr uint8_t DO_PIN = A0;
 constexpr uint8_t FAULT_BUTTON_PIN = 2;
 constexpr uint8_t MODE_BUTTON_PIN = 3;
@@ -33,27 +31,27 @@ float readSyntheticDO() {
   return (static_cast<float>(analogRead(DO_PIN)) / 1023.0f) * 9.0f;
 }
 
-void setCommand(bool on, const __FlashStringHelper* reason) {
+void setCommand(bool on, const char* reason) {
   if (aeratorCommand == on) return;
   aeratorCommand = on;
   digitalWrite(COMMAND_LED_PIN, aeratorCommand ? HIGH : LOW);
-  Serial.print(F("COMMAND "));
-  Serial.print(aeratorCommand ? F("ON") : F("OFF"));
-  Serial.print(F(" | "));
+  Serial.print("COMMAND ");
+  Serial.print(aeratorCommand ? "ON" : "OFF");
+  Serial.print(" | ");
   Serial.println(reason);
 }
 
 void onFaultPress() {
   sensorFault = !sensorFault;
-  Serial.print(F("SENSOR_FAULT | "));
-  Serial.println(sensorFault ? F("INJECTED - sample ignored") :
-                               F("CLEARED - validate sensor before resuming"));
+  Serial.print("SENSOR_FAULT | ");
+  Serial.println(sensorFault ? "INJECTED - sample ignored" :
+                               "CLEARED - validate sensor before resuming");
 }
 
 void onModePress() {
   manualMode = !manualMode;
-  Serial.print(F("MODE | "));
-  Serial.println(manualMode ? F("MANUAL - output held") : F("AUTO"));
+  Serial.print("MODE | ");
+  Serial.println(manualMode ? "MANUAL - output held" : "AUTO");
 }
 
 void updateButton(uint8_t pin, bool& lastReading, bool& stableState,
@@ -73,9 +71,9 @@ void setup() {
   pinMode(COMMAND_LED_PIN, OUTPUT);
   digitalWrite(COMMAND_LED_PIN, LOW);
   Serial.begin(9600);
-  Serial.println(F("PondIQ Uno logic demo. Potentiometer = synthetic DO input."));
-  Serial.println(F("Green LED = command indicator only; not a relay or motor."));
-  Serial.println(F("Thresholds are illustrative, not pond operating instructions."));
+  Serial.println("PondIQ Uno logic demo. Potentiometer = synthetic DO input.");
+  Serial.println("Green LED = command indicator only; not a relay or motor.");
+  Serial.println("Thresholds are illustrative, not pond operating instructions.");
 }
 
 void loop() {
@@ -89,23 +87,23 @@ void loop() {
   lastSampleAt = now;
   const float doMgL = readSyntheticDO();
 
-  Serial.print(F("DO=")); Serial.print(doMgL, 2);
-  Serial.print(F(" mg/L | mode=")); Serial.print(manualMode ? F("MANUAL") : F("AUTO"));
-  Serial.print(F(" | fault=")); Serial.print(sensorFault ? F("YES") : F("NO"));
-  Serial.print(F(" | command=")); Serial.println(aeratorCommand ? F("ON") : F("OFF"));
+  Serial.print("DO="); Serial.print(doMgL, 2);
+  Serial.print(" mg/L | mode="); Serial.print(manualMode ? "MANUAL" : "AUTO");
+  Serial.print(" | fault="); Serial.print(sensorFault ? "YES" : "NO");
+  Serial.print(" | command="); Serial.println(aeratorCommand ? "ON" : "OFF");
 
   if (manualMode) {
-    Serial.println(F("MANUAL: current command held; no automatic change."));
+    Serial.println("MANUAL: current command held; no automatic change.");
     return;
   }
   if (sensorFault) {
-    Serial.println(F("FAULT: reading ignored; current command held."));
+    Serial.println("FAULT: reading ignored; current command held.");
     return;
   }
   if (doMgL < DO_ON_DEMO) {
-    setCommand(true, F("DO below illustrative ON setpoint"));
+    setCommand(true, "DO below illustrative ON setpoint");
   } else if (doMgL > DO_OFF_DEMO) {
-    setCommand(false, F("DO above illustrative recovery setpoint"));
+    setCommand(false, "DO above illustrative recovery setpoint");
   }
   // Between 4.0 and 5.2 mg/L: retain previous command (hysteresis).
 }
