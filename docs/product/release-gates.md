@@ -35,6 +35,7 @@ PR [#8](https://github.com/PSP-YN/PondIQ/pull/8) is open and unmerged on branch 
 | #617 — 47931073087 | Initial PR commit `87467326` | 147019330516 (attempt 1), 147019650277 (attempt 2) | Both failed before runner assignment; runner_id 0; no steps/logs |
 | #618 — 47931346548 | PR head at attempt time `d42dd0f` | 147020287862 (attempt 1), 147020701736 (attempt 2) | Both failed before runner assignment; runner_id 0; no steps/logs |
 | #619 — 47931555757 (`workflow_dispatch`) | PR head at attempt time `d42dd0f` | 147021047665 (attempt 1) | Failed before runner assignment; runner_id 0; no steps/logs |
+| #620 — 47937432958 | PR head at attempt time `f466d92` | 147041705990 (attempt 1) | Failed before runner assignment; runner_id 0; no steps/logs |
 
 Do not classify these runs as failed application tests. Do not repeatedly rerun the same pre-runner failure. Resolution requires GitHub-hosted runner/account entitlement support outside this code change. No repository billing changes, extra token scopes, payment method, or self-hosted runner were configured.
 

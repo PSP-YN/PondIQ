@@ -206,6 +206,7 @@ GitHub Actions is **externally blocked before runner allocation**, not failing a
 - Run #617 (`47931073087`), initial head `87467326`: jobs `147019330516` and `147019650277` (two attempts).
 - Run #618 (`47931346548`), PR head at attempt time `d42dd0f`: jobs `147020287862` and `147020701736` (two attempts).
 - Run #619 (`47931555757`), `workflow_dispatch` on PR head at attempt time `d42dd0f`: job `147021047665`.
+- Run #620 (`47937432958`), PR head at attempt time `f466d92`: job `147041705990` (attempt 1); failed before runner assignment with `runner_id=0` and `steps=[]`.
 
 All attempts ended before a runner was assigned; no tests executed in hosted CI. The same result on PR and manual-dispatch triggers indicates a GitHub-hosted runner/account entitlement blocker. Do not report this as a code/test failure or green CI. No extra GitHub token scopes, billing changes, payment methods, or self-hosted runners were configured.
 
