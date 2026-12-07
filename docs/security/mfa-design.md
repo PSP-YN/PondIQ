@@ -1,0 +1,64 @@
+# PondIQ MFA design and implementation boundary
+
+## Scope
+
+PondIQ's next authentication control is account-level TOTP MFA (RFC 6238), with
+one-time recovery codes. The initial implementation foundation in `backend/mfa.py`
+contains only standards-based cryptographic primitives. It is **not an enabled MFA
+feature**: login, enrollment, persistence, challenge expiry, recovery, UI, and session
+issuance are not wired to these primitives yet.
+
+## Required security properties before activation
+
+1. **Seed confidentiality:** encrypt pending and active TOTP seeds at rest with an
+   authenticated-encryption key supplied through a managed secret. Never store the
+   seed plaintext, place it in logs, include it in API responses after enrollment, or
+   reuse the database encryption key for unrelated purposes. Key rotation and loss
+   procedures must be documented and tested before production enablement.
+2. **Two-phase enrollment:** require an authenticated session plus recent password
+   verification; create a pending seed; display its provisioning URI/seed once; enable
+   MFA only after a valid TOTP is confirmed. Expire abandoned enrollment state.
+3. **Login challenge:** password verification for an MFA-enabled account must create
+   only a short-lived, opaque pre-authentication challenge. It must not create a normal
+   session or expose farm data until TOTP or a valid recovery code is verified.
+4. **Replay resistance:** persist the accepted TOTP counter and atomically reject any
+   counter less than or equal to the last accepted counter. `verify_totp` returns the
+   matching counter but does not persist it; application code must do so transactionally.
+5. **Abuse controls:** apply shared, fail-closed rate limits to MFA challenges and
+   recovery attempts, scoped by challenge and account. Do not clear IP-level login
+   failures simply because a second factor succeeds.
+6. **Recovery codes:** generate high-entropy one-time codes, display them once, store
+   only salted hashes, and consume each code atomically. Recovery use must be audited
+   and trigger notification/step-up policy. Regeneration invalidates all prior codes.
+7. **Credential changes:** password change, MFA disable, seed replacement, and recovery
+   code regeneration require recent step-up authentication. Revoke other sessions and
+   outstanding pre-authentication challenges after security-sensitive changes.
+8. **Audit and privacy:** record enrollment, enable/disable, failed challenge, recovery
+   use, and credential changes without logging codes, seeds, provisioning URIs, or
+   passwords.
+
+## Threats and mitigations
+
+| Threat | Required mitigation |
+|---|---|
+| Password compromise | MFA challenge before session issuance |
+| TOTP replay within the 30-second window | Atomic monotonic accepted-counter check |
+| Online code guessing | Shared fail-closed per-account and per-challenge throttling |
+| Database read compromise | Authenticated encryption for TOTP seeds; salted hashes for recovery codes |
+| Lost authenticator | One-time recovery codes, explicit audit trail, controlled recovery policy |
+| Enrollment hijack | Recent password confirmation and confirmation-code step |
+| Stolen pre-auth token | High-entropy opaque token, hash at rest, short expiry, single use |
+| Session fixation / stale sessions | New random session after successful challenge; revoke old sessions on security changes |
+| Secret/key loss | Documented backup, rotation, and recovery procedure; never silently disable MFA |
+
+## Compatibility and rollout gates
+
+- Every schema change must use the append-only migration registry and work on SQLite
+  and the PostgreSQL adapter.
+- The login response contract and browser flow must be upgraded together; a backend
+  challenge without a working first-party UI is not a releasable feature.
+- Add RFC test vectors, replay/concurrency tests, challenge expiry tests, recovery
+  single-use tests, rate-limit tests, and rollback tests before wiring routes.
+- Keep MFA disabled until the complete flow passes end-to-end tests. No email/SMS
+  password-reset flow is implied; account recovery remains a separate, unimplemented
+  capability requiring a verified delivery channel and one-time token lifecycle.
