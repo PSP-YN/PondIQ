@@ -37,7 +37,7 @@ A device is currently assigned to one pond. A user can belong to multiple farms,
 | alerts | Incident lifecycle | pond_id, severity, title, message, status, trigger, acknowledgement, resolution, recovery |
 | commands | Requested equipment action | pond_id, requester, mode, target, feedback state, reason, time |
 | shift_handovers | Shift transfer record | farm_id, shift, outgoing/incoming user, priority ponds, summary, time |
-| audit_logs | Operational event trail | farm_id, event type, pond, actor, role, summary, details, time |
+| audit_logs | Operational event trail | farm_id, event type, pond, actor display name/role, optional actor_user_id or actor_device_id, summary, details, time |
 
 ## 3. Measurement semantics
 

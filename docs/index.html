@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PondIQ — Freshwater Hatchery Oxygen-Safety & Operations Platform</title>
+  <title>PondProof — Aquaculture Incident Assurance | by PondIQ</title>
   <link rel="stylesheet" href="./assets/styles.css" />
   <style>
     .hero {
@@ -68,10 +68,10 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a href="./" class="brand">
-        <span class="brand-mark">PQ</span>
+        <span class="brand-mark">PP</span>
         <span>
-          PondIQ
-          <span class="brand-sub">Freshwater Hatchery Oxygen-Safety Layer</span>
+          PondProof
+          <span class="brand-sub">Aquaculture Incident Assurance · by PondIQ</span>
         </span>
       </a>
       <nav class="nav-links">
@@ -79,13 +79,16 @@
         <a href="#workflow" class="nav-link">Workflow</a>
         <a href="#architecture" class="nav-link">Architecture</a>
         <a href="#mysuru" class="nav-link">Mysuru Context</a>
+        <a href="#pilot" class="nav-link">Pilot Enquiry</a>
+        <a href="./kannada-field-guide/" class="nav-link">ಕನ್ನಡ ಮಾರ್ಗದರ್ಶಿ</a>
         <a href="./handbook/" class="nav-link">Documentation</a>
         <a href="./simulator/" class="nav-link">Simulator</a>
+        <a href="./hardware/" class="nav-link">Hardware Lab</a>
         <a href="./app/" class="nav-link">Operations App</a>
       </nav>
       <div class="nav-actions">
         <button id="theme-toggle" class="btn btn-sm" type="button">Daylight Mode</button>
-        <a href="./app/" class="btn btn-primary btn-sm">Launch Operations App</a>
+        <a href="./simulator/" class="btn btn-primary btn-sm">Open Simulator</a>
       </div>
     </div>
   </header>
@@ -94,31 +97,32 @@
   <section class="hero">
     <div class="container hero-grid">
       <div>
-        <span class="eyebrow">Vendor-Neutral Hatchery Operations Layer</span>
-        <h1 class="mt-2">Know the pond. Understand the risk. Trace the response.</h1>
+        <span class="eyebrow">Mysuru · Read-only DO-first operations prototype</span>
+        <h1 class="mt-2">Know the reading. Understand the risk. Trace the response.</h1>
         <p class="lead mt-2">
-          PondIQ connects water-quality sensing, edge safety interlocks, operator alert acknowledgement,
-          aerator verification, and shift handovers into one auditable freshwater hatchery workflow.
+          PondProof helps freshwater pond teams validate dissolved-oxygen observations, prioritise alerts,
+          record operator actions, verify recovery from later readings, and complete shift handovers.
+          It works as an operations layer around existing farm equipment; it does not autonomously switch aerators.
         </p>
         <div class="flex flex-wrap gap-2 mt-3">
-          <a href="./app/" class="btn btn-primary">Open Operations Platform</a>
-          <a href="./simulator/" class="btn">Open Interactive Multi-Pond Simulator</a>
-          <a href="#architecture" class="btn">Inspect 5-Layer Architecture</a>
+          <a href="./simulator/" class="btn btn-primary">Try the Interactive Simulator</a>
+          <a href="./app/" class="btn">Operations App (Sign-in Required)</a>
+          <a href="#architecture" class="btn">Inspect Architecture</a>
         </div>
         <div class="flex flex-wrap gap-2 mt-3 xs muted">
-          <span class="badge badge-accent">Hysteresis Control: 4.0–5.2 mg/L</span>
-          <span class="badge badge-fault">Fault Interlock: Hold &amp; Inhibit Auto-OFF</span>
-          <span class="badge badge-normal">6 Role-Based Dashboards + SQLite Audit</span>
+          <span class="badge badge-accent">DO-first · Freshness · Provenance</span>
+          <span class="badge badge-fault">Human response · No autonomous actuation</span>
+          <span class="badge badge-normal">Operator records · Recovery · Handover audit</span>
         </div>
       </div>
 
       <div class="hero-preview">
         <div class="flex items-center justify-between mb-2">
           <div>
-            <div class="xs muted">Synthetic Demo Snapshot · Not Live Farm Data</div>
+            <div class="xs muted">Synthetic demo fixture · not connected to a farm</div>
             <strong>Kabini Freshwater Seed Unit — 5 Ponds</strong>
           </div>
-          <span id="backend-pill" class="badge badge-neutral">Checking server…</span>
+          <span id="backend-pill" class="badge badge-accent">Synthetic Demo Snapshot · Not Live Farm Data</span>
         </div>
         <div class="grid" style="gap: 0.55rem;" id="hero-pond-preview">
           <div class="mini-pond-row">
@@ -154,7 +158,7 @@
         </div>
         <div class="flex items-center justify-between mt-2 pt-2 xs muted" style="border-top:1px solid var(--border);padding-top:0.7rem;">
           <span>Demo workflow traces readings, acknowledgements, command requests &amp; recovery states</span>
-          <a href="./app/" style="color:var(--accent-bright);font-weight:600;">Inspect live queue &rarr;</a>
+          <a href="./app/" style="color:var(--accent-bright);font-weight:600;">Inspect operations workflow &rarr;</a>
         </div>
       </div>
     </div>
@@ -165,10 +169,10 @@
     <div class="container">
       <div class="section-header">
         <span class="eyebrow">The Operational Gap</span>
-        <h2 class="mt-2">Low dissolved oxygen is only half the problem. Uncoordinated response is the other half.</h2>
+        <h2 class="mt-2">A pond reading is only useful when its quality and response are traceable.</h2>
         <p class="lead">
-          Nighttime respiration drives pre-dawn DO drops between manual checks. When a hatchery manages
-          multiple ponds across shifts, critical gaps appear between detection and verified recovery.
+          Manual readings, shift handovers and separate pond records can make it difficult to understand when a value was measured,
+          whether its method is known, who reviewed it and whether a later reading confirmed recovery.
         </p>
       </div>
       <div class="grid grid-3">
@@ -178,7 +182,7 @@
         </div>
         <div class="card">
           <h3>Silent Sensor Faults</h3>
-          <p class="small muted">A disconnected or drifting DO probe can look like normal water or trigger false shutoffs unless data quality is validated before control decisions run.</p>
+          <p class="small muted">A missing, stale or drifting reading can be difficult to distinguish from a real water-quality change when its timestamp, method or calibration evidence is absent.</p>
         </div>
         <div class="card">
           <h3>Lost Shift &amp; Recovery Traceability</h3>
@@ -192,34 +196,34 @@
   <section class="section" id="workflow" style="background: var(--bg-elevated); border-block: 1px solid var(--border);">
     <div class="container">
       <div class="section-header">
-        <span class="eyebrow">One Connected Operational Workflow</span>
-        <h2 class="mt-2">Five closed-loop stages from pond reading to verified recovery</h2>
+        <span class="eyebrow">One Connected Operator Workflow</span>
+        <h2 class="mt-2">Five operator-led stages from field observation to verified recovery</h2>
       </div>
       <div class="workflow-bar">
         <div class="workflow-step active">
-          <div class="step-num">01 · Monitor</div>
-          <h3 class="mt-1">Collect Telemetry</h3>
-          <p class="xs muted">Continuous DO (mg/L), Temp (°C), pH, and TDS/EC from compatible probes or edge gateways.</p>
+          <div class="step-num">01 · Observe</div>
+          <h3 class="mt-1">Record a Reading</h3>
+          <p class="xs muted">Enter a field reading with its method and observed time, or review an approved read-only data import.</p>
         </div>
         <div class="workflow-step active">
           <div class="step-num">02 · Validate</div>
-          <h3 class="mt-1">Check Data Quality</h3>
-          <p class="xs muted">Catch missing, out-of-range, or injected fault readings and trigger safety hold interlocks.</p>
+          <h3 class="mt-1">Check Provenance</h3>
+          <p class="xs muted">Review freshness, units, method, calibration evidence and out-of-order observations. Unknown evidence stays unknown.</p>
         </div>
         <div class="workflow-step active">
-          <div class="step-num">03 · Contextualise</div>
-          <h3 class="mt-1">Seed-Batch &amp; Risk</h3>
-          <p class="xs muted">Evaluate against species, stocking biomass, and hysteresis band (4.0–5.2 mg/L).</p>
+          <div class="step-num">03 · Prioritise</div>
+          <h3 class="mt-1">Review Pond Risk</h3>
+          <p class="xs muted">Compare the accepted observation with site-configured demonstration thresholds. Thresholds require fisheries and site-specific review.</p>
         </div>
         <div class="workflow-step active">
           <div class="step-num">04 · Respond</div>
-          <h3 class="mt-1">Alert &amp; Actuate</h3>
-          <p class="xs muted">Route prioritized alerts, capture operator acknowledgement, and command authorized aerators.</p>
+          <h3 class="mt-1">Acknowledge &amp; Record</h3>
+          <p class="xs muted">Route a prioritised alert to a named human, record acknowledgement and document the action actually taken.</p>
         </div>
         <div class="workflow-step active">
-          <div class="step-num">05 · Verify &amp; Audit</div>
-          <h3 class="mt-1">Confirm Recovery</h3>
-          <p class="xs muted">Verify equipment feedback, confirm DO stabilization, and record immutable shift &amp; audit logs.</p>
+          <div class="step-num">05 · Verify &amp; Handover</div>
+          <h3 class="mt-1">Review a Later Reading</h3>
+          <p class="xs muted">Verify recovery from a later valid observation, record who checked it and hand over unresolved work to the next shift.</p>
         </div>
       </div>
     </div>
@@ -229,16 +233,16 @@
   <section class="section" id="architecture">
     <div class="container">
       <div class="section-header">
-        <span class="eyebrow">Complete 5-Layer Architecture</span>
-        <h2 class="mt-2">Built across sensing, edge firmware, safety logic, SQLite backend, and operator UI</h2>
+        <span class="eyebrow">Five-Layer Software Architecture</span>
+        <h2 class="mt-2">Built across operator observations, embedded simulation, data-quality logic, tenant-scoped storage and operator UI</h2>
       </div>
 
       <div class="grid" style="gap: 0.85rem;">
         <div class="arch-layer">
           <span class="badge badge-accent">Layer 1 · Sensing</span>
           <div>
-            <strong>Water-Quality Telemetry (DO, Temp, pH, TDS/EC)</strong>
-            <div class="xs muted">DO is the primary aeration control signal; Temp, pH, and TDS/EC provide biological context. Simulated with diurnal physics in the browser simulator.</div>
+            <strong>Water-Quality Observations (DO first)</strong>
+            <div class="xs muted">The current workflow accepts operator-entered values with method and time, plus synthetic simulator data. Temperature, pH and TDS/EC are optional context; no live probe is connected.</div>
           </div>
           <a href="./simulator/" class="btn btn-sm">Test in Simulator</a>
         </div>
@@ -246,8 +250,8 @@
         <div class="arch-layer">
           <span class="badge badge-accent">Layer 2 · Edge</span>
           <div>
-            <strong>ESP32 Firmware &amp; Wokwi Proof-of-Concept</strong>
-            <div class="xs muted">GPIO 34 Potentiometer (DO), GPIO 26 Green LED (Aerator command), GPIO 27 Fault button, GPIO 14 Auto/Manual mode toggle + JSON telemetry protocol.</div>
+            <strong>ESP32-S3 compiled-firmware simulation</strong>
+            <div class="xs muted">A synthetic potentiometer signal exercises controller logic in Espressif's emulator. The GPIO LED is a command indicator only; no probe, relay, motor or pond aerator is connected.</div>
           </div>
           <a href="./app/#integrator" class="btn btn-sm">Inspect Edge API</a>
         </div>
@@ -255,8 +259,8 @@
         <div class="arch-layer">
           <span class="badge badge-warning">Layer 3 · Safety</span>
           <div>
-            <strong>Hysteresis Control &amp; Fault Interlock</strong>
-            <div class="xs muted">ON &lt; 4.0 mg/L · Hold 4.0–5.2 mg/L · OFF &gt; 5.2 mg/L. Distinct UI risk bands (&lt;3.0 Critical, 3.0–4.49 Warning, ≥4.5 Normal). Faults inhibit auto-OFF.</div>
+            <strong>Risk Prioritisation &amp; Data-Quality Flags</strong>
+            <div class="xs muted">Illustrative 4.0–5.2 mg/L simulator thresholds help demonstrate prioritisation only. Stale, unknown and out-of-order observations remain labelled; this layer is not a physical interlock.</div>
           </div>
           <a href="./simulator/" class="btn btn-sm">Try Hysteresis</a>
         </div>
@@ -264,8 +268,8 @@
         <div class="arch-layer">
           <span class="badge badge-normal">Layer 4 · Backend</span>
           <div>
-            <strong>REST API, RBAC Auth &amp; SQLite Operational Store</strong>
-            <div class="xs muted">Stores farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, and audit history.</div>
+            <strong>Tenant-scoped API &amp; operational store</strong>
+            <div class="xs muted">Stores farm-scoped ponds, readings and provenance, alerts, named operator acknowledgements, corrective actions, recovery verification, shift handovers and audit history. Manual values remain operator-reported.</div>
           </div>
           <a href="./app/" class="btn btn-sm">Open Operations App</a>
         </div>
@@ -273,8 +277,8 @@
         <div class="arch-layer">
           <span class="badge badge-normal">Layer 5 · Application</span>
           <div>
-            <strong>6 Role-Based Dashboards + Standalone Simulator</strong>
-            <div class="xs muted">Tailored views for Farm Owner, Hatchery Manager, Pond Operator, Technician, System Admin, and Equipment Integrator.</div>
+            <strong>Role-based Operations App + five-pond simulator</strong>
+            <div class="xs muted">Farm Owner, Hatchery Manager, Pond Operator, Technician, System Admin and Equipment Integrator roles, with a consent-based pilot enquiry inbox.</div>
           </div>
           <a href="./app/" class="btn btn-primary btn-sm">Switch Roles Live</a>
         </div>
@@ -284,19 +288,19 @@
       <div class="grid grid-4">
         <div class="card">
           <h3>Multi-Pond Overview</h3>
-          <p class="small muted">Prioritized triage across all hatchery ponds with real-time risk classification and aerator state.</p>
+          <p class="small muted">Prioritised view of pond records and risk classifications. The public demonstration uses five synthetic ponds, not live farm telemetry.</p>
         </div>
         <div class="card">
-          <h3>Seed-Batch Context</h3>
-          <p class="small muted">Links water quality to species, batch ID, stocking count, biomass (kg), and pond volume.</p>
+          <h3>Farm Context</h3>
+          <p class="small muted">Stores optional species, seed-batch, stocking and pond-volume context entered by a farm team. These fields are not a validated biological risk model.</p>
         </div>
         <div class="card">
           <h3>Shift Handover</h3>
           <p class="small muted">Structured outgoing-to-incoming shift summaries flagging priority ponds and open interventions.</p>
         </div>
         <div class="card">
-          <h3>Device &amp; Calibration History</h3>
-          <p class="small muted">Tracks two-point probe calibrations, offsets, hardware heartbeats, and API keys per pond.</p>
+          <h3>Device &amp; Calibration Records</h3>
+          <p class="small muted">Stores registered device metadata and operator-entered calibration evidence. No physical probe has been connected or accuracy-tested in this project.</p>
         </div>
       </div>
     </div>
@@ -319,7 +323,7 @@
             </div>
             <div class="card">
               <div class="kpi-value tabular">7,047</div>
-              <div class="xs muted">Fisheries families in district</div>
+              <div class="xs muted">Fisheries families — includes capture and allied activity</div>
             </div>
             <div class="card">
               <div class="kpi-value tabular">2 / 3 / 6</div>
@@ -330,48 +334,105 @@
               <div class="xs muted">Fingerlings produced/supplied (FY2024–25)</div>
             </div>
           </div>
+          <p class="xs muted mt-2">Source: NABARD, <em>Mysuru District Potential Linked Credit Plan 2026–27</em>, Fisheries section, pp. 77–78 (district statistics cite DAG 2023–24). These are regional context, not confirmed PondIQ customers or a current market-size estimate. <a href="https://www.nabard.org/auth/writereaddata/tender/pub_0601260543582028.pdf" target="_blank" rel="noopener noreferrer">Read the report</a>.</p>
+          <p class="xs muted">Public outreach routes: Mysuru District Fisheries Office (Senior Assistant Director, K.R. Vanam; 0821-2483533) and the three Fisheries FPO entries in the Karnataka government list: Sri Mathsya Siri Fish FPCL (T. Narasipura), Mysore Fish FPCL and Matsyagiri FPCL (H.D. Kote). Current activity, membership, buying authority and willingness must be confirmed directly; this is not an endorsement. <a href="https://watershed.karnataka.gov.in/storage/pdf-files/Mysuru_FPOList.pdf" target="_blank" rel="noopener noreferrer">Government FPO list</a>.</p>
         </div>
 
         <div>
           <span class="eyebrow">Market Landscape</span>
-          <h2 class="mt-2">How PondIQ fits alongside existing aquaculture tools</h2>
+          <h2 class="mt-2">How PondProof fits alongside existing aquaculture tools</h2>
           <p class="small muted mb-2">
-            DO monitoring and automatic aeration already exist (e.g., AIOTA, BudMore, Eruvaka). PondIQ focuses on being a vendor-neutral operational workflow &amp; verification layer.
+            DO monitoring and automatic aeration already exist (e.g., AIOTA, BudMore, Eruvaka). PondProof explores a vendor-neutral-in-design workflow and verification layer; only one concrete YSI gateway profile is currently implemented.
           </p>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Capability</th>
-                  <th>Typical Sensor / Relay Kit</th>
-                  <th>PondIQ Operational Layer</th>
+                  <th>Existing products (publicly described)</th>
+                  <th>PondProof — current evidence</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>Hardware lock-in</td>
-                  <td class="muted">May be vendor-specific; interface access varies</td>
-                  <td><strong style="color:var(--accent-bright)">Vendor-neutral device adapters</strong></td>
+                  <td>DO sensing &amp; aeration</td>
+                  <td class="muted">AIOTA, BudMore and Eruvaka advertise DO monitoring; some offer automated aeration.</td>
+                  <td><strong>Browser simulation only; no physical probe or aerator is connected.</strong></td>
                 </tr>
                 <tr>
-                  <td>Fault safety</td>
-                  <td class="muted">Fallback behaviour varies; verify per product</td>
-                  <td><strong style="color:var(--fault)">Explicit auto-OFF inhibit &amp; hold</strong></td>
+                  <td>Multi-pond monitoring</td>
+                  <td class="muted">Existing products advertise multi-pond dashboards and remote monitoring.</td>
+                  <td><strong>Five synthetic ponds in the browser simulator.</strong></td>
                 </tr>
                 <tr>
-                  <td>Human loop</td>
-                  <td class="muted">Alerting; workflow depth varies by product</td>
-                  <td><strong style="color:var(--normal)">Ack &rarr; Actuate &rarr; Verify &rarr; Handover</strong></td>
+                  <td>Sensor interoperability</td>
+                  <td class="muted">Interfaces and integration access vary by product; verify with each vendor.</td>
+                  <td><strong>Canonical observation contract, generic Modbus normalizer and one read-only YSI ODO/T RTU profile; other vendor adapters unvalidated.</strong></td>
                 </tr>
                 <tr>
-                  <td>Auditability</td>
-                  <td class="muted">Raw telemetry logs only</td>
-                  <td><strong>Traceable incident and calibration workflow</strong></td>
+                  <td>Incident workflow</td>
+                  <td class="muted">Competitors also advertise alerts and pond-management workflows; feature depth varies.</td>
+                  <td><strong>Prototype records acknowledgement, response, recovery verification, handover and audit events.</strong></td>
+                </tr>
+                <tr>
+                  <td>Portable incident evidence</td>
+                  <td class="muted">Comparable export capabilities not assessed across vendors.</td>
+                  <td><strong>Versioned synthetic JSON bundle with an unsigned, recomputable SHA-256 checksum.</strong></td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p class="xs muted mt-2">This is a desk-research comparison, not a full product teardown. PondProof's proposed differentiation and operator value still require field validation. See <a href="hackathons/COMPETITIVE-RESEARCH.md">sources, scope and feasibility notes</a>.</p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="pilot" style="background:var(--bg-elevated);border-block:1px solid var(--border);">
+    <div class="container grid grid-2" style="gap:2rem;align-items:start;">
+      <div>
+        <span class="eyebrow">Mysuru pilot discovery · no hardware purchase required</span>
+        <h2 class="mt-2">Help us validate the real pond-workflow problem.</h2>
+        <p class="lead">We are looking for fish farmers, hatchery operators, fisheries cooperatives and producer groups willing to discuss how they currently measure dissolved oxygen, respond to low-oxygen events and hand over pond responsibilities.</p>
+        <div class="card mt-2"><strong>What happens next?</strong><ol class="small muted mt-1"><li>We review your consented enquiry.</li><li>An authorised PondIQ team member contacts you using your selected channel.</li><li>We arrange a workflow discussion or observation-only software walkthrough.</li><li>No physical installation, paid subscription or aerator connection is implied.</li></ol></div>
+        <p class="xs muted mt-2">We do not claim to have local customers or field results until a partner confirms them and a pilot is completed. This form is not an emergency or fish-health response channel. Read the <a href="./privacy/">pilot privacy notice</a>.</p>
+      </div>
+      <div class="card">
+        <h3>Request a pilot discussion</h3>
+        <p class="xs muted">Provide only the details needed for us to reply. At least one contact method is required. No bulk contact uploads.</p>
+        <form id="pilot-interest-form" class="grid" style="gap:.65rem;">
+          <div><label for="pilot-name">Your name / organisation contact</label><input id="pilot-name" name="contact_name" minlength="2" maxlength="120" required autocomplete="name" /></div>
+          <div class="grid grid-2" style="gap:.65rem;">
+            <div><label for="pilot-phone">Phone (optional)</label><input id="pilot-phone" name="phone" type="tel" maxlength="32" autocomplete="tel" placeholder="+91…" /></div>
+            <div><label for="pilot-email">Email (optional)</label><input id="pilot-email" name="email" type="email" maxlength="254" autocomplete="email" /></div>
+          </div>
+          <div class="grid grid-2" style="gap:.65rem;">
+            <div><label for="pilot-contact">Preferred contact</label><select id="pilot-contact" name="preferred_contact" required><option value="PHONE">Phone call</option><option value="WHATSAPP">WhatsApp</option><option value="EMAIL">Email</option></select></div>
+            <div><label for="pilot-district">District</label><select id="pilot-district" name="district" required><option>Mysuru</option><option>Mandya</option><option>Hassan</option><option>Chamarajanagar</option><option>Kodagu</option><option>Other Karnataka district</option></select></div>
+          </div>
+          <div class="grid grid-2" style="gap:.65rem;">
+            <div><label for="pilot-farm-type">Farm / operation type</label><select id="pilot-farm-type" name="farm_type" required><option value="CARP_POND">Freshwater carp pond</option><option value="TILAPIA">Tilapia pond</option><option value="BIOFLOC">Biofloc</option><option value="HATCHERY">Hatchery / seed unit</option><option value="FARM_POND">Farm pond</option><option value="OTHER">Other</option></select></div>
+            <div><label for="pilot-pond-count">Number of ponds / units</label><input id="pilot-pond-count" name="pond_count" type="number" min="1" max="250" value="1" required /></div>
+          </div>
+          <div><label for="pilot-challenge">Biggest operational challenge</label><select id="pilot-challenge" name="biggest_challenge" required><option value="DO_MONITORING">Measuring dissolved oxygen</option><option value="NIGHTTIME_OXYGEN">Night-time / early-morning oxygen concerns</option><option value="AERATOR_ENERGY">Aerator runtime / electricity cost visibility</option><option value="WATER_QUALITY">Water-quality record keeping</option><option value="MULTI_POND_RECORDS">Tracking multiple ponds</option><option value="SHIFT_HANDOVER">Operator handover / response records</option><option value="OTHER">Other</option></select></div>
+          <div><label for="pilot-notes">Optional context</label><textarea id="pilot-notes" name="notes" rows="3" maxlength="800" placeholder="What do you do today when a pond reading is low? Do not include sensitive personal information."></textarea></div>
+          <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;" aria-hidden="true"><label for="pilot-website">Website</label><input id="pilot-website" name="website" tabindex="-1" autocomplete="off" /></div>
+          <label class="small" style="display:flex;gap:.5rem;align-items:flex-start;"><input type="checkbox" name="consent" value="yes" required style="width:auto;margin-top:.2rem;" /><span>I consent to PondIQ storing these details solely to contact me about this pilot enquiry. This is not consent to marketing messages. Expired enquiries are purged when the intake or admin inbox is next accessed. I can delete my enquiry immediately using the one-time token.</span></label>
+          <button class="btn btn-primary" type="submit">Send pilot enquiry</button>
+          <p id="pilot-interest-message" class="xs muted" role="status" aria-live="polite"></p>
+          <div id="pilot-deletion-panel" hidden class="card" style="background:var(--bg-elevated);">
+            <strong>Save your deletion token</strong><p class="xs muted">This token is shown once. Keep it privately; it is required to delete your submission later.</p>
+            <div class="mono small" id="pilot-deletion-id"></div><code id="pilot-deletion-token" style="display:block;overflow-wrap:anywhere;"></code>
+          </div>
+        </form>
+        <details class="mt-2"><summary class="small">Delete an existing enquiry</summary>
+          <form id="pilot-delete-form" class="grid mt-2" style="gap:.5rem;">
+            <div><label for="pilot-delete-id">Enquiry ID</label><input id="pilot-delete-id" name="id" required /></div>
+            <div><label for="pilot-delete-token">Deletion token</label><input id="pilot-delete-token" name="token" required autocomplete="off" /></div>
+            <button class="btn btn-sm" type="submit">Delete my enquiry</button>
+            <p id="pilot-delete-message" class="xs muted" role="status" aria-live="polite"></p>
+          </form>
+        </details>
       </div>
     </div>
   </section>
@@ -391,18 +452,18 @@
         </div>
         <div class="card roadmap-card">
           <div class="xs muted">Phase 2</div>
-          <h3 class="mt-1">Authorised Connection</h3>
-          <p class="small muted">Connect one approved industrial DO probe and contactor interface using documented edge adapters.</p>
+          <h3 class="mt-1">Read-only Instrument Path</h3>
+          <p class="small muted">With a partner, validate one existing calibrated DO instrument or read-only data export. No contactor or aerator connection is part of this stage.</p>
         </div>
         <div class="card roadmap-card">
           <div class="xs muted">Phase 3</div>
-          <h3 class="mt-1">Observation-Only Pilot</h3>
-          <p class="small muted">Run shadow monitoring &amp; handover verification without overriding existing farm hardware.</p>
+          <h3 class="mt-1">Shadow Workflow Pilot</h3>
+          <p class="small muted">Run a supervised, read-only workflow in parallel with the farm's existing procedures; compare provenance and handover completion.</p>
         </div>
         <div class="card roadmap-card">
           <div class="xs muted">Phase 4</div>
-          <h3 class="mt-1">Paid Conversion Decision</h3>
-          <p class="small muted">Measure avoided hypoxia events, operator response time, and energy savings before commercial rollout.</p>
+          <h3 class="mt-1">Commercial Go / No-Go</h3>
+          <p class="small muted">Measure adoption, response records, operator effort, support cost and willingness to pay. Do not infer mortality or energy savings without a separate study.</p>
         </div>
       </div>
     </div>
@@ -411,55 +472,23 @@
   <footer class="footer">
     <div class="container flex flex-wrap items-center justify-between gap-2">
       <div>
-        <strong>PondIQ</strong> · Freshwater Hatchery Oxygen-Safety &amp; Operations Platform
+        <strong>PondProof</strong> · Aquaculture Incident Assurance <span class="muted">by PondIQ</span>
         <div class="xs dim">Note: Demonstration thresholds (4.0–5.2 mg/L) and simulated physics are illustrative and require site-specific engineering validation before live farm deployment.</div>
       </div>
       <div class="flex gap-2">
         <a href="./simulator/" class="btn btn-sm">Open Simulator</a>
-        <a href="./app/" class="btn btn-primary btn-sm">Open Operations App</a>
+        <a href="./app/" class="btn btn-sm">Operations App (Sign-in Required)</a>
       </div>
     </div>
   </footer>
 
   <script src="./assets/config.js"></script>
   <script src="./assets/shared.js"></script>
+  <script src="./assets/pilot-intake.js" defer></script>
   <script>
     initThemeToggle();
-    (async () => {
-      const pill = document.getElementById("backend-pill");
-      const preview = document.getElementById("hero-pond-preview");
-      const online = await checkBackendAvailable();
-      if (!online) {
-        pill.textContent = "Static Preview Mode";
-        pill.className = "badge badge-accent";
-        return;
-      }
-      pill.textContent = "Live SQLite Backend Connected";
-      pill.className = "badge badge-normal";
-      try {
-        const res = await fetch("/api/overview");
-        if (!res.ok) return;
-        const data = await res.json();
-        preview.innerHTML = data.ponds
-          .map((p) => {
-            const doStr = p.current_do === null || p.fault_active ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
-            const badgeCls = riskBadgeClass(p.current_risk);
-            const dot = p.current_risk === "Critical" ? `<span class="pulse-dot live"></span>` : "";
-            const aerator = p.fault_active
-              ? `<span class="xs" style="color:var(--fault)">Interlock Hold ${p.aerator_commanded ? "ON" : "OFF"}</span>`
-              : p.aerator_commanded
-              ? `<span class="xs" style="color:var(--accent-bright)">Aerator ON</span>`
-              : `<span class="xs muted">Aerator OFF</span>`;
-            return `<div class="mini-pond-row">
-              <strong>${p.code} ${p.name}</strong>
-              <span class="mono tabular">${doStr}</span>
-              <span class="badge ${badgeCls}">${dot}${p.current_risk}</span>
-              ${aerator}
-            </div>`;
-          })
-          .join("");
-      } catch {}
-    })();
+    // The public landing-page preview is intentionally static and synthetic.
+    // Tenant-scoped farm data is available only through the authenticated Operations App.
   </script>
 </body>
 </html>

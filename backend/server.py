@@ -11,19 +11,23 @@ import io
 import json
 import logging
 import mimetypes
+import math
 import os
 import re
 import secrets
 import sqlite3
 import threading
 import time
+from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
-from backend.control_logic import evaluate_pond_control
+from backend.control_logic import ValidationResult, evaluate_pond_control
+from backend.sensors import ObservationError, normalize_observation_payload
 from backend.database import (
     DEFAULT_DB_PATH,
     ROLE_PERMISSIONS,
@@ -44,8 +48,41 @@ class RequestBodyTooLarge(ValueError):
     pass
 
 
+def _configured_csp_connect_sources() -> list[str]:
+    """Resolve only the configured API origin plus the local hardware bridge."""
+    sources = ["'self'", "http://127.0.0.1:8766"]
+    config_path = DOCS_DIR / "assets" / "config.js"
+    configured = []
+    if config_path.is_file():
+        match = re.search(r"apiBaseUrl\s*:\s*['\"]([^'\"]+)['\"]", config_path.read_text(encoding="utf-8"))
+        if match:
+            configured.append(match.group(1).strip())
+    configured.extend(
+        origin.strip()
+        for origin in os.environ.get("PONDIQ_CSP_CONNECT_ORIGINS", "").split(",")
+        if origin.strip()
+    )
+    for raw in configured:
+        parsed = urlparse(raw)
+        if (
+            parsed.scheme not in {"https", "http"}
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            continue
+        if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            continue
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in sources:
+            sources.append(origin)
+    return sources
+
+
 def build_content_security_policy(html_content: str) -> str:
-    """Allow only same-origin scripts and hashes of this document's inline scripts."""
+    """Hash this document's inline scripts and allow only configured network origins."""
     script_hashes = []
     for attributes, body in re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html_content, re.IGNORECASE):
         if re.search(r"\bsrc\s*=", attributes, re.IGNORECASE) or not body.strip():
@@ -53,19 +90,105 @@ def build_content_security_policy(html_content: str) -> str:
         digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
         script_hashes.append("'sha256-" + digest + "'")
     script_sources = " ".join(["'self'", *script_hashes])
+    connect_sources = " ".join(_configured_csp_connect_sources())
     return (
         "default-src 'self'; "
         + "script-src " + script_sources + "; "
+        + "script-src-attr 'none'; "
         + "style-src 'self' 'unsafe-inline'; "
-        + "img-src 'self' data:; "
+        + "img-src 'self' data: blob:; "
         + "font-src 'self' data:; "
-        + "connect-src 'self'; "
+        + "connect-src " + connect_sources + "; "
         + "media-src 'self'; "
         + "object-src 'none'; "
         + "base-uri 'self'; "
         + "frame-ancestors 'none'; "
-        + "form-action 'self'"
+        + "form-action 'self'; "
+        + "frame-src 'none'; "
+        + "manifest-src 'self'"
     )
+
+def normalize_manual_reading(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Whitelist a human-entered reading; caller must supply the authenticated actor."""
+    pond_id = str(payload.get("pond_id") or "").strip()
+    method = str(payload.get("measurement_method") or "").strip().upper()
+    allowed_methods = {"HANDHELD_DO_METER", "COLORIMETRIC_TEST_KIT", "LAB_RESULT", "OTHER"}
+    if not pond_id or len(pond_id) > 128:
+        return 400, {"error": "A valid pond_id is required"}
+    if method not in allowed_methods:
+        return 400, {"error": "Choose how the dissolved-oxygen value was measured"}
+    raw_do = payload.get("do_mg_l")
+    if isinstance(raw_do, bool) or raw_do in (None, ""):
+        return 400, {"error": "DO reading is required in mg/L"}
+    try:
+        do_value = float(raw_do)
+    except (TypeError, ValueError):
+        return 400, {"error": "DO reading must be a number"}
+    if not math.isfinite(do_value) or not 0 <= do_value <= 20:
+        return 400, {"error": "DO reading must be within the supported 0–20 mg/L validation range"}
+
+    normalized: dict[str, Any] = {
+        "pond_id": pond_id,
+        "do_mg_l": do_value,
+        "unit": "mg/L",
+        "measurement_method": method,
+        "source": "MANUAL_FIELD_ENTRY",
+    }
+    for field, bounds in (("temp_c", (5, 45)), ("ph", (4, 10.5)), ("tds_ppm", (0, 5000))):
+        raw = payload.get(field)
+        if raw in (None, ""):
+            continue
+        if isinstance(raw, bool):
+            return 400, {"error": f"{field} must be numeric"}
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return 400, {"error": f"{field} must be numeric"}
+        if not math.isfinite(value) or not bounds[0] <= value <= bounds[1]:
+            return 400, {"error": f"{field} is outside its supported validation range"}
+        normalized[field] = value
+    note = str(payload.get("measurement_note") or "").strip()
+    if len(note) > 500:
+        return 400, {"error": "measurement_note must be 500 characters or fewer"}
+    if note:
+        normalized["measurement_note"] = note
+    observed_at = payload.get("observed_at")
+    if observed_at:
+        try:
+            parsed = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
+        except ValueError:
+            return 400, {"error": "observed_at must be a valid ISO-8601 timestamp"}
+        if parsed.tzinfo is None:
+            return 400, {"error": "observed_at must include a timezone"}
+        normalized["observed_at"] = parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    # No device_id, fault flag, mode or manual aerator target is forwarded.
+    return 200, normalized
+
+
+def submit_pilot_enquiry(app: "PondIQApp", payload: dict[str, Any], client_ip: str) -> tuple[int, dict[str, Any]]:
+    """Rate-limit and save a consented intake without retaining the deletion token."""
+    # Honeypot: return a generic acknowledgement without storing bot submissions.
+    if str(payload.get("website") or "").strip():
+        return 202, {"ok": True, "status": "RECEIVED"}
+    contact_fingerprint = hashlib.sha256(
+        (str(payload.get("phone") or "") + "|" + str(payload.get("email") or "").lower()).encode("utf-8")
+    ).hexdigest()[:32]
+    try:
+        allowed, retry_after, _reservation = app.login_limiter.check(
+            client_ip, "pilot-intake:" + contact_fingerprint
+        )
+    except RateLimitUnavailable:
+        return 503, {"error": "Enquiry protection is temporarily unavailable. Please try again later."}
+    if not allowed:
+        return 429, {"error": "Too many enquiry attempts. Please try again later.", "retry_after_seconds": retry_after}
+    deletion_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(deletion_token.encode("utf-8")).hexdigest()
+    status, result = app.create_pilot_enquiry(payload, token_hash)
+    if status == 201:
+        result["deletion_token"] = deletion_token
+        result["retention_days"] = 90
+    return status, result
+
 
 class RateLimitUnavailable(RuntimeError):
     """Raised when the configured shared login limiter cannot be reached."""
@@ -202,7 +325,18 @@ class PondIQApp:
 
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         self.db_path = str(db_path)
-        self.demo_reset_enabled = os.environ.get("PONDIQ_ENV", "development").strip().lower() != "production"
+        environment = os.environ.get("PONDIQ_ENV", "development").strip().lower()
+        self.environment = environment
+        self.demo_reset_enabled = environment != "production"
+        # PondIQ's first commercial release is read-only. The legacy command
+        # workflow remains available in development for simulator demonstrations,
+        # but production actuation requires an explicit commissioning opt-in.
+        configured_actuation = os.environ.get("PONDIQ_ENABLE_ACTUATION")
+        self.actuation_enabled = (
+            configured_actuation.strip().lower() == "true"
+            if configured_actuation is not None
+            else environment != "production"
+        )
         self.lock = threading.RLock()
         redis_url = os.environ.get("PONDIQ_REDIS_URL", "").strip()
         if redis_url:
@@ -417,6 +551,44 @@ class PondIQApp:
             self.conn.commit()
             return cursor.rowcount > 0
 
+    def change_own_password(
+        self, user: dict[str, Any], current_password: str, new_password: str, current_token: str
+    ) -> tuple[int, dict[str, Any]]:
+        """Change the authenticated user's password and revoke every other session."""
+        if not current_password:
+            return 400, {"error": "Current password is required"}
+        if len(new_password) < 12 or len(new_password) > 200:
+            return 400, {"error": "New password must be 12–200 characters"}
+        if current_password == new_password:
+            return 400, {"error": "New password must differ from the current password"}
+        token_hash = hashlib.sha256(current_token.encode("utf-8")).hexdigest()
+        with self.lock, self.conn:
+            row = self.conn.execute(
+                "SELECT id, password_hash, active FROM users WHERE id = ?", (user["id"],)
+            ).fetchone()
+            if not row or not row["active"] or not verify_password(current_password, row["password_hash"]):
+                return 403, {"error": "Current password is incorrect"}
+            now = utc_now_iso()
+            self.conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (hash_password(new_password), user["id"]),
+            )
+            revoked = self.conn.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token != ?",
+                (user["id"], token_hash),
+            ).rowcount
+            append_audit(
+                self.conn,
+                "ACCOUNT_PASSWORD_CHANGED",
+                actor_name=user["display_name"],
+                actor_role=user["role"],
+                summary=f"Password changed for account {user['username']}; other active sessions revoked",
+                details={"revoked_other_sessions": int(revoked)},
+                farm_id=user["farm_id"],
+                actor_user_id=user["id"],
+            )
+            return 200, {"ok": True, "revoked_other_sessions": int(revoked), "changed_at": now}
+
     def list_users(self, farm_id: str) -> list[dict[str, Any]]:
         with self.lock:
             rows = self.conn.execute(
@@ -474,6 +646,7 @@ class PondIQApp:
                 summary=f"Created {role} account {username} for farm {farm_id}",
                 details={"user_id": user_id, "farm_id": farm_id, "role": role},
                 farm_id=farm_id,
+                actor_user_id=actor["id"],
             )
             self.conn.commit()
             return 201, {"user": {"id": user_id, "username": username, "display_name": display_name, "role": role, "active": 1}}
@@ -509,6 +682,7 @@ class PondIQApp:
                 summary=f"Changed farm membership role to {role}",
                 details={"user_id": user_id, "farm_id": farm_id, "role": role},
                 farm_id=farm_id,
+                actor_user_id=actor["id"],
             )
             self.conn.commit()
             return 200, {"ok": True, "user_id": user_id, "role": role}
@@ -534,6 +708,10 @@ class PondIQApp:
                 "DELETE FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
                 (farm_id, user_id),
             )
+            # Membership removal is a security boundary change. Revoke every active
+            # session so an old token cannot keep another tenant context or revive
+            # if this membership is later re-created.
+            self.conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
             append_audit(
                 self.conn,
                 "MEMBERSHIP_REMOVED",
@@ -542,11 +720,14 @@ class PondIQApp:
                 summary=f"Removed user {user_id} from farm {farm_id}",
                 details={"user_id": user_id, "farm_id": farm_id},
                 farm_id=farm_id,
+                actor_user_id=actor["id"],
             )
             self.conn.commit()
             return 200, {"ok": True}
 
-    def get_overview(self, farm_id: Optional[str] = None) -> dict[str, Any]:
+    def get_overview(
+        self, farm_id: Optional[str] = None, permissions: Optional[list[str] | set[str]] = None
+    ) -> dict[str, Any]:
         with self.lock:
             if farm_id is None:
                 default_farm = self.conn.execute(
@@ -570,7 +751,11 @@ class PondIQApp:
                         """
                         SELECT id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm, valid,
                                validation_reason, risk_status, aerator_commanded,
-                               aerator_feedback, source, recorded_at
+                               aerator_feedback, source, recorded_at, observed_at,
+                               received_at, observed_at_source, measurement_unit,
+                               quality_status, quality_flags, calibration_status,
+                               sequence_id, payload_sha256, measurement_method,
+                               recorded_by_user_id, measurement_note
                         FROM readings
                         WHERE pond_id = ?
                         ORDER BY id DESC
@@ -580,6 +765,21 @@ class PondIQApp:
                     ).fetchall()
                 )
                 p["recent_readings"] = list(reversed(recent))
+                latest_accepted = self.conn.execute(
+                    """SELECT id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm, valid,
+                              validation_reason, risk_status, aerator_commanded,
+                              aerator_feedback, source, recorded_at, observed_at,
+                              received_at, observed_at_source, measurement_unit,
+                              quality_status, quality_flags, calibration_status,
+                              sequence_id, payload_sha256, measurement_method,
+                              recorded_by_user_id, measurement_note
+                       FROM readings
+                       WHERE pond_id = ? AND quality_status != 'OUT_OF_ORDER'
+                       ORDER BY observed_at DESC, id DESC
+                       LIMIT 1""",
+                    (p["id"],),
+                ).fetchone()
+                p["latest_accepted_reading"] = dict(latest_accepted) if latest_accepted else None
 
             alerts = self._rows_to_dicts(
                 self.conn.execute(
@@ -601,6 +801,7 @@ class PondIQApp:
                     """
                     SELECT d.id, d.pond_id, d.hardware_id, d.device_type, d.protocol,
                            d.firmware_version, d.status, d.last_heartbeat, d.created_at,
+                           d.sensor_vendor, d.sensor_model, d.sensor_serial, d.sensor_interface,
                            CASE WHEN COALESCE(d.api_key_hash, '') != '' THEN 'ACTIVE' ELSE 'REVOKED' END AS credential_status,
                            p.code AS pond_code, p.name AS pond_name
                     FROM devices d
@@ -670,8 +871,9 @@ class PondIQApp:
             open_alerts = sum(1 for a in alerts if a["status"] == "OPEN")
             acked_alerts = sum(1 for a in alerts if a["status"] == "ACKNOWLEDGED")
 
-            return {
+            overview = {
                 "farm": farm,
+                "capabilities": {"actuation_enabled": self.actuation_enabled, "telemetry_mode": "CONTROL_ENABLED" if self.actuation_enabled else "READ_ONLY"},
                 "summary": {
                     "total_ponds": len(ponds),
                     "risk_counts": counts,
@@ -690,33 +892,172 @@ class PondIQApp:
                 "commands": commands,
                 "audit_logs": audit_logs,
             }
+            if permissions is not None and "view_devices" not in permissions:
+                # Device inventory and calibration evidence are a distinct
+                # permission surface; hiding the tab is not an API boundary.
+                overview["devices"] = []
+                overview["calibrations"] = []
+            return overview
 
     def ingest_telemetry(
         self,
         payload: dict[str, Any],
         actor_name: str,
         actor_role: str,
+        actor_user_id: Optional[str] = None,
+        actor_device_id: Optional[str] = None,
     ) -> tuple[int, dict[str, Any]]:
+        canonical_observation = "schema_version" in payload
+        if canonical_observation:
+            try:
+                payload = normalize_observation_payload(payload)
+            except ObservationError as exc:
+                return 400, {"error": str(exc)}
         pond_id = payload.get("pond_id")
         if not pond_id:
             return 400, {"error": "pond_id is required"}
+        raw_hash = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest()
 
-        with self.lock:
-            pond_row = self.conn.execute(
-                "SELECT * FROM ponds WHERE id = ? OR code = ?", (pond_id, pond_id)
-            ).fetchone()
+        with self.lock, self.conn:
+            if not getattr(self.conn, "is_postgres", False):
+                # Serialize SQLite writers before reading the pond's accepted timestamp.
+                self.conn.execute("BEGIN IMMEDIATE")
+            pond_query = "SELECT * FROM ponds WHERE id = ? OR code = ?"
+            if getattr(self.conn, "is_postgres", False):
+                # Serialize independent API workers updating the same pond in PostgreSQL.
+                pond_query += " FOR UPDATE"
+            pond_row = self.conn.execute(pond_query, (pond_id, pond_id)).fetchone()
             if not pond_row:
                 return 404, {"error": f"Pond '{pond_id}' not found"}
             pond = dict(pond_row)
 
             do_mg_l = payload.get("do_mg_l")
             temp_c = payload.get("temp_c", pond["current_temp"])
+            salinity_ppt = payload.get("salinity_ppt")
             ph = payload.get("ph", pond["current_ph"])
             tds_ppm = payload.get("tds_ppm", pond["current_tds"])
-            fault_injected = bool(payload.get("fault_injected", False))
-            source = str(payload.get("source") or "API_INGEST")
+            sensor_quality = str(payload.get("sensor_quality") or "UNSPECIFIED").upper()
+            fault_injected = bool(payload.get("fault_injected", False) or sensor_quality == "BAD")
+            source = str(payload.get("source") or "API_INGEST")[:64]
+            if source == "ESP32_EMULATOR_SIM" and self.environment == "production":
+                return 403, {"error": "Synthetic emulator telemetry is disabled in production", "code": "SYNTHETIC_SOURCE_DISABLED"}
             mode = str(payload.get("mode") or pond["mode"]).upper()
             manual_target = payload.get("manual_aerator_on")
+            unit = str(payload.get("unit") or "mg/L").strip()
+            if unit.lower() not in ("mg/l", "mg·l-1", "mg l-1"):
+                return 400, {"error": "DO unit must be mg/L; convert explicitly at the source adapter"}
+            sequence_id = payload.get("sequence_id")
+            if sequence_id is not None:
+                sequence_id = str(sequence_id).strip()
+                if not sequence_id or len(sequence_id) > 128:
+                    return 400, {"error": "sequence_id must contain 1–128 characters"}
+            received_at = utc_now_iso()
+            observed_input = payload.get("observed_at")
+            observed_at_source = "SOURCE_SUPPLIED" if observed_input else "SERVER_RECEIVED_FALLBACK"
+            if observed_input:
+                try:
+                    observed_dt = datetime.fromisoformat(str(observed_input).replace("Z", "+00:00"))
+                    if observed_dt.tzinfo is None:
+                        return 400, {"error": "observed_at must include a timezone"}
+                    observed_dt = observed_dt.astimezone(timezone.utc)
+                    received_dt = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
+                    if (observed_dt - received_dt).total_seconds() > 30:
+                        return 400, {"error": "observed_at cannot be more than 30 seconds in the future"}
+                    observed_at = observed_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+                except (TypeError, ValueError):
+                    return 400, {"error": "observed_at must be a valid ISO-8601 timestamp"}
+            else:
+                observed_at = received_at
+            received_dt = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
+            observed_dt = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+            age_seconds = max(0.0, (received_dt - observed_dt).total_seconds())
+            requested_device_id = payload.get("device_id")
+            if requested_device_id:
+                device_row = self.conn.execute(
+                    "SELECT id, pond_id, sensor_vendor, sensor_model, sensor_serial, sensor_interface FROM devices WHERE id = ?",
+                    (requested_device_id,),
+                ).fetchone()
+                if not device_row or device_row["pond_id"] != pond["id"]:
+                    return 404, {"error": "Device not found for this pond"}
+            elif source in {"MANUAL_FIELD_ENTRY", "ESP32_EMULATOR_SIM"}:
+                # Human-entered and emulator observations are not readings from a
+                # registered physical probe; never borrow another device identity.
+                device_row = None
+            else:
+                if canonical_observation:
+                    return 400, {"error": "device_id is required for canonical sensor observations"}
+                device_row = self.conn.execute(
+                    "SELECT id, pond_id, sensor_vendor, sensor_model, sensor_serial, sensor_interface FROM devices WHERE pond_id = ? LIMIT 1",
+                    (pond["id"],),
+                ).fetchone()
+            device_id = requested_device_id or (device_row["id"] if device_row else None)
+            if canonical_observation and not device_row:
+                return 404, {"error": "A registered device is required for canonical sensor observations"}
+            if canonical_observation and device_row:
+                identity = {
+                    "sensor_vendor": payload.get("sensor_vendor"),
+                    "sensor_model": payload.get("sensor_model"),
+                    "sensor_serial": payload.get("sensor_serial"),
+                    "sensor_interface": payload.get("sensor_interface"),
+                }
+                for field, incoming in identity.items():
+                    stored = device_row[field]
+                    if stored and incoming and stored != incoming:
+                        return 409, {"error": f"{field} does not match the registered sensor identity"}
+            if sequence_id and device_id:
+                duplicate = self.conn.execute(
+                    "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
+                    (device_id, sequence_id),
+                ).fetchone()
+                if duplicate:
+                    if duplicate["payload_sha256"] and duplicate["payload_sha256"] != raw_hash:
+                        return 409, {
+                            "error": "sequence_id was already used with a different telemetry payload",
+                            "code": "SEQUENCE_REUSE_CONFLICT",
+                        }
+                    return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
+
+            if canonical_observation and device_row:
+                self.conn.execute(
+                    """UPDATE devices SET
+                        sensor_vendor = COALESCE(sensor_vendor, ?),
+                        sensor_model = COALESCE(sensor_model, ?),
+                        sensor_serial = COALESCE(sensor_serial, ?),
+                        sensor_interface = COALESCE(sensor_interface, ?)
+                    WHERE id = ?""",
+                    (identity["sensor_vendor"], identity["sensor_model"], identity["sensor_serial"],
+                     identity["sensor_interface"], device_id),
+                )
+
+            # Pond state is shared by its devices, so order observations at pond scope.
+            # Retain delayed packets as evidence without moving operational state backwards.
+            latest_observation = self.conn.execute(
+                """SELECT observed_at FROM readings
+                   WHERE pond_id = ? AND quality_status != 'OUT_OF_ORDER'
+                   ORDER BY observed_at DESC, id DESC LIMIT 1""",
+                (pond["id"],),
+            ).fetchone()
+            out_of_order = False
+            if latest_observation and latest_observation["observed_at"]:
+                latest_dt = datetime.fromisoformat(
+                    str(latest_observation["observed_at"]).replace("Z", "+00:00")
+                ).astimezone(timezone.utc)
+                out_of_order = observed_dt < latest_dt
+
+            measurement_method = str(payload.get("measurement_method") or "UNSPECIFIED").strip().upper()[:48]
+            measurement_note = str(payload.get("measurement_note") or "").strip()
+            if len(measurement_note) > 500:
+                return 400, {"error": "measurement_note must be 500 characters or fewer"}
+            if source == "MANUAL_FIELD_ENTRY" and measurement_method not in {
+                "HANDHELD_DO_METER", "COLORIMETRIC_TEST_KIT", "LAB_RESULT", "OTHER"
+            }:
+                return 400, {"error": "A valid manual measurement method is required"}
+            if source == "ESP32_EMULATOR_SIM":
+                measurement_method = "SYNTHETIC_EMULATOR"
+            elif source in {"WEB_SIMULATOR", "BROWSER_SIMULATOR"}:
+                measurement_method = "BROWSER_SIMULATOR"
 
             decision = evaluate_pond_control(
                 do_mg_l=do_mg_l,
@@ -729,95 +1070,192 @@ class PondIQApp:
                 ph=ph,
                 tds_ppm=tds_ppm,
                 fault_injected=fault_injected,
+                stale_seconds=age_seconds,
             )
 
-            now = utc_now_iso()
+            now = received_at
             prev_cmd = bool(pond["aerator_commanded"])
+            read_only_observation = source in {"MANUAL_FIELD_ENTRY", "ESP32_EMULATOR_SIM"}
+            if not self.actuation_enabled or read_only_observation:
+                decision = replace(
+                    decision,
+                    aerator_command=prev_cmd,
+                    decision_reason=(
+                        "Operator observation: risk classified; no equipment command issued"
+                        if source == "MANUAL_FIELD_ENTRY"
+                        else "Monitoring-only release: risk classified; no aerator command issued"
+                    ),
+                    interlock_active=False,
+                )
+            if out_of_order:
+                decision = replace(
+                    decision,
+                    risk_status=pond["current_risk"],
+                    aerator_command=prev_cmd,
+                    decision_reason="Out-of-order observation retained for history; excluded from operational state",
+                    interlock_active=False,
+                    validation=ValidationResult(False, "OUT_OF_ORDER", ("OUT_OF_ORDER",)),
+                )
             new_cmd = decision.aerator_command
             feedback = "UNVERIFIED"  # Software command only; no independent actuator feedback is connected.
             ec_us_cm = round(float(tds_ppm) * 1.54, 1) if tds_ppm is not None else None
 
             # Accumulate small runtime increment when aerator is running
-            add_hours = round(1.0 / 60.0, 4) if new_cmd else 0.0
+            add_hours = round(1.0 / 60.0, 4) if (new_cmd and self.actuation_enabled and not read_only_observation) else 0.0
             new_runtime = round(float(pond["runtime_hours"]) + add_hours, 3)
             new_energy = round(new_runtime * float(pond["aerator_kw"]), 2)
 
-            device_row = self.conn.execute(
-                "SELECT id FROM devices WHERE pond_id = ? LIMIT 1", (pond["id"],)
-            ).fetchone()
-            device_id = payload.get("device_id") or (device_row["id"] if device_row else None)
-
-            if device_id:
+            if device_id and not out_of_order:
                 self.conn.execute(
                     "UPDATE devices SET status = ?, last_heartbeat = ? WHERE id = ?",
                     ("FAULT" if not decision.validation.valid else "ONLINE", now, device_id),
                 )
 
-            self.conn.execute(
-                """
-                UPDATE ponds
-                SET mode = ?,
-                    aerator_commanded = ?,
-                    aerator_feedback = ?,
-                    runtime_hours = ?,
-                    energy_kwh = ?,
-                    current_do = ?,
-                    current_temp = ?,
-                    current_ph = ?,
-                    current_tds = ?,
-                    current_risk = ?,
-                    fault_active = ?,
-                    fault_reason = ?,
-                    last_reading_at = ?,
-                    updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    decision.mode,
-                    1 if new_cmd else 0,
-                    feedback,
-                    new_runtime,
-                    new_energy,
-                    float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else (None if fault_injected else do_mg_l),
-                    temp_c,
-                    ph,
-                    tds_ppm,
-                    decision.risk_status,
-                    0 if decision.validation.valid else 1,
-                    decision.validation.reason,
-                    now,
-                    now,
-                    pond["id"],
-                ),
+            synthetic_source = (
+                "SIM" in source.upper() or "DEMO" in source.upper()
+                or (str(device_id or "").startswith("dev-esp32-0") and source.upper() == "EDGE_ESP32")
             )
-
-            self.conn.execute(
-                """
+            quality_status = (
+                "OUT_OF_ORDER" if out_of_order
+                else ("STALE" if age_seconds > 180
+                else ("INVALID" if not decision.validation.valid
+                      else ("SYNTHETIC" if synthetic_source
+                            else ("DELAYED" if age_seconds > 30 else "LIVE_UNVERIFIED"))))
+            )
+            quality_flags = list(decision.validation.flags)
+            if out_of_order:
+                quality_flags.append("OUT_OF_ORDER")
+            if sensor_quality == "BAD":
+                quality_flags.append("SENSOR_QUALITY_BAD")
+            elif sensor_quality == "UNCERTAIN":
+                quality_flags.append("SENSOR_QUALITY_UNCERTAIN")
+            elif sensor_quality == "UNSPECIFIED":
+                quality_flags.append("SENSOR_QUALITY_UNSPECIFIED")
+            if synthetic_source:
+                quality_flags.append("SYNTHETIC_SOURCE")
+            if observed_at_source == "SERVER_RECEIVED_FALLBACK":
+                quality_flags.append("OBSERVED_TIME_NOT_SUPPLIED")
+            calibration = self.conn.execute(
+                """SELECT verification_status, expires_at FROM calibrations
+                   WHERE device_id = ? AND lower(parameter) LIKE ?
+                   ORDER BY calibrated_at DESC, id DESC LIMIT 1""",
+                (device_id, "%do%"),
+            ).fetchone() if device_id else None
+            calibration_status = "UNKNOWN"
+            if synthetic_source:
+                calibration_status = "SYNTHETIC"
+            elif calibration:
+                expiry = calibration["expires_at"]
+                not_expired = True
+                if expiry:
+                    try:
+                        expiry_dt = datetime.fromisoformat(str(expiry).replace("Z", "+00:00"))
+                        not_expired = expiry_dt.tzinfo is not None and expiry_dt >= datetime.now(timezone.utc)
+                    except ValueError:
+                        not_expired = False
+                if calibration["verification_status"] == "SYNTHETIC":
+                    calibration_status = "SYNTHETIC"
+                elif calibration["verification_status"] == "VERIFIED":
+                    calibration_status = "VERIFIED" if not_expired else "EXPIRED"
+                else:
+                    calibration_status = "RECORDED_UNVERIFIED"
+            insert_sql = """
                 INSERT INTO readings (
                     pond_id, device_id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm,
                     valid, validation_reason, risk_status, aerator_commanded,
-                    aerator_feedback, source, recorded_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+                    aerator_feedback, source, recorded_at, observed_at, received_at,
+                    observed_at_source, measurement_unit, quality_status, quality_flags,
+                    calibration_status, sequence_id, payload_sha256, salinity_ppt,
+                    measurement_method, recorded_by_user_id, measurement_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, sequence_id) DO NOTHING
+            """
+            cursor = self.conn.execute(
+                insert_sql,
                 (
-                    pond["id"],
-                    device_id,
-                    do_mg_l,
-                    temp_c,
-                    ph,
-                    tds_ppm,
-                    ec_us_cm,
-                    1 if decision.validation.valid else 0,
-                    decision.validation.reason,
-                    decision.risk_status,
-                    1 if new_cmd else 0,
-                    feedback,
-                    source,
-                    now,
+                    pond["id"], device_id, do_mg_l, temp_c, ph, tds_ppm, ec_us_cm,
+                    1 if decision.validation.valid else 0, decision.validation.reason,
+                    decision.risk_status, 1 if new_cmd else 0, feedback, source, now,
+                    observed_at, received_at, observed_at_source, "mg/L", quality_status,
+                    json.dumps(quality_flags), calibration_status, sequence_id, raw_hash, salinity_ppt,
+                    measurement_method, actor_user_id, measurement_note or None,
                 ),
             )
+            if sequence_id and device_id and cursor.rowcount == 0:
+                duplicate = self.conn.execute(
+                    "SELECT * FROM readings WHERE device_id = ? AND sequence_id = ?",
+                    (device_id, sequence_id),
+                ).fetchone()
+                if duplicate and duplicate["payload_sha256"] and duplicate["payload_sha256"] != raw_hash:
+                    return 409, {
+                        "error": "sequence_id was already used with a different telemetry payload",
+                        "code": "SEQUENCE_REUSE_CONFLICT",
+                    }
+                if duplicate:
+                    return 200, {"duplicate": True, "reading": dict(duplicate), "pond": pond}
+                raise RuntimeError("Telemetry sequence conflict occurred but the original reading could not be loaded")
 
-            if new_cmd != prev_cmd:
+            if not out_of_order and read_only_observation:
+                # These sources can update observation/risk context only. They must
+                # never alter equipment state, runtime, energy, mode or physical-fault state.
+                self.conn.execute(
+                    """
+                    UPDATE ponds
+                    SET current_do = ?, current_temp = ?, current_ph = ?, current_tds = ?,
+                        current_risk = ?, last_reading_at = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else None,
+                        temp_c,
+                        ph,
+                        tds_ppm,
+                        decision.risk_status,
+                        observed_at,
+                        now,
+                        pond["id"],
+                    ),
+                )
+            elif not out_of_order:
+                self.conn.execute(
+                    """
+                    UPDATE ponds
+                    SET mode = ?,
+                        aerator_commanded = ?,
+                        aerator_feedback = ?,
+                        runtime_hours = ?,
+                        energy_kwh = ?,
+                        current_do = ?,
+                        current_temp = ?,
+                        current_ph = ?,
+                        current_tds = ?,
+                        current_risk = ?,
+                        fault_active = ?,
+                        fault_reason = ?,
+                        last_reading_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        decision.mode,
+                        1 if new_cmd else 0,
+                        feedback,
+                        new_runtime,
+                        new_energy,
+                        float(do_mg_l) if (do_mg_l is not None and decision.validation.valid) else (None if fault_injected else do_mg_l),
+                        temp_c,
+                        ph,
+                        tds_ppm,
+                        decision.risk_status,
+                        0 if decision.validation.valid else 1,
+                        decision.validation.reason,
+                        observed_at,
+                        now,
+                        pond["id"],
+                    ),
+                )
+
+            if not out_of_order and new_cmd != prev_cmd:
                 self.conn.execute(
                     """
                     INSERT INTO commands (pond_id, requested_by, mode, target_state, feedback_state, reason, created_at, confirmed_at)
@@ -843,9 +1281,30 @@ class PondIQApp:
                     pond_id=pond["id"],
                     details={"reason": decision.decision_reason, "feedback": feedback},
                     created_at=now,
+                    actor_user_id=actor_user_id,
+                    actor_device_id=actor_device_id,
                 )
 
-            if decision.interlock_active and not pond["fault_active"]:
+            if not out_of_order and source in {"MANUAL_FIELD_ENTRY", "ESP32_EMULATOR_SIM"}:
+                append_audit(
+                    self.conn,
+                    "MANUAL_READING_RECORDED" if source == "MANUAL_FIELD_ENTRY" else "SYNTHETIC_EMULATOR_READING",
+                    actor_name,
+                    actor_role,
+                    f"{pond['code']} observation recorded ({quality_status}) via {measurement_method}",
+                    pond_id=pond["id"],
+                    details={
+                        "measurement_method": measurement_method,
+                        "quality_status": quality_status,
+                        "observed_at": observed_at,
+                        "measurement_note_present": bool(measurement_note),
+                    },
+                    created_at=now,
+                    actor_user_id=actor_user_id,
+                    actor_device_id=actor_device_id,
+                )
+
+            if not out_of_order and decision.interlock_active and not pond["fault_active"]:
                 append_audit(
                     self.conn,
                     "FAULT_INTERLOCK_HOLD",
@@ -855,10 +1314,12 @@ class PondIQApp:
                     pond_id=pond["id"],
                     details=decision.to_dict(),
                     created_at=now,
+                    actor_user_id=actor_user_id,
+                    actor_device_id=actor_device_id,
                 )
 
             created_alert = None
-            if decision.risk_status in ("Critical", "Warning", "Fault"):
+            if not out_of_order and decision.risk_status in ("Critical", "Warning", "Fault"):
                 existing = self.conn.execute(
                     """
                     SELECT id FROM alerts
@@ -897,6 +1358,8 @@ class PondIQApp:
                         pond_id=pond["id"],
                         details={"alert_id": created_alert, "do_mg_l": do_mg_l},
                         created_at=now,
+                        actor_user_id=actor_user_id,
+                        actor_device_id=actor_device_id,
                     )
 
             self.conn.commit()
@@ -906,13 +1369,35 @@ class PondIQApp:
             return 200, {
                 "pond": updated_pond,
                 "decision": decision.to_dict(),
+                "reading": {
+                    "do_mg_l": do_mg_l,
+                    "unit": "mg/L",
+                    "observed_at": observed_at,
+                    "received_at": received_at,
+                    "observed_at_source": observed_at_source,
+                    "quality_status": quality_status,
+                    "quality_flags": quality_flags,
+                    "calibration_status": calibration_status,
+                    "measurement_method": measurement_method,
+                    "recorded_by_user_id": actor_user_id,
+                    "measurement_note": measurement_note or None,
+                    "sequence_id": sequence_id,
+                    "payload_sha256": raw_hash,
+                },
+                "duplicate": False,
+                "out_of_order": out_of_order,
                 "alert_created_id": created_alert,
             }
 
     def command_pond(
         self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        if not self.actuation_enabled:
+            return 403, {
+                "error": "PondIQ is in read-only monitoring mode; actuation is disabled",
+                "code": "ACTUATION_DISABLED",
+            }
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
             if not row:
                 return 404, {"error": "Pond not found"}
@@ -975,6 +1460,7 @@ class PondIQApp:
                 pond_id=pond_id,
                 details=decision.to_dict(),
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone())
@@ -983,7 +1469,7 @@ class PondIQApp:
     def configure_pond(
         self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
             if not row:
                 return 404, {"error": "Pond not found"}
@@ -1019,6 +1505,7 @@ class PondIQApp:
                 pond_id=pond_id,
                 details=payload,
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone())
@@ -1046,12 +1533,13 @@ class PondIQApp:
                 },
                 actor_name=user["display_name"],
                 actor_role=user["role"],
+                actor_user_id=user["id"],
             )
 
     def acknowledge_alert(
         self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
             if not row:
                 return 404, {"error": "Alert not found"}
@@ -1078,32 +1566,101 @@ class PondIQApp:
                 pond_id=alert["pond_id"],
                 details={"alert_id": alert_id, "note": note},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
             return 200, {"alert": updated}
 
-    def verify_recovery(
+    def record_corrective_action(
         self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        with self.lock:
+        action = str(payload.get("action") or "").strip()
+        if not action:
+            return 400, {"error": "Corrective action description is required"}
+        if len(action) > 2000:
+            return 400, {"error": "Corrective action description must be 2000 characters or fewer"}
+        with self.lock, self.conn:
             row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
             if not row:
                 return 404, {"error": "Alert not found"}
             alert = dict(row)
-            pond = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (alert["pond_id"],)).fetchone())
+            if alert["status"] == "OPEN":
+                return 409, {"error": "Acknowledge the alert before recording a corrective action"}
+            if alert["status"] == "RESOLVED":
+                return 409, {"error": "Cannot add a corrective action after the alert is resolved"}
+            now = utc_now_iso()
+            append_audit(
+                self.conn,
+                "CORRECTIVE_ACTION_RECORDED",
+                user["display_name"],
+                user["role"],
+                f"Corrective action for alert #{alert_id} ({alert['title']}): {action}",
+                pond_id=alert["pond_id"],
+                details={"alert_id": alert_id, "action": action, "provenance": "OPERATOR_RECORDED"},
+                created_at=now,
+                actor_user_id=user["id"],
+            )
+            self.conn.commit()
+            return 201, {"action": action, "alert_id": alert_id, "recorded_at": now, "provenance": "OPERATOR_RECORDED"}
 
-            recovery_do = payload.get("recovery_do", pond["current_do"])
-            if pond["fault_active"] or recovery_do is None:
-                return 400, {"error": "Cannot verify recovery while sensor fault is active"}
-            if float(recovery_do) < 4.0 and not payload.get("force_verify", False):
+    def verify_recovery(
+        self, alert_id: int, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        with self.lock, self.conn:
+            row = self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Alert not found"}
+            alert = dict(row)
+            if alert["status"] == "OPEN":
+                return 409, {"error": "Acknowledge the alert before verifying recovery"}
+            if alert["status"] == "RESOLVED":
+                return 409, {"error": "Alert recovery has already been verified"}
+            if payload.get("force_verify"):
+                return 400, {"error": "Force verification is not supported; recovery must be proven by accepted telemetry"}
+
+            pond = dict(self.conn.execute("SELECT * FROM ponds WHERE id = ?", (alert["pond_id"],)).fetchone())
+            latest = self.conn.execute(
+                """SELECT do_mg_l, valid, quality_status, observed_at, received_at
+                   FROM readings WHERE pond_id = ? AND quality_status != 'OUT_OF_ORDER'
+                   ORDER BY observed_at DESC, id DESC LIMIT 1""",
+                (alert["pond_id"],),
+            ).fetchone()
+            if pond["fault_active"] or not latest or not latest["valid"] or latest["do_mg_l"] is None:
+                return 400, {"error": "Cannot verify recovery without a valid, fault-free accepted DO reading"}
+            if latest["quality_status"] in ("STALE", "INVALID", "OUT_OF_ORDER"):
+                return 400, {"error": "Latest DO telemetry is not eligible for recovery verification"}
+            try:
+                latest_observed = datetime.fromisoformat(str(latest["observed_at"]).replace("Z", "+00:00"))
+                alert_triggered = datetime.fromisoformat(str(alert["triggered_at"]).replace("Z", "+00:00"))
+                if latest_observed.tzinfo is None or alert_triggered.tzinfo is None:
+                    raise ValueError("timezone required")
+            except (TypeError, ValueError):
+                return 400, {"error": "Accepted reading or alert timestamp is invalid"}
+            if latest_observed < alert_triggered:
+                return 400, {"error": "A subsequent accepted DO reading is required before recovery can be verified"}
+
+            recovery_do = float(latest["do_mg_l"])
+            supplied_recovery_do = payload.get("recovery_do")
+            if supplied_recovery_do is not None:
+                try:
+                    supplied_recovery_do = float(supplied_recovery_do)
+                except (TypeError, ValueError, OverflowError):
+                    return 400, {"error": "recovery_do must match the latest accepted telemetry value"}
+                if not math.isfinite(supplied_recovery_do) or not math.isclose(supplied_recovery_do, recovery_do, abs_tol=0.01):
+                    return 409, {
+                        "error": "recovery_do does not match the latest accepted telemetry value",
+                        "code": "RECOVERY_READING_MISMATCH",
+                        "accepted_do_mg_l": recovery_do,
+                    }
+            if recovery_do < 4.0:
                 return 400, {
-                    "error": f"Current DO ({float(recovery_do):.2f} mg/L) is still below 4.0 mg/L. Confirm recovery after DO stabilizes or clear fault."
+                    "error": f"Latest accepted DO ({recovery_do:.2f} mg/L) is below the prototype recovery check of 4.0 mg/L"
                 }
 
             note = str(
                 payload.get("note")
-                or f"Recovery verified: DO stabilized at {float(recovery_do):.2f} mg/L and equipment confirmed."
+                or f"Subsequent accepted DO telemetry reached {recovery_do:.2f} mg/L; physical aerator feedback remains unverified."
             ).strip()
             now = utc_now_iso()
             self.conn.execute(
@@ -1129,6 +1686,7 @@ class PondIQApp:
                 pond_id=pond["id"],
                 details={"alert_id": alert_id, "recovery_do": float(recovery_do), "note": note},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             updated = dict(self.conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
@@ -1138,14 +1696,39 @@ class PondIQApp:
         self, payload: dict[str, Any], user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         device_id = payload.get("device_id")
-        parameter = str(payload.get("parameter") or "DO (mg/L)")
+        parameter = str(payload.get("parameter") or "DO (mg/L)").strip()
         ref_val = payload.get("reference_value")
         meas_val = payload.get("measured_value")
-        notes = str(payload.get("notes") or "")
+        notes = str(payload.get("notes") or "")[:2000]
+        method = str(payload.get("method") or "").strip()[:120] or None
+        reference_instrument_id = str(payload.get("reference_instrument_id") or "").strip()[:120] or None
+        evidence_ref = str(payload.get("evidence_ref") or "").strip()[:500] or None
+        uncertainty = payload.get("uncertainty_mg_l")
+        temperature_c = payload.get("temperature_c")
+        expires_at = payload.get("expires_at")
         if not device_id or ref_val is None or meas_val is None:
             return 400, {"error": "device_id, reference_value, and measured_value are required"}
-
-        with self.lock:
+        try:
+            ref_val = float(ref_val)
+            meas_val = float(meas_val)
+            if not math.isfinite(ref_val) or not math.isfinite(meas_val) or not 0 <= ref_val <= 30 or not 0 <= meas_val <= 30:
+                raise ValueError
+            if uncertainty is not None:
+                uncertainty = float(uncertainty)
+                if not math.isfinite(uncertainty) or uncertainty < 0 or uncertainty > 30:
+                    raise ValueError
+            if temperature_c is not None:
+                temperature_c = float(temperature_c)
+                if not math.isfinite(temperature_c) or not -5 <= temperature_c <= 60:
+                    raise ValueError
+            if expires_at:
+                expiry_dt = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+                if expiry_dt.tzinfo is None:
+                    raise ValueError
+                expires_at = expiry_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        except (TypeError, ValueError, OverflowError):
+            return 400, {"error": "Calibration values must be finite and in range; expiry must include a timezone"}
+        with self.lock, self.conn:
             dev = self.conn.execute("SELECT * FROM devices WHERE id = ?", (device_id,)).fetchone()
             if not dev:
                 return 404, {"error": "Device not found"}
@@ -1153,8 +1736,11 @@ class PondIQApp:
             now = utc_now_iso()
             cur = self.conn.execute(
                 """
-                INSERT INTO calibrations (device_id, pond_id, parameter, offset_value, reference_value, measured_value, performed_by, notes, calibrated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO calibrations (
+                    device_id, pond_id, parameter, offset_value, reference_value, measured_value,
+                    performed_by, notes, calibrated_at, method, reference_instrument_id,
+                    uncertainty_mg_l, temperature_c, expires_at, evidence_ref, verification_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECORDED_UNVERIFIED')
                 """,
                 (
                     device_id,
@@ -1166,6 +1752,12 @@ class PondIQApp:
                     user["display_name"],
                     notes,
                     now,
+                    method,
+                    reference_instrument_id,
+                    uncertainty,
+                    temperature_c,
+                    expires_at,
+                    evidence_ref,
                 ),
             )
             self.conn.execute(
@@ -1179,11 +1771,15 @@ class PondIQApp:
                 user["role"],
                 f"Calibrated {dev['hardware_id']} ({parameter}, offset {offset_val:+.3f})",
                 pond_id=dev["pond_id"],
-                details={"calibration_id": cur.lastrowid, "offset": offset_val, "notes": notes},
+                details={"calibration_id": cur.lastrowid, "offset": offset_val, "notes": notes,
+                         "verification_status": "RECORDED_UNVERIFIED", "reference_instrument_id": reference_instrument_id,
+                         "method": method, "evidence_ref": evidence_ref},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
-            return 201, {"id": cur.lastrowid, "offset_value": offset_val}
+            return 201, {"id": cur.lastrowid, "offset_value": offset_val,
+                         "verification_status": "RECORDED_UNVERIFIED"}
 
     def register_device(
         self, payload: dict[str, Any], user: dict[str, Any]
@@ -1196,7 +1792,7 @@ class PondIQApp:
         if not pond_id or not hardware_id:
             return 400, {"error": "pond_id and hardware_id are required"}
 
-        with self.lock:
+        with self.lock, self.conn:
             pond = self.conn.execute("SELECT * FROM ponds WHERE id = ?", (pond_id,)).fetchone()
             if not pond:
                 return 404, {"error": "Pond not found"}
@@ -1224,6 +1820,7 @@ class PondIQApp:
                 pond_id=pond_id,
                 details={"device_id": dev_id, "hardware_id": hardware_id},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             created = dict(self.conn.execute("SELECT * FROM devices WHERE id = ?", (dev_id,)).fetchone())
@@ -1235,7 +1832,7 @@ class PondIQApp:
         self, device_id: str, user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         """Replace a device credential and return the new high-entropy key once."""
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
             ).fetchone()
@@ -1256,6 +1853,7 @@ class PondIQApp:
                 pond_id=row["pond_id"],
                 details={"device_id": device_id, "hardware_id": row["hardware_id"]},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             return 200, {"device_id": device_id, "api_key_once": api_key}
@@ -1264,7 +1862,7 @@ class PondIQApp:
         self, device_id: str, user: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         """Revoke the active device credential without deleting device history."""
-        with self.lock:
+        with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT id, pond_id, hardware_id FROM devices WHERE id = ?", (device_id,)
             ).fetchone()
@@ -1284,6 +1882,7 @@ class PondIQApp:
                 pond_id=row["pond_id"],
                 details={"device_id": device_id, "hardware_id": row["hardware_id"]},
                 created_at=now,
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             return 200, {"device_id": device_id, "credential_status": "REVOKED"}
@@ -1298,7 +1897,7 @@ class PondIQApp:
         if not summary:
             return 400, {"error": "summary is required"}
 
-        with self.lock:
+        with self.lock, self.conn:
             now = utc_now_iso()
             cur = self.conn.execute(
                 """
@@ -1316,6 +1915,7 @@ class PondIQApp:
                 details={"handover_id": cur.lastrowid},
                 created_at=now,
                 farm_id=user["farm_id"],
+                actor_user_id=user["id"],
             )
             self.conn.commit()
             row = dict(
@@ -1370,6 +1970,120 @@ class PondIQApp:
                 p["energy_kwh"],
             ])
         return buf.getvalue()
+
+    def create_pilot_enquiry(self, payload: dict[str, Any], deletion_token_hash: str) -> tuple[int, dict[str, Any]]:
+        """Persist a minimal, consented prospect enquiry. Contact fields never enter logs."""
+        name = str(payload.get("contact_name") or "").strip()
+        phone = re.sub(r"\s+", " ", str(payload.get("phone") or "").strip()) or None
+        email = str(payload.get("email") or "").strip().lower() or None
+        preferred = str(payload.get("preferred_contact") or "").strip().upper()
+        district = str(payload.get("district") or "").strip()
+        farm_type = str(payload.get("farm_type") or "").strip().upper()
+        challenge = str(payload.get("biggest_challenge") or "").strip().upper()
+        notes = str(payload.get("notes") or "").strip() or None
+        try:
+            pond_count = int(payload.get("pond_count"))
+        except (TypeError, ValueError):
+            return 400, {"error": "pond_count must be a whole number from 1 to 250"}
+        districts = {"Mysuru", "Mandya", "Hassan", "Chamarajanagar", "Kodagu", "Other Karnataka district"}
+        farm_types = {"CARP_POND", "TILAPIA", "BIOFLOC", "HATCHERY", "FARM_POND", "OTHER"}
+        challenges = {"DO_MONITORING", "NIGHTTIME_OXYGEN", "AERATOR_ENERGY", "WATER_QUALITY", "MULTI_POND_RECORDS", "SHIFT_HANDOVER", "OTHER"}
+        if len(name) < 2 or len(name) > 120:
+            return 400, {"error": "contact_name must contain 2–120 characters"}
+        if not phone and not email:
+            return 400, {"error": "Provide a phone number or email address"}
+        if phone and (len(phone) > 32 or not re.fullmatch(r"[+0-9][0-9 ()-]{6,30}", phone)):
+            return 400, {"error": "Enter a valid phone number"}
+        if email and (len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)):
+            return 400, {"error": "Enter a valid email address"}
+        if preferred not in {"PHONE", "WHATSAPP", "EMAIL"} or (preferred in {"PHONE", "WHATSAPP"} and not phone) or (preferred == "EMAIL" and not email):
+            return 400, {"error": "Preferred contact method must match the contact details provided"}
+        if district not in districts or farm_type not in farm_types or challenge not in challenges:
+            return 400, {"error": "Select a valid district, farm type, and operational challenge"}
+        if not 1 <= pond_count <= 250:
+            return 400, {"error": "pond_count must be between 1 and 250"}
+        if notes and len(notes) > 800:
+            return 400, {"error": "notes must be 800 characters or fewer"}
+        if payload.get("consent") is not True:
+            return 400, {"error": "Explicit contact consent is required"}
+        if len(deletion_token_hash) != 64:
+            return 400, {"error": "Invalid deletion token"}
+
+        enquiry_id = "pi_" + secrets.token_hex(12)
+        created_at = utc_now_iso()
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        with self.lock, self.conn:
+            self.conn.execute("DELETE FROM pilot_enquiries WHERE created_at < ?", (cutoff,))
+            self.conn.execute(
+                """INSERT INTO pilot_enquiries (
+                    id, contact_name, phone, email, preferred_contact, district,
+                    farm_type, pond_count, biggest_challenge, notes, consent_at,
+                    created_at, status, deletion_token_hash
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', ?)""",
+                (enquiry_id, name, phone, email, preferred, district, farm_type,
+                 pond_count, challenge, notes, created_at, created_at, deletion_token_hash),
+            )
+        return 201, {"ok": True, "id": enquiry_id, "status": "NEW", "created_at": created_at}
+
+    def delete_pilot_enquiry(self, enquiry_id: str, deletion_token: str) -> tuple[int, dict[str, Any]]:
+        if not isinstance(deletion_token, str) or len(deletion_token) < 24 or len(deletion_token) > 128:
+            return 404, {"error": "Enquiry or deletion token not found"}
+        token_hash = hashlib.sha256(deletion_token.encode("utf-8")).hexdigest()
+        with self.lock, self.conn:
+            cursor = self.conn.execute(
+                "DELETE FROM pilot_enquiries WHERE id = ? AND deletion_token_hash = ?",
+                (enquiry_id, token_hash),
+            )
+            if cursor.rowcount != 1:
+                return 404, {"error": "Enquiry or deletion token not found"}
+        return 200, {"ok": True, "deleted": True}
+
+    def can_manage_pilot_enquiries(self, user: Optional[dict[str, Any]]) -> bool:
+        """Only the designated platform inbox owner may view global prospect PII."""
+        if not user or str(user.get("role") or "").lower() != "admin":
+            return False
+        if self.environment != "production":
+            return True
+        allowed_ids = {
+            value.strip()
+            for value in os.environ.get("PONDIQ_PILOT_ADMIN_USER_IDS", "").split(",")
+            if value.strip()
+        }
+        return bool(user.get("id") and user["id"] in allowed_ids)
+
+    def list_pilot_enquiries(self) -> list[dict[str, Any]]:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        with self.lock, self.conn:
+            self.conn.execute("DELETE FROM pilot_enquiries WHERE created_at < ?", (cutoff,))
+            rows = self.conn.execute(
+                """SELECT id, contact_name, phone, email, preferred_contact,
+                          district, farm_type, pond_count, biggest_challenge, notes,
+                          consent_at, created_at, status
+                   FROM pilot_enquiries ORDER BY created_at DESC LIMIT 200"""
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def update_pilot_enquiry_status(self, enquiry_id: str, status: str, user: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        normalized = str(status or "").strip().upper()
+        if normalized not in {"NEW", "CONTACTED", "QUALIFIED", "DECLINED"}:
+            return 400, {"error": "status must be NEW, CONTACTED, QUALIFIED, or DECLINED"}
+        with self.lock, self.conn:
+            row = self.conn.execute("SELECT status FROM pilot_enquiries WHERE id = ?", (enquiry_id,)).fetchone()
+            if not row:
+                return 404, {"error": "Pilot enquiry not found"}
+            previous = row["status"]
+            self.conn.execute("UPDATE pilot_enquiries SET status = ? WHERE id = ?", (normalized, enquiry_id))
+            append_audit(
+                self.conn,
+                "PILOT_ENQUIRY_STATUS_UPDATED",
+                user["display_name"],
+                user["role"],
+                f"Pilot enquiry {enquiry_id} status changed from {previous} to {normalized}",
+                farm_id=user["farm_id"],
+                actor_user_id=user["id"],
+                details={"enquiry_id": enquiry_id, "previous_status": previous, "status": normalized},
+            )
+        return 200, {"ok": True, "id": enquiry_id, "status": normalized}
 
     def reset_demo(self) -> dict[str, Any]:
         if not self.demo_reset_enabled:
@@ -1557,13 +2271,22 @@ def make_handler(app: PondIQApp):
                 user = self._require_permission("view_ponds")
                 if not user:
                     return
-                self._send_json(200, app.get_overview(user["farm_id"]))
+                self._send_json(200, app.get_overview(user["farm_id"], user["permissions"]))
                 return
             if path == "/api/users":
                 user = self._require_permission("manage_users")
                 if not user:
                     return
                 self._send_json(200, {"users": app.list_users(user["farm_id"]), "roles": sorted(ROLE_PERMISSIONS)})
+                return
+            if path == "/api/pilot-interest":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                if not app.can_manage_pilot_enquiries(user):
+                    self._send_json(403, {"error": "Pilot enquiries require the designated platform inbox administrator"})
+                    return
+                self._send_json(200, {"enquiries": app.list_pilot_enquiries()})
                 return
             if path == "/api/auth/me":
                 user = self._current_user()
@@ -1579,7 +2302,7 @@ def make_handler(app: PondIQApp):
                 qs = parse_qs(parsed.query)
                 fmt = qs.get("format", ["csv"])[0]
                 if fmt == "json":
-                    self._send_json(200, app.get_overview(user["farm_id"]))
+                    self._send_json(200, app.get_overview(user["farm_id"], user["permissions"]))
                 else:
                     csv_data = app.export_report_csv(user["farm_id"])
                     body = csv_data.encode("utf-8")
@@ -1596,6 +2319,14 @@ def make_handler(app: PondIQApp):
                 return
 
             self._serve_static(path)
+
+        def do_DELETE(self) -> None:
+            parts = [part for part in urlparse(self.path).path.split("/") if part]
+            if len(parts) == 3 and parts[0] == "api" and parts[1] == "pilot-interest":
+                status, result = app.delete_pilot_enquiry(parts[2], self.headers.get("X-Deletion-Token", ""))
+                self._send_json(status, result)
+                return
+            self._send_json(404, {"error": "Unknown endpoint"})
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
@@ -1678,6 +2409,30 @@ def make_handler(app: PondIQApp):
                 self._send_json(200, {"ok": True})
                 return
 
+            if path == "/api/readings/manual":
+                user = self._require_permission("record_readings")
+                if not user:
+                    return
+                status, observation = normalize_manual_reading(payload)
+                if status != 200:
+                    self._send_json(status, observation)
+                    return
+                if not app.user_can_access_pond(user, observation["pond_id"]):
+                    self._send_json(404, {"error": "Pond not found"})
+                    return
+                status, result = app.ingest_telemetry(
+                    observation,
+                    user["display_name"],
+                    user["role"],
+                    actor_user_id=user["id"],
+                )
+                self._send_json(status, result)
+                return
+
+            if path == "/api/pilot-interest":
+                status, result = submit_pilot_enquiry(app, payload, self._client_ip())
+                self._send_json(status, result)
+                return
             if path == "/api/telemetry":
                 device_key = self.headers.get("X-Device-Key") or payload.get("api_key")
                 device = app.authenticate_device(device_key)
@@ -1726,7 +2481,11 @@ def make_handler(app: PondIQApp):
                     if requested_device and not app.device_belongs_to_pond(str(requested_device), resolved_pond_id):
                         self._send_json(404, {"error": "Device not found for this pond"})
                         return
-                status, data = app.ingest_telemetry(payload, actor_name, actor_role)
+                status, data = app.ingest_telemetry(
+                    payload, actor_name, actor_role,
+                    actor_user_id=user["id"] if not device and user else None,
+                    actor_device_id=device["id"] if device else None,
+                )
                 self._send_json(status, data)
                 return
 
@@ -1777,6 +2536,16 @@ def make_handler(app: PondIQApp):
                 return
 
             parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "pilot-interest" and parts[3] == "status":
+                user = self._require_permission("manage_users")
+                if not user:
+                    return
+                if not app.can_manage_pilot_enquiries(user):
+                    self._send_json(403, {"error": "Pilot enquiries require the designated platform inbox administrator"})
+                    return
+                status, result = app.update_pilot_enquiry_status(parts[2], str(payload.get("status") or ""), user)
+                self._send_json(status, result)
+                return
             # /api/memberships/<user-id> — remove access to active farm only
             if len(parts) == 3 and parts[0] == "api" and parts[1] == "memberships":
                 user = self._require_permission("manage_users")
@@ -1860,6 +2629,16 @@ def make_handler(app: PondIQApp):
                     status, data = app.acknowledge_alert(alert_id, payload, user)
                     self._send_json(status, data)
                     return
+                if action == "corrective-action":
+                    user = self._require_permission("ack_alert")
+                    if not user:
+                        return
+                    if not app.user_can_access_alert(user, alert_id):
+                        self._send_json(404, {"error": "Alert not found"})
+                        return
+                    status, data = app.record_corrective_action(alert_id, payload, user)
+                    self._send_json(status, data)
+                    return
                 if action == "verify":
                     user = self._require_permission("verify_recovery")
                     if not user:
@@ -1893,8 +2672,27 @@ def make_handler(app: PondIQApp):
 
             mime, _ = mimetypes.guess_type(str(target))
             content = target.read_bytes()
+            # Local full-stack development serves the browser client and API
+            # from one origin. Keep the checked-in/deployed API origin intact;
+            # rewrite only this public config response for loopback requests.
+            if clean == "assets/config.js" and self.headers.get("Host", "").split(":", 1)[0] in {"127.0.0.1", "localhost"}:
+                config_text = content.decode("utf-8")
+                config_text = re.sub(
+                    r"(apiBaseUrl\s*:\s*)['\"][^'\"]*['\"]",
+                    r'\1""',
+                    config_text,
+                    count=1,
+                )
+                content = config_text.encode("utf-8")
             if (mime or "").startswith("text/html"):
                 self.response_csp = build_content_security_policy(content.decode("utf-8", errors="replace"))
+                # The local Hardware Lab may talk only to its loopback emulator bridge.
+                # Keep deployed pages same-origin and do not expose this allowance remotely.
+                if self.headers.get("Host", "").split(":", 1)[0] in {"127.0.0.1", "localhost"}:
+                    self.response_csp = self.response_csp.replace(
+                        "connect-src 'self';",
+                        "connect-src 'self' http://127.0.0.1:8766 http://localhost:8766;",
+                    )
             self.send_response(200)
             self.send_header("Content-Type", mime or "application/octet-stream")
             self.send_header("Content-Length", str(len(content)))

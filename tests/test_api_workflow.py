@@ -1,9 +1,12 @@
 import csv
+import hashlib
 import ipaddress
 import json
+import os
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 import urllib.error
 import urllib.request
@@ -11,7 +14,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from backend.server import PondIQApp, RateLimitUnavailable, make_handler
-from backend.database import append_audit, init_db
+from backend.database import append_audit, hash_device_api_key, hash_password, init_db
 
 
 class TestPondIQApiAndWorkflow(unittest.TestCase):
@@ -75,6 +78,33 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertIn("ip:198.51.100.55", self.app.login_limiter.attempts)
         self.assertNotIn("ip:203.0.113.8", self.app.login_limiter.attempts)
 
+    def test_session_token_is_hashed_expires_and_logout_revokes(self):
+        login = self.app.login("operator", "pondiq123")
+        self.assertIsNotNone(login)
+        token = login["token"]
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        stored = self.app.conn.execute(
+            "SELECT token, expires_at FROM sessions WHERE user_id='usr-operator' ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(stored["token"], token_hash)
+        self.assertNotEqual(stored["token"], token)
+        self.assertGreater(datetime.fromisoformat(stored["expires_at"]), datetime.now(timezone.utc))
+        self.assertIsNotNone(self.app.authenticate_token(token))
+
+        self.assertTrue(self.app.logout(token))
+        self.assertIsNone(self.app.authenticate_token(token))
+        self.assertFalse(self.app.logout(token))
+
+        expired_login = self.app.login("operator", "pondiq123")
+        expired_token = expired_login["token"]
+        expired_hash = hashlib.sha256(expired_token.encode("utf-8")).hexdigest()
+        self.app.conn.execute(
+            "UPDATE sessions SET expires_at='2000-01-01T00:00:00Z' WHERE token=?",
+            (expired_hash,),
+        )
+        self.app.conn.commit()
+        self.assertIsNone(self.app.authenticate_token(expired_token))
+
     def test_health_readiness_and_request_id_headers(self):
         req = urllib.request.Request(f"{self.base_url}/api/health/ready")
         with urllib.request.urlopen(req) as response:
@@ -101,12 +131,144 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         script_policy = csp.split("script-src ", 1)[1].split(";", 1)[0]
         self.assertNotIn("unsafe-inline", script_policy)
         self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("https://pondiq-api-gg5w.onrender.com", csp)
+        self.assertIn("http://127.0.0.1:8766", csp)
+
+
+    def test_manual_field_reading_is_tenant_scoped_audited_and_never_commands_hardware(self):
+        operator = self._login("operator")
+        before_commands = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        pond_before = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        status, result = self._request("POST", "/api/readings/manual", {
+            "pond_id": "pond-01", "do_mg_l": 3.25,
+            "measurement_method": "HANDHELD_DO_METER",
+            "measurement_note": "Morning handheld reading",
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["reading"]["quality_status"], "LIVE_UNVERIFIED")
+        self.assertEqual(result["reading"]["calibration_status"], "UNKNOWN")
+        self.assertEqual(result["reading"]["measurement_method"], "HANDHELD_DO_METER")
+        self.assertEqual(result["reading"]["recorded_by_user_id"], "usr-operator")
+        reading = self.app.conn.execute(
+            "SELECT source, measurement_method, recorded_by_user_id FROM readings WHERE id=(SELECT MAX(id) FROM readings WHERE pond_id='pond-01')"
+        ).fetchone()
+        self.assertEqual(dict(reading), {
+            "source": "MANUAL_FIELD_ENTRY",
+            "measurement_method": "HANDHELD_DO_METER",
+            "recorded_by_user_id": "usr-operator",
+        })
+        after_commands = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        self.assertEqual(after_commands, before_commands)
+        pond_after = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        for field in ("mode", "aerator_commanded", "aerator_feedback", "runtime_hours", "energy_kwh", "fault_active", "fault_reason"):
+            self.assertEqual(pond_after[field], pond_before[field], field)
+        audit = self.app.conn.execute(
+            "SELECT event_type, actor_user_id FROM audit_logs WHERE event_type='MANUAL_READING_RECORDED' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(audit["actor_user_id"], "usr-operator")
+        self.assertEqual(audit["event_type"], "MANUAL_READING_RECORDED")
+
+    def test_manual_field_reading_rejects_invalid_method_and_unauthorised_role(self):
+        operator = self._login("operator")
+        status, result = self._request("POST", "/api/readings/manual", {
+            "pond_id": "pond-01", "do_mg_l": 4.2, "measurement_method": "GUESSED"
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 400)
+        owner = self._login("owner")
+        status, result = self._request("POST", "/api/readings/manual", {
+            "pond_id": "pond-01", "do_mg_l": 4.2, "measurement_method": "HANDHELD_DO_METER"
+        }, {"Authorization": f"Bearer {owner}"})
+        self.assertEqual(status, 403)
+
+    def test_emulator_telemetry_is_synthetic_and_cannot_create_equipment_commands(self):
+        operator = self._login("operator")
+        before = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        status, result = self._request("POST", "/api/telemetry", {
+            "pond_id": "pond-02", "do_mg_l": 1.8, "source": "ESP32_EMULATOR_SIM",
+            "measurement_method": "SYNTHETIC_EMULATOR",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "sequence_id": "emu-test-0001",
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["reading"]["measurement_method"], "SYNTHETIC_EMULATOR")
+        self.assertEqual(result["reading"]["calibration_status"], "SYNTHETIC")
+        self.assertIn("SYNTHETIC_SOURCE", result["reading"]["quality_flags"])
+        after = self.app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+        self.assertEqual(after, before)
+
+
+    def test_synthetic_emulator_source_is_rejected_in_production(self):
+        operator = self._login("operator")
+        self.app.environment = "production"
+        status, result = self._request("POST", "/api/telemetry", {
+            "pond_id": "pond-01", "do_mg_l": 4.2,
+            "source": "ESP32_EMULATOR_SIM", "sequence_id": "prod-sim-reject-01",
+        }, {"Authorization": f"Bearer {operator}"})
+        self.assertEqual(status, 403)
+        self.assertEqual(result["code"], "SYNTHETIC_SOURCE_DISABLED")
+
+    def test_pilot_enquiry_requires_consent_is_admin_only_and_deletion_token_works(self):
+        payload = {
+            "contact_name": "Mysuru pond operator", "phone": "+91 98765 43210",
+            "preferred_contact": "WHATSAPP", "district": "Mysuru",
+            "farm_type": "CARP_POND", "pond_count": 2,
+            "biggest_challenge": "NIGHTTIME_OXYGEN", "consent": True,
+        }
+        no_consent = dict(payload, consent=False)
+        status, result = self._request("POST", "/api/pilot-interest", no_consent)
+        self.assertEqual(status, 400)
+        status, result = self._request("POST", "/api/pilot-interest", payload)
+        self.assertEqual(status, 201, result)
+        self.assertIn("deletion_token", result)
+        self.assertEqual(len(result["deletion_token"]), 43)
+        self.assertNotIn("deletion_token", {r["name"] for r in self.app.conn.execute("PRAGMA table_info(pilot_enquiries)")})
+        owner = self._login("owner")
+        status, _ = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {owner}"})
+        self.assertEqual(status, 403)
+        admin = self._login("admin")
+        status, inbox = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {admin}"})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(inbox["enquiries"]), 1)
+        enquiry_id = result["id"]
+        status, changed = self._request("POST", f"/api/pilot-interest/{enquiry_id}/status", {"status": "CONTACTED"}, {"Authorization": f"Bearer {admin}"})
+        self.assertEqual(status, 200)
+        self.assertEqual(changed["status"], "CONTACTED")
+        status, denied = self._request("DELETE", f"/api/pilot-interest/{enquiry_id}", headers={"X-Deletion-Token": "wrong-token-value-000000000000000"})
+        self.assertEqual(status, 404)
+        status, deleted = self._request("DELETE", f"/api/pilot-interest/{enquiry_id}", headers={"X-Deletion-Token": result["deletion_token"]})
+        self.assertEqual(status, 200)
+        self.assertTrue(deleted["deleted"])
+
+
+    def test_global_pilot_inbox_fails_closed_in_production_without_platform_allowlist(self):
+        admin = self._login("admin")
+        self.app.environment = "production"
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PONDIQ_PILOT_ADMIN_USER_IDS", None)
+            status, denied = self._request("GET", "/api/pilot-interest", headers={"Authorization": f"Bearer {admin}"})
+            self.assertEqual(status, 403)
+            self.assertIn("designated platform inbox administrator", denied["error"])
+        self.assertFalse(self.app.can_manage_pilot_enquiries({"id": "usr-other", "role": "admin"}))
+        with patch.dict(os.environ, {"PONDIQ_PILOT_ADMIN_USER_IDS": "usr-admin"}):
+            self.assertTrue(self.app.can_manage_pilot_enquiries({"id": "usr-admin", "role": "admin"}))
+            self.assertFalse(self.app.can_manage_pilot_enquiries({"id": "usr-admin", "role": "owner"}))
+
+    def test_pilot_honeypot_returns_generic_ack_without_storing_data(self):
+        before = self.app.conn.execute("SELECT COUNT(*) FROM pilot_enquiries").fetchone()[0]
+        status, result = self._request("POST", "/api/pilot-interest", {"website": "spam"})
+        self.assertEqual(status, 202)
+        self.assertNotIn("deletion_token", result)
+        after = self.app.conn.execute("SELECT COUNT(*) FROM pilot_enquiries").fetchone()[0]
+        self.assertEqual(after, before)
 
     def test_static_pages_served(self):
         for route in ["/", "/simulator/", "/app/", "/assets/styles.css", "/assets/shared.js"]:
             status, body = self._request("GET", route)
             self.assertEqual(status, 200, f"Failed serving {route}")
             self.assertTrue(len(body) > 100)
+        status, config = self._request("GET", "/assets/config.js")
+        self.assertEqual(status, 200)
+        self.assertIn('apiBaseUrl: ""', config, "Loopback development must use its same-origin API")
 
     def test_rbac_enforcement_across_roles(self):
         owner_tok = self._login("owner")
@@ -127,6 +289,401 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertIn("Broodstock Alpha", csv_text)
+
+    def test_web_simulator_synthetic_monitor_ack_recover_and_handover(self):
+        integrator_tok = self._login("integrator")
+        operator_tok = self._login("operator")
+        manager_tok = self._login("manager")
+        headers = {"Authorization": f"Bearer {integrator_tok}"}
+        observed_now = datetime.now(timezone.utc).isoformat()
+
+        # Browser simulator low-oxygen sample is persisted with explicit synthetic provenance.
+        status, low = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.3,
+             "temp_c": 29.0, "ph": 7.2, "tds_ppm": 350, "source": "WEB_SIMULATOR",
+             "observed_at": observed_now}, headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(low["decision"]["risk_status"], "Critical")
+        reading = self.app.conn.execute(
+            "SELECT quality_status, calibration_status, quality_flags FROM readings WHERE source = 'WEB_SIMULATOR' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(reading["quality_status"], "SYNTHETIC")
+        self.assertEqual(reading["calibration_status"], "SYNTHETIC")
+        self.assertIn("SYNTHETIC_SOURCE", reading["quality_flags"])
+        alert_id = low["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+
+        # The operator records acknowledgement/action context; premature recovery is rejected.
+        status, ack = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            {"note": "SIMULATION: operator acknowledged low-DO event; inspect simulated aeration response."},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(ack["alert"]["status"], "ACKNOWLEDGED")
+        status, action = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action",
+            {"action": "SIMULATED: enabled virtual aerator response and monitored DO trend."},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(action["provenance"], "OPERATOR_RECORDED")
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify",
+            {"note": "Premature simulated recovery check"},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 400)
+
+        # A subsequent fresh synthetic sample demonstrates recovery; no physical feedback is implied.
+        status, recovered = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 5.8,
+             "temp_c": 28.0, "ph": 7.3, "tds_ppm": 348, "source": "WEB_SIMULATOR",
+             "observed_at": datetime.now(timezone.utc).isoformat()}, headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(recovered["decision"]["risk_status"], "Normal")
+        self.assertEqual(recovered["pond"]["aerator_feedback"], "UNVERIFIED")
+        status, verified = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify",
+            {"note": "SIMULATION: subsequent synthetic DO reading recovered to 5.8 mg/L."},
+            {"Authorization": f"Bearer {operator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(verified["alert"]["status"], "RESOLVED")
+
+        status, handover = self._request(
+            "POST", "/api/handovers",
+            {"shift_name": "Simulation day-to-night", "incoming_user": "Incoming operator",
+             "priority_ponds": "Pond 01 synthetic recovery scenario",
+             "summary": "Synthetic low-DO event acknowledged and recovery verified from subsequent simulated telemetry."},
+            {"Authorization": f"Bearer {manager_tok}"},
+        )
+        self.assertEqual(status, 201)
+        audit_types = {row["event_type"] for row in self.app.conn.execute("SELECT event_type FROM audit_logs").fetchall()}
+        self.assertIn("ALERT_TRIGGERED", audit_types)
+        self.assertIn("ALERT_ACK", audit_types)
+        self.assertIn("CORRECTIVE_ACTION_RECORDED", audit_types)
+        action_log = self.app.conn.execute(
+            "SELECT summary, details_json FROM audit_logs WHERE event_type = 'CORRECTIVE_ACTION_RECORDED' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertIn("SIMULATED", action_log["summary"])
+        self.assertIn("OPERATOR_RECORDED", action_log["details_json"])
+        self.assertIn("RECOVERY_VERIFIED", audit_types)
+        self.assertIn("SHIFT_HANDOVER", audit_types)
+
+    def test_overview_preserves_latest_accepted_reading_after_out_of_order_history_fills_window(self):
+        token = self._login("integrator")
+        headers = {"Authorization": f"Bearer {token}"}
+        status, accepted = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.3,
+             "source": "API_HISTORY_WINDOW_TEST", "sequence_id": "api-overview-latest-accepted"},
+            headers,
+        )
+        self.assertEqual(status, 200)
+        old_anchor = datetime.now(timezone.utc) - timedelta(minutes=10)
+        for index in range(30):
+            observed_at = (old_anchor - timedelta(seconds=index)).isoformat().replace("+00:00", "Z")
+            status, rejected = self._request(
+                "POST", "/api/telemetry",
+                {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.0,
+                 "source": "API_HISTORY_WINDOW_TEST", "sequence_id": f"api-overview-out-of-order-{index}",
+                 "observed_at": observed_at},
+                headers,
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(rejected["out_of_order"])
+
+        status, overview = self._request("GET", "/api/overview", headers=headers)
+        self.assertEqual(status, 200)
+        pond = next(item for item in overview["ponds"] if item["id"] == "pond-01")
+        self.assertEqual(len(pond["recent_readings"]), 24)
+        self.assertTrue(all(row["quality_status"] == "OUT_OF_ORDER" for row in pond["recent_readings"]))
+        self.assertEqual(pond["current_do"], 6.3)
+        self.assertEqual(pond["latest_accepted_reading"]["do_mg_l"], 6.3)
+        self.assertEqual(pond["latest_accepted_reading"]["sequence_id"], "api-overview-latest-accepted")
+        self.assertEqual(pond["latest_accepted_reading"]["observed_at"], accepted["reading"]["observed_at"])
+
+    def test_legacy_overview_filters_device_inventory_by_active_role(self):
+        owner = self._login("owner")
+        technician = self._login("technician")
+        owner_status, owner_overview = self._request(
+            "GET", "/api/overview", headers={"Authorization": f"Bearer {owner}"},
+        )
+        technician_status, technician_overview = self._request(
+            "GET", "/api/overview", headers={"Authorization": f"Bearer {technician}"},
+        )
+        self.assertEqual(owner_status, 200)
+        self.assertEqual(owner_overview["devices"], [])
+        self.assertEqual(owner_overview["calibrations"], [])
+        self.assertEqual(technician_status, 200)
+        self.assertTrue(technician_overview["devices"])
+
+    def test_cross_farm_tenant_isolation_for_overview_telemetry_and_alerts(self):
+        farm_id = "farm-tenant-b"
+        pond_id = "pond-tenant-b-01"
+        device_id = "device-tenant-b-01"
+        device_key = "tenant-b-device-key-for-isolation-test"
+        now = datetime.now(timezone.utc).isoformat()
+
+        self.app.conn.execute(
+            "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (farm_id, "Tenant B Farm", "Test Location", "Mysuru", "Freshwater", now),
+        )
+        pond = dict(self.app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        pond.update({"id": pond_id, "farm_id": farm_id, "code": "TB-01", "name": "Tenant B Pond"})
+        pond_columns = list(pond)
+        self.app.conn.execute(
+            f"INSERT INTO ponds ({', '.join(pond_columns)}) VALUES ({', '.join('?' for _ in pond_columns)})",
+            tuple(pond[column] for column in pond_columns),
+        )
+        self.app.conn.execute(
+            """INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol,
+               firmware_version, status, last_heartbeat, api_key, api_key_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (device_id, pond_id, "TENANT-B-DEVICE-01", "DO_SENSOR", "HTTP", "test",
+             "ONLINE", None, "", hash_device_api_key(device_key), now),
+        )
+        user_id = "usr-tenant-b-operator"
+        self.app.conn.execute(
+            """INSERT INTO users (id, username, display_name, role, password_hash, active, created_at)
+               VALUES (?, ?, ?, ?, ?, 1, ?)""",
+            (user_id, "tenant_b_operator", "Tenant B Operator", "operator",
+             hash_password("pondiq123"), now),
+        )
+        self.app.conn.execute(
+            "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, ?, ?, ?)",
+            (user_id, farm_id, "operator", now),
+        )
+        self.app.conn.commit()
+
+        integrator_a = self._login("integrator")
+        operator_a = self._login("operator")
+        operator_b = self._login("tenant_b_operator")
+        headers_a = {"Authorization": f"Bearer {integrator_a}"}
+        headers_operator_a = {"Authorization": f"Bearer {operator_a}"}
+        headers_b = {"Authorization": f"Bearer {operator_b}"}
+
+        status, overview_a = self._request("GET", "/api/overview", headers=headers_a)
+        self.assertEqual(status, 200)
+        self.assertTrue(overview_a["ponds"])
+        self.assertTrue(all(item["farm_id"] == "farm-mysuru-01" for item in overview_a["ponds"]))
+        status, overview_b = self._request("GET", "/api/overview", headers=headers_b)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in overview_b["ponds"]], [pond_id])
+
+        # Neither authenticated tenant can ingest into the other tenant's pond.
+        status, _ = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": pond_id, "device_id": device_id, "do_mg_l": 6.0}, headers_a,
+        )
+        self.assertEqual(status, 404)
+        status, _ = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0}, headers_b,
+        )
+        self.assertEqual(status, 404)
+
+        # Tenant B's valid operator telemetry can create an alert, but tenant A cannot acknowledge it.
+        status, alert_result = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": pond_id, "device_id": device_id, "do_mg_l": 2.0,
+             "source": "TENANT_ISOLATION_TEST", "sequence_id": "tenant-b-low-do-1"},
+            headers_b,
+        )
+        self.assertEqual(status, 200)
+        alert_id = alert_result["alert_created_id"]
+        self.assertIsNotNone(alert_id)
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/acknowledge",
+            {"note": "Attempted cross-farm acknowledgement"}, headers_operator_a,
+        )
+        self.assertEqual(status, 404)
+
+        # A valid device key is still bound to its own tenant's pond.
+        status, _ = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.0},
+            {"X-Device-Key": device_key},
+        )
+        self.assertEqual(status, 403)
+
+    def test_recovery_verification_uses_accepted_reading_not_client_claim(self):
+        integrator = self._login("integrator")
+        operator = self._login("operator")
+        integrator_headers = {"Authorization": f"Bearer {integrator}"}
+        operator_headers = {"Authorization": f"Bearer {operator}"}
+        status, low = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.0,
+             "source": "RECOVERY_INTEGRITY_TEST", "sequence_id": "recovery-integrity-low"},
+            integrator_headers,
+        )
+        self.assertEqual(status, 200)
+        alert_id = low["alert_created_id"]
+
+        # An OPEN alert cannot be resolved, even if the caller invents a high DO value.
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"recovery_do": 9.0}, operator_headers,
+        )
+        self.assertEqual(status, 409)
+        self._request("POST", f"/api/alerts/{alert_id}/acknowledge", {"note": "Operator inspected pond"}, operator_headers)
+
+        status, mismatch = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"recovery_do": 9.0}, operator_headers,
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(mismatch["code"], "RECOVERY_READING_MISMATCH")
+        status, forced = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"force_verify": True}, operator_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(forced["error"].find("Force verification is not supported") >= 0, True)
+        self.assertEqual(self.app.conn.execute("SELECT status FROM alerts WHERE id = ?", (alert_id,)).fetchone()["status"], "ACKNOWLEDGED")
+
+        status, delayed_high = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 5.8,
+             "source": "RECOVERY_INTEGRITY_TEST", "sequence_id": "recovery-integrity-old-high",
+             "observed_at": "2020-01-01T00:00:00Z"},
+            integrator_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(delayed_high["out_of_order"])
+        status, blocked = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"note": "Rejected old sample cannot prove recovery"},
+            operator_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("Latest accepted DO", blocked["error"])
+
+        status, recovered = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 5.8,
+             "source": "RECOVERY_INTEGRITY_TEST", "sequence_id": "recovery-integrity-high"},
+            integrator_headers,
+        )
+        self.assertEqual(status, 200)
+        status, verified = self._request(
+            "POST", f"/api/alerts/{alert_id}/verify", {"note": "Subsequent accepted telemetry confirms recovery"},
+            operator_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(verified["alert"]["recovery_do"], 5.8)
+        self.assertEqual(verified["alert"]["status"], "RESOLVED")
+
+    def test_api_rejects_sequence_id_reuse_with_different_payload(self):
+        token = self._login("integrator")
+        headers = {"Authorization": f"Bearer {token}"}
+        payload = {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.1,
+                   "source": "API_SEQUENCE_TEST", "sequence_id": "api-sequence-conflict-1"}
+        status, accepted = self._request("POST", "/api/telemetry", payload, headers)
+        self.assertEqual(status, 200)
+        status, conflict = self._request(
+            "POST", "/api/telemetry", {**payload, "do_mg_l": 2.0}, headers
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["code"], "SEQUENCE_REUSE_CONFLICT")
+        status, overview = self._request("GET", "/api/overview", headers=headers)
+        self.assertEqual(status, 200)
+        pond = next(item for item in overview["ponds"] if item["id"] == "pond-01")
+        self.assertEqual(pond["current_do"], 6.1)
+        self.assertEqual(pond["last_reading_at"], accepted["reading"]["observed_at"])
+        self.assertEqual(self.app.conn.execute(
+            "SELECT COUNT(*) FROM readings WHERE sequence_id='api-sequence-conflict-1'"
+        ).fetchone()[0], 1)
+
+    def test_out_of_order_telemetry_is_exposed_without_changing_authenticated_overview_state(self):
+        token = self._login("integrator")
+        headers = {"Authorization": f"Bearer {token}"}
+        anchor = datetime.now(timezone.utc)
+        newer_at = (anchor + timedelta(seconds=10)).isoformat().replace("+00:00", "Z")
+        older_at = (anchor + timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
+        self.app.conn.execute(
+            """INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol,
+               firmware_version, status, last_heartbeat, api_key, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("dev-esp32-01-alt-api", "pond-01", "TEST-ALT-API-01", "DO_SENSOR", "HTTP",
+             "test", "ONLINE", None, "", datetime.now(timezone.utc).isoformat()),
+        )
+        self.app.conn.commit()
+
+        status, accepted = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.3,
+             "source": "API_ORDER_TEST", "observed_at": newer_at, "sequence_id": "api-order-newer"},
+            headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(accepted["out_of_order"])
+
+        status, rejected = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01-alt-api", "do_mg_l": 2.0,
+             "source": "API_ORDER_TEST", "observed_at": older_at, "sequence_id": "api-order-older"},
+            headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(rejected["out_of_order"])
+        self.assertEqual(rejected["reading"]["quality_status"], "OUT_OF_ORDER")
+
+        status, overview = self._request("GET", "/api/overview", headers=headers)
+        self.assertEqual(status, 200)
+        pond = next(item for item in overview["ponds"] if item["id"] == "pond-01")
+        self.assertEqual(pond["current_do"], 6.3)
+        self.assertEqual(pond["last_reading_at"], accepted["reading"]["observed_at"])
+        self.assertEqual(pond["recent_readings"][-1]["quality_status"], "OUT_OF_ORDER")
+        self.assertTrue(any(
+            row["quality_status"] != "OUT_OF_ORDER" and row["do_mg_l"] == 6.3
+            for row in pond["recent_readings"]
+        ))
+
+    def test_corrective_action_requires_acknowledgement_and_nonempty_text(self):
+        integrator_tok = self._login("integrator")
+        operator_tok = self._login("operator")
+        status, low = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "do_mg_l": 2.2, "temp_c": 29.0, "source": "WEB_SIMULATOR"},
+            {"Authorization": f"Bearer {integrator_tok}"},
+        )
+        self.assertEqual(status, 200)
+        alert_id = low["alert_created_id"]
+        operator_headers = {"Authorization": f"Bearer {operator_tok}"}
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action", {"action": "SIMULATED: respond"}, operator_headers
+        )
+        self.assertEqual(status, 409)
+        self._request("POST", f"/api/alerts/{alert_id}/acknowledge", {"note": "SIMULATED: acknowledged"}, operator_headers)
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action", {"action": "   "}, operator_headers
+        )
+        self.assertEqual(status, 400)
+        status, _ = self._request(
+            "POST", f"/api/alerts/{alert_id}/corrective-action", {"action": "x" * 2001}, operator_headers
+        )
+        self.assertEqual(status, 400)
+
+    def test_web_simulator_stale_sample_is_persisted_as_stale_and_synthetic(self):
+        token = self._login("integrator")
+        status, result = self._request(
+            "POST", "/api/telemetry",
+            {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.4,
+             "temp_c": 29.0, "source": "WEB_SIMULATOR", "observed_at": "2020-01-01T00:00:00Z"},
+            {"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+        row = self.app.conn.execute(
+            "SELECT quality_status, quality_flags, observed_at_source FROM readings WHERE source = 'WEB_SIMULATOR' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(row["quality_status"], "STALE")
+        self.assertIn("SENSOR_STALE", row["quality_flags"])
+        self.assertIn("SYNTHETIC_SOURCE", row["quality_flags"])
+        self.assertEqual(row["observed_at_source"], "SOURCE_SUPPLIED")
+        self.assertEqual(result["pond"]["fault_active"], 1)
 
     def test_full_closed_loop_monitor_ack_recover_verify_audit(self):
         op_tok = self._login("operator")
@@ -242,6 +799,16 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         status, ov = self._request("GET", "/api/overview", headers={"Authorization": f"Bearer {mgr_tok}"})
         self.assertEqual(status, 200)
         event_types = {log["event_type"] for log in ov["audit_logs"]}
+        device_command_event = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='AERATOR_CMD' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertIsNone(device_command_event["actor_user_id"])
+        self.assertEqual(device_command_event["actor_device_id"], dev_res["device"]["id"])
+        operator_ack_event = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='ALERT_ACK' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(operator_ack_event["actor_user_id"], "usr-operator")
+        self.assertIsNone(operator_ack_event["actor_device_id"])
         for expected in [
             "DEVICE_REGISTERED",
             "AERATOR_CMD",
@@ -347,7 +914,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         legacy_path = Path(self.tmpdir.name) / "legacy_feedback.db"
         conn = init_db(legacy_path, seed=True)
         # Simulate a database created by the released v1 application before v2 existed.
-        conn.execute("DELETE FROM schema_migrations WHERE version = 2")
+        conn.execute("DELETE FROM schema_migrations WHERE version >= 2")
         conn.execute("PRAGMA user_version = 1")
         conn.execute("UPDATE ponds SET aerator_feedback = 'CONFIRMED_ON' WHERE id = 'pond-03'")
         conn.execute("UPDATE readings SET aerator_feedback = 'CONFIRMED_ON'")
@@ -389,6 +956,40 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(pond_row[2], "'+cmd|' /C calc'!A0")
         self.assertEqual(pond_row[3], "'\t@SUM(1,1)")
 
+    def test_calibration_audit_failure_rolls_back_measurement_record(self):
+        technician = self.app.login("technician", "pondiq123")["user"]
+        before = self.app.conn.execute("SELECT COUNT(*) FROM calibrations").fetchone()[0]
+        heartbeat = dict(self.app.conn.execute("SELECT status, last_heartbeat FROM devices WHERE id='dev-esp32-01'").fetchone())
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.app.record_calibration({"device_id": "dev-esp32-01", "reference_value": 8.0, "measured_value": 7.8}, technician)
+        self.assertEqual(self.app.conn.execute("SELECT COUNT(*) FROM calibrations").fetchone()[0], before)
+        self.assertEqual(dict(self.app.conn.execute("SELECT status, last_heartbeat FROM devices WHERE id='dev-esp32-01'").fetchone()), heartbeat)
+        self.assertFalse(self.app.conn.in_transaction)
+
+    def test_device_key_rotation_and_revocation_roll_back_when_audit_write_fails(self):
+        admin = self.app.login("admin", "pondiq123")["user"]
+        status, created = self.app.register_device(
+            {"pond_id": "pond-01", "hardware_id": "ROLLBACK-DEVICE-KEY-01"}, admin
+        )
+        self.assertEqual(status, 201)
+        device_id = created["device"]["id"]
+        original_key = created["api_key_once"]
+
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.app.rotate_device_key(device_id, admin)
+        self.assertIsNotNone(self.app.authenticate_device(original_key), "Failed rotation must preserve the old credential")
+        if hasattr(self.app.conn, "in_transaction"):
+            self.assertFalse(self.app.conn.in_transaction)
+
+        with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.app.revoke_device_key(device_id, admin)
+        self.assertIsNotNone(self.app.authenticate_device(original_key), "Failed revocation must preserve the active credential")
+        if hasattr(self.app.conn, "in_transaction"):
+            self.assertFalse(self.app.conn.in_transaction)
+
     def test_membership_creation_rolls_back_when_audit_write_fails(self):
         admin = self.app.login("admin", "pondiq123")["user"]
         with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
@@ -414,6 +1015,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
 
     def test_membership_removal_rolls_back_when_audit_write_fails(self):
         admin = self.app.login("admin", "pondiq123")["user"]
+        operator_session = self.app.login("operator", "pondiq123")["token"]
         with patch("backend.server.append_audit", side_effect=RuntimeError("audit unavailable")):
             with self.assertRaises(RuntimeError):
                 self.app.remove_farm_membership("farm-mysuru-01", "usr-operator", admin)
@@ -422,6 +1024,7 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             ("farm-mysuru-01", "usr-operator"),
         ).fetchone()
         self.assertIsNotNone(membership)
+        self.assertIsNotNone(self.app.authenticate_token(operator_session), "Failed membership removal must preserve the user's session")
 
     def test_audit_events_require_valid_farm_ownership(self):
         pond = self.app.conn.execute("SELECT id, farm_id FROM ponds LIMIT 1").fetchone()
@@ -455,6 +1058,40 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
             "SELECT farm_id FROM audit_logs WHERE summary = ?", ("valid farm event",)
         ).fetchone()
         self.assertEqual(saved["farm_id"], pond["farm_id"])
+
+        append_audit(
+            self.app.conn, "USER_ACTOR_TEST", "Karthik Gowda", "operator", "actor linked user event",
+            farm_id=pond["farm_id"], actor_user_id="usr-operator",
+        )
+        append_audit(
+            self.app.conn, "DEVICE_ACTOR_TEST", "PONDIQ-ESP32-01", "integrator", "actor linked device event",
+            pond_id=pond["id"], actor_device_id="dev-esp32-01",
+        )
+        with self.assertRaisesRegex(ValueError, "user actor must be a member"):
+            append_audit(
+                self.app.conn, "INVALID_USER_ACTOR", "Karthik Gowda", "operator", "cross-farm user actor",
+                farm_id="farm-other-test", actor_user_id="usr-operator",
+            )
+        with self.assertRaisesRegex(ValueError, "device actor must belong"):
+            append_audit(
+                self.app.conn, "INVALID_DEVICE_ACTOR", "PONDIQ-ESP32-01", "integrator", "cross-farm device actor",
+                farm_id="farm-other-test", actor_device_id="dev-esp32-01",
+            )
+        with self.assertRaisesRegex(ValueError, "both a user and device actor"):
+            append_audit(
+                self.app.conn, "AMBIGUOUS_ACTOR", "ambiguous", "integrator", "two actor identities",
+                farm_id=pond["farm_id"], actor_user_id="usr-operator", actor_device_id="dev-esp32-01",
+            )
+        user_actor = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='USER_ACTOR_TEST'"
+        ).fetchone()
+        self.assertEqual(user_actor["actor_user_id"], "usr-operator")
+        self.assertIsNone(user_actor["actor_device_id"])
+        device_actor = self.app.conn.execute(
+            "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='DEVICE_ACTOR_TEST'"
+        ).fetchone()
+        self.assertIsNone(device_actor["actor_user_id"])
+        self.assertEqual(device_actor["actor_device_id"], "dev-esp32-01")
 
 if __name__ == "__main__":
     unittest.main()

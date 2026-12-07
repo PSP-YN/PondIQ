@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import threading
 import unittest
+import uuid
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
-from backend.database import hash_device_api_key, init_db, migrate_device_api_keys
+from backend.database import SCHEMA_VERSION, hash_device_api_key, init_db, migrate_device_api_keys
 from backend.server import PondIQApp
 from backend.database import utc_now_iso
 
@@ -27,7 +32,25 @@ class TestPostgresPersistence(unittest.TestCase):
         migrations = self.connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
-        self.assertEqual([row["version"] for row in migrations], [1, 2])
+        self.assertEqual([row["version"] for row in migrations], list(range(1, SCHEMA_VERSION + 1)))
+        # Latest migrations persist site salinity, explicit audit actors, and dormant MFA state.
+        self.connection.execute("SELECT salinity_ppt FROM readings LIMIT 0")
+        self.connection.execute("SELECT actor_user_id, actor_device_id FROM audit_logs LIMIT 0")
+        self.connection.execute(
+            "SELECT secret_ciphertext, pending_secret_ciphertext, last_totp_step FROM user_mfa LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT token_hash, expires_at, consumed_at, failed_attempts FROM auth_challenges LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT user_id, code_hash, used_at FROM mfa_recovery_codes LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT measurement_method, recorded_by_user_id, measurement_note FROM readings LIMIT 0"
+        )
+        self.connection.execute(
+            "SELECT contact_name, consent_at, deletion_token_hash, status FROM pilot_enquiries LIMIT 0"
+        )
 
         farm = self.connection.execute(
             "SELECT id, name FROM farms WHERE id = ?",
@@ -89,7 +112,191 @@ class TestPostgresPersistence(unittest.TestCase):
         self.assertEqual(row["summary"], "PostgreSQL adapter integration test")
         self.connection.commit()
 
+    def test_telemetry_transaction_rolls_back_on_audit_failure(self):
+        app = PondIQApp(db_path=DATABASE_URL, seed=False)
+        app.actuation_enabled = False
+        sequence_id = "pg-rollback-" + os.urandom(8).hex()
+        try:
+            before = {
+                table: app.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in ("readings", "alerts", "commands", "audit_logs")
+            }
+            pond_before = dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+            with patch("backend.server.append_audit", side_effect=RuntimeError("postgres audit failure")):
+                with self.assertRaisesRegex(RuntimeError, "postgres audit failure"):
+                    app.ingest_telemetry(
+                        {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.0,
+                         "source": "POSTGRES_TRANSACTION_TEST", "sequence_id": sequence_id},
+                        "postgres-test", "integrator",
+                    )
+            self.assertEqual(dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone()), pond_before)
+            for table, count in before.items():
+                self.assertEqual(app.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], count)
+            self.assertEqual(app.conn.execute(
+                "SELECT COUNT(*) FROM readings WHERE sequence_id = ?", (sequence_id,)
+            ).fetchone()[0], 0)
+        finally:
+            app.close()
+
+    def test_postgres_rejects_sequence_reuse_with_different_payload(self):
+        app = PondIQApp(db_path=DATABASE_URL, seed=False)
+        app.actuation_enabled = False
+        sequence_id = "pg-sequence-conflict-" + uuid.uuid4().hex
+        try:
+            status, accepted = app.ingest_telemetry(
+                {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 6.1,
+                 "source": "POSTGRES_SEQUENCE_TEST", "sequence_id": sequence_id},
+                "postgres-test", "integrator",
+            )
+            self.assertEqual(status, 200)
+            pond_before = dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+            status, conflict = app.ingest_telemetry(
+                {"pond_id": "pond-01", "device_id": "dev-esp32-01", "do_mg_l": 2.0,
+                 "source": "POSTGRES_SEQUENCE_TEST", "sequence_id": sequence_id},
+                "postgres-test", "integrator",
+            )
+            self.assertEqual(status, 409)
+            self.assertEqual(conflict["code"], "SEQUENCE_REUSE_CONFLICT")
+            self.assertEqual(dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone()), pond_before)
+            stored = app.conn.execute(
+                "SELECT do_mg_l, payload_sha256 FROM readings WHERE device_id='dev-esp32-01' AND sequence_id = ?",
+                (sequence_id,),
+            ).fetchone()
+            self.assertEqual(stored["do_mg_l"], accepted["reading"]["do_mg_l"])
+            self.assertEqual(stored["payload_sha256"], accepted["reading"]["payload_sha256"])
+        finally:
+            app.close()
+
+    def test_concurrent_postgres_workers_serialize_same_pond_observations(self):
+        pond_id = "pg-order-" + uuid.uuid4().hex[:12]
+        code = "PG-" + uuid.uuid4().hex[:8]
+        source_pond = dict(self.connection.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+        source_pond.update({"id": pond_id, "code": code, "name": "Postgres ordering test pond"})
+        columns = list(source_pond)
+        self.connection.execute(
+            f"INSERT INTO ponds ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+            tuple(source_pond[column] for column in columns),
+        )
+        device_id = "pg-order-device-" + uuid.uuid4().hex[:10]
+        self.connection.execute(
+            """INSERT INTO devices (id, pond_id, hardware_id, device_type, protocol,
+               firmware_version, status, last_heartbeat, api_key, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (device_id, pond_id, "PG-" + uuid.uuid4().hex[:10], "DO_SENSOR", "HTTP",
+             "test", "ONLINE", None, "", utc_now_iso()),
+        )
+        self.connection.commit()
+
+        first = PondIQApp(db_path=DATABASE_URL, seed=False)
+        second = PondIQApp(db_path=DATABASE_URL, seed=False)
+        first.actuation_enabled = False
+        second.actuation_enabled = False
+        barrier = threading.Barrier(2)
+        errors = []
+        anchor = datetime.now(timezone.utc)
+        older_at = (anchor + timedelta(seconds=10)).isoformat().replace("+00:00", "Z")
+        newer_at = (anchor + timedelta(seconds=20)).isoformat().replace("+00:00", "Z")
+
+        def submit(app, value, observed_at, sequence_id):
+            try:
+                barrier.wait(timeout=5)
+                app.ingest_telemetry(
+                    {"pond_id": pond_id, "device_id": device_id, "do_mg_l": value,
+                     "source": "POSTGRES_CONCURRENCY_TEST", "observed_at": observed_at,
+                     "sequence_id": sequence_id},
+                    "postgres-concurrency", "integrator",
+                )
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=submit, args=(first, 2.0, older_at, "pg-order-old-" + uuid.uuid4().hex)),
+            threading.Thread(target=submit, args=(second, 6.4, newer_at, "pg-order-new-" + uuid.uuid4().hex)),
+        ]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=15)
+            self.assertFalse(any(thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+            pond = first.conn.execute("SELECT current_do, last_reading_at FROM ponds WHERE id = ?", (pond_id,)).fetchone()
+            self.assertEqual(pond["current_do"], 6.4)
+            expected_newer = newer_at.replace("+00:00", "Z").split(".")[0] + "Z"
+            self.assertEqual(pond["last_reading_at"], expected_newer)
+        finally:
+            first.close()
+            second.close()
+            self.connection.execute("DELETE FROM audit_logs WHERE pond_id = ?", (pond_id,))
+            self.connection.execute("DELETE FROM ponds WHERE id = ?", (pond_id,))
+            self.connection.commit()
+
+
+    def test_manual_reading_and_pilot_enquiry_roundtrip_on_postgres(self):
+        app = PondIQApp(db_path=DATABASE_URL, seed=False)
+        deletion_token = "postgres-pilot-delete-token-" + uuid.uuid4().hex
+        try:
+            login = app.login("operator", "pondiq123")
+            self.assertIsNotNone(login)
+            actor = app.authenticate_token(login["token"])
+            self.assertIsNotNone(actor)
+            before_commands = app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+            pond_before = dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+            status, result = app.ingest_telemetry(
+                {
+                    "pond_id": "pond-01",
+                    "do_mg_l": 6.25,
+                    "unit": "mg/L",
+                    "source": "MANUAL_FIELD_ENTRY",
+                    "measurement_method": "HANDHELD_DO_METER",
+                    "measurement_note": "PostgreSQL adapter integration test",
+                },
+                actor["display_name"], actor["role"], actor_user_id=actor["id"],
+            )
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["reading"]["quality_status"], "LIVE_UNVERIFIED")
+            self.assertEqual(result["reading"]["calibration_status"], "UNKNOWN")
+            self.assertEqual(result["reading"]["recorded_by_user_id"], actor["id"])
+            stored = app.conn.execute(
+                """SELECT device_id, source, measurement_method, recorded_by_user_id, measurement_note
+                   FROM readings WHERE id = (SELECT MAX(id) FROM readings WHERE pond_id='pond-01')"""
+            ).fetchone()
+            self.assertIsNone(stored["device_id"])
+            self.assertEqual(stored["source"], "MANUAL_FIELD_ENTRY")
+            self.assertEqual(stored["measurement_method"], "HANDHELD_DO_METER")
+            self.assertEqual(stored["recorded_by_user_id"], actor["id"])
+            self.assertEqual(stored["measurement_note"], "PostgreSQL adapter integration test")
+            self.assertEqual(app.conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0], before_commands)
+            pond_after = dict(app.conn.execute("SELECT * FROM ponds WHERE id='pond-01'").fetchone())
+            for field in ("mode", "aerator_commanded", "aerator_feedback", "runtime_hours", "energy_kwh", "fault_active", "fault_reason"):
+                self.assertEqual(pond_after[field], pond_before[field], field)
+
+            payload = {
+                "contact_name": "PostgreSQL pilot test",
+                "email": "postgres-pilot@example.test",
+                "preferred_contact": "EMAIL",
+                "district": "Mysuru",
+                "farm_type": "HATCHERY",
+                "pond_count": 2,
+                "biggest_challenge": "DO_MONITORING",
+                "consent": True,
+            }
+            token_hash = hashlib.sha256(deletion_token.encode("utf-8")).hexdigest()
+            status, enquiry = app.create_pilot_enquiry(payload, token_hash)
+            self.assertEqual(status, 201, enquiry)
+            self.assertEqual(enquiry["status"], "NEW")
+            rows = app.list_pilot_enquiries()
+            self.assertTrue(any(item["id"] == enquiry["id"] for item in rows))
+            status, deleted = app.delete_pilot_enquiry(enquiry["id"], deletion_token)
+            self.assertEqual(status, 200, deleted)
+            self.assertTrue(deleted["deleted"])
+            self.assertFalse(any(item["id"] == enquiry["id"] for item in app.list_pilot_enquiries()))
+        finally:
+            app.close()
+
     def test_device_credential_migration_uses_postgres_introspection(self):
+        device_id = "pg-device-test-" + uuid.uuid4().hex[:10]
+        hardware_id = "PG-DEVICE-TEST-" + uuid.uuid4().hex[:10]
         self.connection.execute(
             """
             INSERT INTO devices
@@ -98,9 +305,9 @@ class TestPostgresPersistence(unittest.TestCase):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                "pg-device-test",
+                device_id,
                 "pond-01",
-                "PG-DEVICE-TEST",
+                hardware_id,
                 "ESP32",
                 "HTTP",
                 "test",
@@ -113,7 +320,7 @@ class TestPostgresPersistence(unittest.TestCase):
         migrate_device_api_keys(self.connection)
         device = self.connection.execute(
             "SELECT api_key, api_key_hash FROM devices WHERE id = ?",
-            ("pg-device-test",),
+            (device_id,),
         ).fetchone()
         self.assertEqual(device["api_key"], "")
         self.assertEqual(

@@ -3,24 +3,122 @@
   "author": "PondIQ",
   "editor": "wokwi",
   "parts": [
-    { "type": "board-esp32-devkit-v1", "id": "esp", "top": -5, "left": 10, "attrs": {} },
-    { "type": "wokwi-potentiometer", "id": "doPot", "top": 35, "left": -150, "attrs": { "value": "2637" } },
-    { "type": "wokwi-led", "id": "aeratorLed", "top": -5, "left": 210, "attrs": { "color": "green" } },
-    { "type": "wokwi-resistor", "id": "res", "top": 35, "left": 160, "attrs": { "value": "220" } },
-    { "type": "wokwi-pushbutton", "id": "faultBtn", "top": 145, "left": 210, "attrs": { "color": "red", "xray": "1" } },
-    { "type": "wokwi-pushbutton", "id": "modeBtn", "top": 145, "left": 325, "attrs": { "color": "blue", "xray": "1" } }
+    {
+      "type": "board-esp32-s3-devkitc-1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "doPot",
+      "top": 55,
+      "left": -170,
+      "attrs": {
+        "value": "2637"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "aeratorLed",
+      "top": 10,
+      "left": 300,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "res",
+      "top": 55,
+      "left": 250,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "faultBtn",
+      "top": 185,
+      "left": 275,
+      "attrs": {
+        "color": "red",
+        "xray": "1"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "modeBtn",
+      "top": 185,
+      "left": 390,
+      "attrs": {
+        "color": "blue",
+        "xray": "1"
+      }
+    }
   ],
   "connections": [
-    [ "doPot:VCC", "esp:3V3", "red", [] ],
-    [ "doPot:GND", "esp:GND.1", "black", [] ],
-    [ "doPot:SIG", "esp:34", "green", [] ],
-    [ "esp:26", "res:1", "green", [] ],
-    [ "res:2", "aeratorLed:A", "green", [] ],
-    [ "aeratorLed:C", "esp:GND.2", "black", [] ],
-    [ "faultBtn:1.l", "esp:GND.2", "black", [] ],
-    [ "faultBtn:2.l", "esp:27", "blue", [] ],
-    [ "modeBtn:1.l", "esp:GND.2", "black", [] ],
-    [ "modeBtn:2.l", "esp:14", "blue", [] ]
+    [
+      "doPot:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "doPot:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "doPot:SIG",
+      "esp:4",
+      "green",
+      []
+    ],
+    [
+      "esp:18",
+      "res:1",
+      "green",
+      []
+    ],
+    [
+      "res:2",
+      "aeratorLed:A",
+      "green",
+      []
+    ],
+    [
+      "aeratorLed:C",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "faultBtn:1.l",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "faultBtn:2.l",
+      "esp:17",
+      "blue",
+      []
+    ],
+    [
+      "modeBtn:1.l",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "modeBtn:2.l",
+      "esp:16",
+      "blue",
+      []
+    ]
   ],
   "dependencies": {}
 }

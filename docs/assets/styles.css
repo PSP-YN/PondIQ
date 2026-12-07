@@ -500,3 +500,71 @@ tr:last-child td {
 .mb-1 { margin-bottom: 0.5rem; }
 .mb-2 { margin-bottom: 1rem; }
 .w-full { width: 100%; }
+
+
+/* UDI PondIQ field-instrument refresh — semantic tokens and restrained hierarchy */
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f6f2; --bg-elevated: #fbfdfb; --bg-card: #ffffff; --bg-card-hover: #f5faf6; --bg-input: #f7faf7;
+  --border: rgba(28,61,43,.14); --border-strong: rgba(22,112,73,.42);
+  --text: #17261d; --text-muted: #52665a; --text-dim: #718278;
+  --accent: #176b49; --accent-bright: #176b49; --accent-soft: rgba(23,107,73,.10); --cyan: #287f78;
+  --normal: #167348; --normal-soft: rgba(22,115,72,.10); --warning: #995b05; --warning-soft: rgba(217,145,30,.14);
+  --critical: #b42318; --critical-soft: rgba(180,35,24,.10); --fault: #8b3f24; --fault-soft: rgba(139,63,36,.11);
+  --shadow-sm: 0 1px 3px rgba(21,49,33,.05); --shadow-lg: 0 10px 28px rgba(21,49,33,.09);
+  --radius-sm: 9px; --radius-md: 14px; --radius-lg: 20px;
+  --font-sans: Inter, "Noto Sans Kannada", "Segoe UI", system-ui, sans-serif;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c1711; --bg-elevated: #12231a; --bg-card: #172a20; --bg-card-hover: #1c3527; --bg-input: #102017;
+  --border: rgba(185,214,192,.15); --border-strong: rgba(89,190,132,.42);
+  --text: #edf5ee; --text-muted: #b4c8b8; --text-dim: #809a87;
+  --accent: #3b9b68; --accent-bright: #69d394; --accent-soft: rgba(59,155,104,.16); --cyan: #5aa79d;
+  --normal: #50bd83; --normal-soft: rgba(80,189,131,.13); --warning: #e2a13e; --warning-soft: rgba(226,161,62,.14);
+  --critical: #ff7168; --critical-soft: rgba(255,113,104,.14); --fault: #d88962; --fault-soft: rgba(216,137,98,.14);
+  --shadow-sm: 0 1px 3px rgba(0,0,0,.18); --shadow-lg: 0 10px 28px rgba(0,0,0,.28);
+}
+body { background: var(--bg); color: var(--text); }
+.topbar { background: var(--bg-elevated); backdrop-filter: none; box-shadow: 0 1px 0 var(--border); }
+.topbar-inner { max-width: 1440px; padding: .72rem clamp(.9rem,2vw,1.6rem); }
+.brand-mark { background: var(--accent); color: #fff; box-shadow: none; border-radius: 11px; }
+.nav-link { min-height: 42px; display: inline-flex; align-items: center; }
+.nav-link.active { background: var(--accent-soft); color: var(--accent-bright); }
+.container { max-width: 1440px; }
+.card { box-shadow: none; border-radius: var(--radius-md); transition: border-color .16s ease, background .16s ease; }
+.card-interactive:hover { transform: none; }
+.btn { min-height: 44px; border-radius: 10px; box-shadow: none; }
+.btn-primary, .btn-primary:hover:not(:disabled) { background: var(--accent); color: #fff; border-color: var(--accent); filter: none; }
+.btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.eyebrow { background: transparent; border: 0; padding: 0; border-radius: 0; letter-spacing: .075em; }
+.badge { min-height: 26px; font-size: .77rem; }
+input, select, textarea { min-height: 44px; border-radius: 10px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid var(--accent-bright); outline-offset: 3px;
+}
+.hero { background: var(--bg-elevated) !important; }
+.hero-preview { background: var(--bg-card) !important; box-shadow: var(--shadow-sm); }
+.esp-board { background: var(--bg-elevated) !important; }
+.app-shell { gap: clamp(.8rem,1.5vw,1.25rem); }
+.sidebar, .sidebar .card { min-width: 0; }
+.sidebar .card { box-shadow: none; }
+.tab-bar { gap: .35rem; border-bottom-color: var(--border); }
+.tab-btn { min-height: 44px; border-radius: 9px; }
+.pond-row-card, .alert-card, .prototype-boundary { border-radius: 12px; }
+.footer { color: var(--text-muted); }
+@media (max-width: 760px) {
+  .topbar-inner { align-items: flex-start; }
+  .nav-links { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: .2rem; scrollbar-width: thin; }
+  .nav-actions { margin-left: auto; }
+  .container { padding-inline: .9rem; }
+  .section { padding-block: 2.4rem; }
+}
+@media (max-width: 420px) {
+  .brand-sub { max-width: 190px; }
+  .nav-actions { width: 100%; justify-content: flex-start; }
+  .nav-actions .btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

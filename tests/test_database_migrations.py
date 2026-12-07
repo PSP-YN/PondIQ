@@ -44,11 +44,182 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
             conn = init_db(path, seed=False)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+                audit_columns = database._table_columns(conn, "audit_logs")
+                self.assertIn("actor_user_id", audit_columns)
+                self.assertIn("actor_device_id", audit_columns)
+                audit_indexes = {
+                    row["name"] for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='audit_logs'"
+                    ).fetchall()
+                }
+                self.assertIn("idx_audit_actor_user", audit_indexes)
+                self.assertIn("idx_audit_actor_device", audit_indexes)
                 migrations = conn.execute(
                     "SELECT version, description FROM schema_migrations ORDER BY version"
                 ).fetchall()
                 self.assertEqual([row["version"] for row in migrations], list(range(1, SCHEMA_VERSION + 1)))
                 self.assertEqual(migrations[-1]["description"], database.MIGRATIONS[-1][1])
+            finally:
+                conn.close()
+
+    def test_existing_v3_database_upgrades_sensor_metadata_and_marks_seed_calibration_synthetic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "v3.db"
+            released_migrations = database.MIGRATIONS
+            with patch.object(database, "MIGRATIONS", released_migrations[:3]):
+                legacy = init_db(path, seed=False)
+                try:
+                    self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 3)
+                    columns = database._table_columns(legacy, "calibrations")
+                    self.assertNotIn("verification_status", columns)
+                    legacy.execute("PRAGMA foreign_keys = OFF")
+                    legacy.execute(
+                        """INSERT INTO calibrations (
+                            device_id, pond_id, parameter, offset_value, reference_value,
+                            measured_value, performed_by, notes, calibrated_at
+                        ) VALUES ('dev-esp32-01', 'pond-01', 'DO (mg/L)', 0.1, 8.0, 7.9,
+                                  'Seed technician', 'Legacy synthetic fixture', '2026-12-01T00:00:00Z')"""
+                    )
+                    legacy.commit()
+                finally:
+                    legacy.close()
+
+            upgraded = init_db(path, seed=False)
+            try:
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+                self.assertIn("salinity_ppt", database._table_columns(upgraded, "readings"))
+                self.assertIn("sensor_vendor", database._table_columns(upgraded, "devices"))
+                self.assertIn("evidence_ref", database._table_columns(upgraded, "calibrations"))
+                statuses = upgraded.execute(
+                    "SELECT DISTINCT verification_status FROM calibrations WHERE device_id LIKE 'dev-esp32-0%'"
+                ).fetchall()
+                self.assertEqual({row["verification_status"] for row in statuses}, {"SYNTHETIC"})
+            finally:
+                upgraded.close()
+
+    def test_existing_v5_audit_rows_upgrade_without_invented_actor_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "v5-audit.db"
+            released_migrations = database.MIGRATIONS
+            with patch.object(database, "MIGRATIONS", released_migrations[:5]):
+                legacy = init_db(path, seed=False)
+                try:
+                    legacy.execute(
+                        "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        ("farm-legacy-audit", "Legacy audit farm", "Test", "Test", "Freshwater", "2026-12-01T00:00:00Z"),
+                    )
+                    legacy.execute(
+                        """INSERT INTO audit_logs (farm_id, event_type, actor_name, actor_role, summary, details_json, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        ("farm-legacy-audit", "LEGACY_EVENT", "Former Operator", "operator", "Historical event", "{}", "2026-12-01T00:00:00Z"),
+                    )
+                    legacy.commit()
+                    self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 5)
+                finally:
+                    legacy.close()
+
+            upgraded = init_db(path, seed=False)
+            try:
+                row = upgraded.execute(
+                    "SELECT actor_user_id, actor_device_id FROM audit_logs WHERE event_type='LEGACY_EVENT'"
+                ).fetchone()
+                self.assertIsNone(row["actor_user_id"])
+                self.assertIsNone(row["actor_device_id"])
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+            finally:
+                upgraded.close()
+
+
+    def test_mfa_migration_adds_isolated_factor_challenge_and_recovery_tables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mfa.db"
+            conn = init_db(path, seed=False)
+            try:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 8)
+                tables = {
+                    row["name"] for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+                self.assertTrue({"user_mfa", "auth_challenges", "mfa_recovery_codes"}.issubset(tables))
+                factor_columns = database._table_columns(conn, "user_mfa")
+                self.assertTrue({
+                    "secret_ciphertext", "secret_key_version", "pending_secret_ciphertext",
+                    "pending_secret_key_version", "pending_expires_at", "enabled_at",
+                    "last_totp_step", "updated_at",
+                }.issubset(factor_columns))
+                challenge_columns = database._table_columns(conn, "auth_challenges")
+                self.assertTrue({"token_hash", "user_id", "expires_at", "consumed_at", "failed_attempts"}.issubset(challenge_columns))
+                recovery_columns = database._table_columns(conn, "mfa_recovery_codes")
+                self.assertTrue({"user_id", "code_hash", "created_at", "used_at"}.issubset(recovery_columns))
+                migration = conn.execute(
+                    "SELECT description FROM schema_migrations WHERE version = 7"
+                ).fetchone()
+                self.assertEqual(migration["description"], database.MIGRATIONS[6][1])
+            finally:
+                conn.close()
+
+    def test_existing_v6_database_upgrades_to_mfa_schema_without_enabling_any_account(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "v6.db"
+            released_migrations = database.MIGRATIONS
+            with patch.object(database, "MIGRATIONS", released_migrations[:6]):
+                legacy = init_db(path, seed=False)
+                try:
+                    self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 6)
+                    legacy.execute(
+                        "INSERT INTO farms (id, name, location, district, hatchery_type, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        ("farm-mfa-test", "MFA test farm", "Test", "Test", "Freshwater", "2026-12-07T00:00:00Z"),
+                    )
+                    legacy.execute(
+                        "INSERT INTO users (id, username, display_name, role, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        ("user-mfa-test", "mfa-test", "MFA Test", "owner", "not-a-real-hash", 1, "2026-12-07T00:00:00Z"),
+                    )
+                    legacy.commit()
+                finally:
+                    legacy.close()
+
+            upgraded = init_db(path, seed=False)
+            try:
+                self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 8)
+                self.assertIsNone(upgraded.execute(
+                    "SELECT user_id FROM user_mfa WHERE user_id = ?", ("user-mfa-test",)
+                ).fetchone())
+                self.assertEqual(upgraded.execute("SELECT COUNT(*) FROM auth_challenges").fetchone()[0], 0)
+                self.assertEqual(upgraded.execute("SELECT COUNT(*) FROM mfa_recovery_codes").fetchone()[0], 0)
+            finally:
+                upgraded.close()
+
+
+    def test_v8_adds_manual_reading_provenance_and_pilot_enquiry_privacy_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            conn = init_db(Path(directory) / "operator-workflows.db", seed=False)
+            try:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 8)
+                reading_columns = database._table_columns(conn, "readings")
+                self.assertTrue({"measurement_method", "recorded_by_user_id", "measurement_note"}.issubset(reading_columns))
+                lead_columns = database._table_columns(conn, "pilot_enquiries")
+                self.assertTrue({"contact_name", "phone", "email", "preferred_contact", "consent_at", "deletion_token_hash", "status"}.issubset(lead_columns))
+                self.assertNotIn("deletion_token", lead_columns)
+                migration = conn.execute("SELECT description FROM schema_migrations WHERE version = 8").fetchone()
+                self.assertEqual(migration["description"], database.MIGRATIONS[7][1])
+            finally:
+                conn.close()
+
+    def test_mfa_persistence_enforces_user_foreign_keys_and_factor_pair_integrity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            conn = init_db(Path(directory) / "constraints.db", seed=False)
+            try:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    conn.execute(
+                        "INSERT INTO auth_challenges (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                        ("challenge-hash", "missing-user", "2026-12-07T00:00:00Z", "2026-12-07T00:05:00Z"),
+                    )
+                with self.assertRaises(sqlite3.IntegrityError):
+                    conn.execute(
+                        "INSERT INTO user_mfa (user_id, secret_ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                        ("missing-user", "ciphertext", "2026-12-07T00:00:00Z", "2026-12-07T00:00:00Z"),
+                    )
             finally:
                 conn.close()
 

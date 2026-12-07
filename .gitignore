@@ -22,3 +22,6 @@ build/
 
 # Local and production database backups must never be committed.
 backups/
+
+backend/*.db-shm
+backend/*.db-wal

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import psycopg
 
-from backend.database import get_connection, init_db
+from backend.database import SCHEMA_VERSION, get_connection, init_db
 from tools.postgres_backup import _pgpass_escape, backup_database, parse_database_url, restore_database
 
 
@@ -84,7 +84,8 @@ class TestPostgresBackupRestoreIntegration(unittest.TestCase):
             versions = connection.execute(
                 "SELECT version FROM schema_migrations ORDER BY version"
             ).fetchall()
-            self.assertEqual([row["version"] for row in versions], [1, 2])
+            self.assertEqual([row["version"] for row in versions], list(range(1, SCHEMA_VERSION + 1)))
+            connection.execute("SELECT salinity_ppt FROM readings LIMIT 0")
             self.assertEqual(
                 connection.execute("SELECT COUNT(*) FROM farms").fetchone()[0],
                 1,

@@ -1,0 +1,28 @@
+{
+  "parts": {
+    "do_sensor": {
+      "module": ".cache/parts/potentiometer.wasm",
+      "pins": {
+        "W": 4
+      }
+    },
+    "fault_button": {
+      "module": ".cache/parts/pushbutton.wasm",
+      "pins": {
+        "A": 17
+      }
+    },
+    "mode_button": {
+      "module": ".cache/parts/pushbutton.wasm",
+      "pins": {
+        "A": 16
+      }
+    },
+    "aerator_led": {
+      "module": ".cache/parts/pondiq_led.wasm",
+      "pins": {
+        "A": 18
+      }
+    }
+  }
+}

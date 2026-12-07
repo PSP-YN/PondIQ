@@ -43,6 +43,10 @@ Requires bearer token and an active farm context. Returns the current user, acti
 
 Requires the current bearer token. Revokes the session. Returns `{"ok":true}`; returns 401 if already invalid/expired.
 
+### POST `/api/auth/change-password`
+
+Requires an authenticated bearer token. Request: `{"current_password":"...","new_password":"..."}`. The new password must contain 12–200 characters and differ from the current password. A successful change updates the password hash, retains the current session, revokes all other sessions for the account, and records `ACCOUNT_PASSWORD_CHANGED` in the active farm audit trail. Returns the number of other sessions revoked. Incorrect current password returns 403; invalid new-password policy returns 400. This is not a password-reset or account-recovery endpoint.
+
 ## 3. Health and farm overview
 
 ### GET `/api/health`
@@ -171,9 +175,9 @@ Request: `{"note":"Inspection started"}`
 
 Permission: `verify_recovery`.
 
-Request: `{"note":"Reference check completed","recovery_do":5.4}`
+Request: `{"note":"Subsequent accepted reading confirms recovery"}`
 
-The backend rejects verification while a sensor fault is active or the recovery DO is below its current hard-coded check, unless the explicit force flag is supplied. That threshold is prototype behaviour, not a universal biological safety standard. Do not use force verification to bypass a real site's safety procedure.
+The alert must already be acknowledged. Recovery DO is derived from the latest accepted pond telemetry; a caller-supplied value is only accepted if it matches that reading. A subsequent valid, fault-free reading at or above the prototype 4.0 mg/L check is required. Force verification is not supported. The threshold is prototype behaviour, not a universal biological safety standard. Software verification does not prove physical aerator operation; feedback remains unverified.
 
 ## 9. Calibration, handover, and reports
 
@@ -223,7 +227,8 @@ Permission: `manage_users`. Destructive demo-only operation. Always refused with
 | admin | View, configure pond, manage users/devices, view devices/audit/reports, export |
 | integrator | View ponds/devices, ingest telemetry, manage devices, audit |
 
-The exact permission sets are defined in `backend/database.py`; this table is a human-readable summary.
+The exact permission sets are defined in `backend/database.py`; this table is a human-readable summary. The overview API also filters device inventory and calibration evidence unless the active farm membership has `view_devices`; hiding a navigation tab is not treated as an authorization boundary. The same projection is applied to JSON report exports.
+New audit events include `actor_user_id` for authenticated human actions or `actor_device_id` for device-key telemetry. Historical and seeded events may have neither; no identity is inferred from display-name text. Actor IDs are checked against the event farm before insertion.
 
 ## 11. Known API limitations before production
 

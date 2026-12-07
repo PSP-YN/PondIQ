@@ -33,9 +33,12 @@ function validateReading({
   ph = null,
   tds_ppm = null,
   fault_injected = false,
+  stale_seconds = 0,
+  max_stale_seconds = 180,
 }) {
   const flags = [];
   if (fault_injected) flags.push("FAULT_INJECTED");
+  if (Number(stale_seconds) > Number(max_stale_seconds)) flags.push("SENSOR_STALE");
 
   if (do_mg_l === null || do_mg_l === undefined || Number.isNaN(Number(do_mg_l))) {
     flags.push("DO_MISSING");
@@ -98,9 +101,20 @@ function evaluatePondControl({
   ph = null,
   tds_ppm = null,
   fault_injected = false,
+  stale_seconds = 0,
 }) {
   const normalizedMode = String(mode).toUpperCase() === "MANUAL" ? "MANUAL" : "AUTO";
-  const validation = validateReading({ do_mg_l, temp_c, ph, tds_ppm, fault_injected });
+  let validation = validateReading({ do_mg_l, temp_c, ph, tds_ppm, fault_injected, stale_seconds });
+  const onValue = Number(on_threshold);
+  const offValue = Number(off_threshold);
+  const thresholdsValid = Number.isFinite(onValue) && Number.isFinite(offValue)
+    && onValue >= PONDIQ_CONSTANTS.DO_MIN_VALID
+    && onValue < offValue
+    && offValue <= PONDIQ_CONSTANTS.DO_MAX_VALID;
+  if (!thresholdsValid) {
+    const flags = [...validation.flags, "CONTROL_THRESHOLDS_INVALID"];
+    validation = { valid: false, reason: flags.join(", "), flags };
+  }
   const risk_status = classifyRisk(do_mg_l, validation.valid);
 
   if (normalizedMode === "MANUAL") {
@@ -131,21 +145,21 @@ function evaluatePondControl({
   }
 
   const d = Number(do_mg_l);
-  if (d < on_threshold) {
+  if (d < onValue) {
     return {
       risk_status,
       aerator_command: true,
-      decision_reason: `DO ${d.toFixed(2)} mg/L < ${on_threshold.toFixed(1)} mg/L ON threshold -> Request Aerator ON`,
+      decision_reason: `DO ${d.toFixed(2)} mg/L < ${onValue.toFixed(1)} mg/L ON threshold -> Request Aerator ON`,
       interlock_active: false,
       mode: "AUTO",
       validation,
     };
   }
-  if (d > off_threshold) {
+  if (d > offValue) {
     return {
       risk_status,
       aerator_command: false,
-      decision_reason: `DO ${d.toFixed(2)} mg/L > ${off_threshold.toFixed(1)} mg/L OFF threshold -> Request Aerator OFF`,
+      decision_reason: `DO ${d.toFixed(2)} mg/L > ${offValue.toFixed(1)} mg/L OFF threshold -> Request Aerator OFF`,
       interlock_active: false,
       mode: "AUTO",
       validation,
@@ -154,9 +168,9 @@ function evaluatePondControl({
   return {
     risk_status,
     aerator_command: Boolean(previous_aerator_on),
-    decision_reason: `DO ${d.toFixed(2)} mg/L inside hysteresis band (${on_threshold.toFixed(
+    decision_reason: `DO ${d.toFixed(2)} mg/L inside hysteresis band (${onValue.toFixed(
       1
-    )}–${off_threshold.toFixed(1)} mg/L) -> Hold ${previous_aerator_on ? "ON" : "OFF"}`,
+    )}–${offValue.toFixed(1)} mg/L) -> Hold ${previous_aerator_on ? "ON" : "OFF"}`,
     interlock_active: false,
     mode: "AUTO",
     validation,
@@ -177,7 +191,7 @@ function riskBadgeClass(risk) {
 }
 
 function initThemeToggle(buttonId = "theme-toggle") {
-  const saved = localStorage.getItem("pondiq_theme") || "dark";
+  const saved = localStorage.getItem("pondiq_theme") || "light";
   document.documentElement.setAttribute("data-theme", saved);
   const btn = document.getElementById(buttonId);
   if (!btn) return;
@@ -247,27 +261,34 @@ function renderDOChart(container, readings, onThreshold = 4.0, offThreshold = 5.
   let aeratorRects = "";
   let linePoints = [];
   let faultMarkers = "";
+  let outOfOrderMarkers = "";
   let dots = "";
 
   list.forEach((r, idx) => {
     const x = xFor(idx);
+    if (r.quality_status === "OUT_OF_ORDER") {
+      outOfOrderMarkers += `<line x1="${x.toFixed(1)}" y1="${pad.top}" x2="${x.toFixed(1)}" y2="${pad.top + plotH}" stroke="#94a3b8" stroke-dasharray="2 4" stroke-width="1.5"><title>Out-of-order observation — excluded from pond state</title></line>`;
+      return;
+    }
     if (r.aerator_commanded && list.length > 1) {
       const segW = plotW / (list.length - 1);
       aeratorRects += `<rect x="${(x - segW / 2).toFixed(1)}" y="${pad.top}" width="${segW.toFixed(
         1
       )}" height="${plotH}" fill="rgba(20,184,166,0.08)" />`;
     }
-    if (r.do_mg_l !== null && r.do_mg_l !== undefined && r.valid !== 0) {
+    if (r.do_mg_l !== null && r.do_mg_l !== undefined && Number.isFinite(Number(r.do_mg_l)) && r.valid !== 0) {
       const y = yFor(Number(r.do_mg_l));
       linePoints.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      const riskLabel = ["Critical", "Warning", "Normal", "Fault"].includes(r.risk_status)
+        ? r.risk_status : "Unknown";
       const color =
-        r.risk_status === "Critical"
+        riskLabel === "Critical"
           ? "#ef4444"
-          : r.risk_status === "Warning"
+          : riskLabel === "Warning"
           ? "#f59e0b"
           : "#10b981";
       dots += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="${color}" stroke="#07131a" stroke-width="1.2">
-        <title>DO: ${Number(r.do_mg_l).toFixed(2)} mg/L (${r.risk_status})</title>
+        <title>DO: ${Number(r.do_mg_l).toFixed(2)} mg/L (${riskLabel})</title>
       </circle>`;
     } else {
       faultMarkers += `<line x1="${x.toFixed(1)}" y1="${pad.top}" x2="${x.toFixed(1)}" y2="${
@@ -320,7 +341,9 @@ function renderDOChart(container, readings, onThreshold = 4.0, offThreshold = 5.
           : ""
       }
       ${faultMarkers}
+      ${outOfOrderMarkers}
       ${dots}
+      ${outOfOrderMarkers ? `<text x="${pad.left + 4}" y="${pad.top + 11}" font-size="9.5" fill="#94a3b8">Grey marker: out-of-order · excluded</text>` : ""}
       <text x="${pad.left}" y="${height - 6}" font-size="10" fill="#7fa0b2">Older</text>
       <text x="${width - pad.right}" y="${height - 6}" text-anchor="end" font-size="10" fill="#7fa0b2">Latest (${
     list.length

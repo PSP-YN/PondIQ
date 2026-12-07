@@ -1,6 +1,8 @@
-# PondIQ — Product and evidence brief
+# PondProof by PondIQ — Product and evidence brief
 
-**Positioning:** A vendor-neutral operations and verification layer for freshwater hatcheries, connecting water-quality observations to accountable human response.
+**TATVA-facing identity:** PondProof, built on the pre-existing PondIQ codebase.
+
+**Positioning hypothesis:** A vendor-neutral-in-design operations layer for freshwater hatcheries, connecting water-quality observation quality to accountable human response. The current hardware path includes one read-only YSI ODO/T RTU profile; multi-vendor compatibility is not proven.
 
 **Stage:** Engineering prototype / hackathon demonstration. No commercial traction or field outcomes are asserted in this brief.
 
@@ -17,7 +19,7 @@ This is a hypothesis to validate with hatchery owners, managers, operators, and 
 
 ## 2. The product
 
-PondIQ is designed around a traceable workflow:
+PondProof is designed around a traceable workflow:
 
 **Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover**
 
@@ -34,21 +36,23 @@ Core product modules:
 
 ## 3. What is actually demonstrated
 
-| Capability | Evidence boundary |
+| Capability | Current evidence and boundary |
 |---|---|
-| Web landing page | Static website hosted with GitHub Pages |
-| Operations UI | Browser application using the Python backend |
-| Backend persistence | Python HTTP/JSON server with SQLite |
-| Authentication | Password hashing, expiring/revocable sessions, permission checks |
-| Farm access | Membership-based role model and scoped access foundations |
-| Login abuse protection | Process-local sliding-window limiter; not distributed |
-| Device credentials | High-entropy keys stored as SHA-256 verifiers; rotation/revocation |
-| Control logic | Deterministic hysteresis validation and fault handling in software |
-| Browser simulator | Synthetic pond readings and simulated actions |
-| ESP32 prototype | Potentiometer input and LED indicator; no calibrated DO probe or real aerator |
-| CI | Python tests, JavaScript syntax checks, firmware build |
+| Public frontend | Static HTML/CSS/JavaScript on Vercel; landing page, simulator and protected operations app |
+| Operations UI | Role-based browser application; hosted API connectivity is configured, but protected operations require an assigned account |
+| Backend | FastAPI/Uvicorn ASGI service; standard-library HTTP server retained for local development |
+| Persistence | SQLite for local development; PostgreSQL for hosted evaluation; Redis-backed login throttling |
+| Authentication and authorisation | Salted PBKDF2 password hashes, expiring/revocable sessions, farm-scoped role checks and device-scoped credentials |
+| Abuse and request controls | Redis sliding-window login limiter, request-size limits, explicit CORS origins and baseline security headers |
+| Device credentials | High-entropy keys stored as SHA-256 verifiers; issuance-once, rotation and revocation flows |
+| Control logic | Deterministic hysteresis validation and sensor-fault/stale-data interlocks in software; no live aerator actuation |
+| Browser simulator | Five fictional ponds, repeatable synthetic scenarios, quality/freshness interlocks and evidence export |
+| Incident evidence | Versioned JSON with synthetic provenance and an unsigned, recomputable SHA-256 checksum; not a signature or immutable ledger |
+| Sensor integration | Canonical observation contract, generic decoded-Modbus normalizer and one read-only YSI ODO/T RTU profile; no physical probe test |
+| ESP32/Wokwi | Potentiometer input and LED command indicator; no calibrated DO probe or real aerator |
+| Automated tests | Python/API/security/browser tests, JavaScript syntax checks and firmware build; see the current TATVA submission brief for the latest run |
 
-The engineering branch CI run #178 passed the Python tests, three JavaScript syntax checks, and ESP32 firmware build. The deployment job was skipped because the branch is not the production branch.
+The hosted operations API is reachable from the TATVA frontend after adding its exact origin to the CORS allowlist. This does not provide a public judge account; protected workflows remain login-gated.
 
 ## 4. What has not been proven
 
@@ -56,7 +60,7 @@ The engineering branch CI run #178 passed the Python tests, three JavaScript syn
 - No installed or calibrated dissolved-oxygen probe in the current demonstration.
 - No physical aerator actuation, independent relay feedback, or certified safety system. Software commands are explicitly labelled `UNVERIFIED`.
 - No measured electricity savings, stock survival improvement, mortality reduction, or labour savings.
-- No validated predictive model or production AI capability.
+- No validated predictive model or production AI capability; the current controller is deterministic and rule-based.
 - No paying customers, signed contracts, recurring revenue, or customer retention evidence.
 - No audited enterprise-grade multi-tenant security posture.
 
@@ -64,7 +68,7 @@ These are validation milestones, not features to imply in a pitch.
 
 ## 5. Differentiation hypothesis
 
-PondIQ should not claim that it invented dissolved-oxygen sensing or automatic aeration. Existing vendors already sell aquaculture monitoring and control products. The proposed differentiation to test is a vendor-neutral operations layer that makes incidents, acknowledgements, device health, calibration, physical feedback, and shift handovers auditable across compatible equipment.
+PondProof should not claim that it invented dissolved-oxygen sensing, pond dashboards, alerting or automatic aeration. AIOTA, BudMore and Eruvaka publicly describe products in these categories, and some also describe pond/alert-management workflows. The differentiation hypothesis to test is a vendor-neutral-in-design operations layer that makes observation quality, incident acknowledgement, response, recovery verification and shift handovers traceable across compatible equipment. Only one concrete YSI ODO/T RTU gateway profile is implemented; integrations with additional commercial vendors are unvalidated. See docs/hackathons/COMPETITIVE-RESEARCH.md for sourced desk research.
 
 The hypothesis succeeds only if farms confirm that this workflow solves a costly problem better than their current vendor application, paper log, messaging group, or spreadsheet.
 
@@ -74,10 +78,10 @@ The hypothesis succeeds only if farms confirm that this workflow solves a costly
 2. Open the simulator and explicitly label the values as synthetic.
 3. Trigger a low-oxygen scenario and show risk prioritisation.
 4. Inject a sensor fault and explain why data quality must be checked before automated control.
-5. Open the operations app and sign in using a local demo account.
-6. Show alert acknowledgement, audit trace, device management, and farm-specific role controls.
-7. Show the ESP32/Wokwi proof-of-concept and state clearly that the potentiometer simulates the sensor and the LED represents a command.
-8. Close with the pilot plan and the exact evidence required before live actuation.
+5. Export the synthetic incident JSON and explain that its SHA-256 value is an unsigned checksum, not a signature.
+6. The hosted Operations App is protected and requires an assigned account; do not present local demo credentials as hosted credentials. If an account is not provisioned for the judge, use the public simulator and source/tests as the evaluation path.
+7. Show the ESP32/Wokwi proof-of-concept only if time permits; state clearly that the potentiometer simulates the sensor and the LED represents a command.
+8. Close with the read-only pilot plan and evidence required before any live actuation.
 
 Never stage synthetic values as a live farm dashboard.
 
@@ -87,7 +91,7 @@ Never stage synthetic values as a live farm dashboard.
 
 **Why will customers pay?** Not yet established. Interview buyers, quantify current operating costs, and test paid pilots or letters of intent.
 
-**Why not buy a sensor vendor's kit?** PondIQ proposes interoperability and workflow traceability across devices and roles. This must be demonstrated against actual vendor products and customer workflows.
+**Why not buy a sensor vendor's kit?** Existing vendor products already provide sensing and automation, and some include pond and alert workflows. PondProof proposes a workflow layer around compatible existing equipment; customer demand and cross-vendor integration must be demonstrated before this is a reason to buy.
 
 **What is the moat?** No defensible moat has been proven. Potential defensibility could come from trusted integrations, deployment know-how, workflow adoption, longitudinal operational data with consent, and validated reliability—not generic AI claims.
 
@@ -111,4 +115,4 @@ Before an investor or judging meeting, assemble:
 
 ## 9. One-sentence pitch
 
-PondIQ is building a vendor-neutral operations and verification layer that helps freshwater hatcheries turn pond observations into prioritised, accountable, and auditable responses—starting with read-only monitoring and proving safety and value before automation.
+PondIQ is prototyping a vendor-neutral-in-design operations layer that helps freshwater hatcheries turn water-quality observations into prioritised, accountable responses—starting with read-only monitoring, one YSI gateway profile and explicit evidence boundaries before any automation.

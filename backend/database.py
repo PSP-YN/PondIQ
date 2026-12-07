@@ -35,6 +35,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "ack_alert",
         "verify_recovery",
         "command_aerator",
+        "record_readings",
         "configure_pond",
         "create_handover",
         "view_audit",
@@ -47,6 +48,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "ack_alert",
         "verify_recovery",
         "command_aerator",
+        "record_readings",
         "create_handover",
         "view_audit",
     },
@@ -56,6 +58,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "ack_alert",
         "calibrate_sensor",
         "manage_faults",
+        "record_readings",
         "view_devices",
         "view_audit",
     },
@@ -435,11 +438,211 @@ def _migration_2_unverified_actuator_feedback(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE commands SET confirmed_at = NULL WHERE feedback_state = 'UNVERIFIED'")
 
 
+def _migration_3_reading_provenance(conn: sqlite3.Connection) -> None:
+    """Add measurement provenance and idempotency fields without rewriting history."""
+    columns = _table_columns(conn, "readings")
+    additions = {
+        "observed_at": "TEXT",
+        "received_at": "TEXT",
+        "observed_at_source": "TEXT",
+        "measurement_unit": "TEXT",
+        "quality_status": "TEXT",
+        "quality_flags": "TEXT",
+        "calibration_status": "TEXT",
+        "sequence_id": "TEXT",
+        "payload_sha256": "TEXT",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            conn.execute(f"ALTER TABLE readings ADD COLUMN {name} {definition}")
+    conn.execute("""
+        UPDATE readings SET
+            observed_at = COALESCE(observed_at, recorded_at),
+            received_at = COALESCE(received_at, recorded_at),
+            observed_at_source = COALESCE(observed_at_source, 'LEGACY_RECEIVED_TIME'),
+            measurement_unit = COALESCE(measurement_unit, 'mg/L'),
+            quality_status = COALESCE(quality_status, CASE WHEN valid = 1 THEN 'LIVE_UNVERIFIED' ELSE 'INVALID' END),
+            quality_flags = COALESCE(quality_flags, CASE WHEN validation_reason IS NULL THEN '[]' ELSE '[]' END),
+            calibration_status = COALESCE(calibration_status, 'UNKNOWN')
+    """)
+    # NULL sequence IDs remain repeatable; a supplied device sequence is unique.
+    conn.execute(
+        "UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', "
+        "quality_flags = ? WHERE device_id LIKE ? AND source = ?",
+        ('["SYNTHETIC_SEED_DATA"]', "dev-esp32-0%", "EDGE_ESP32"),
+    )
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_readings_device_sequence ON readings(device_id, sequence_id)")
+
+
+def _migration_4_sensor_identity_and_calibration_evidence(conn: sqlite3.Connection) -> None:
+    """Persist vendor-neutral sensor identity and evidence-backed calibration metadata."""
+    device_columns = _table_columns(conn, "devices")
+    device_additions = {
+        "sensor_vendor": "TEXT",
+        "sensor_model": "TEXT",
+        "sensor_serial": "TEXT",
+        "sensor_interface": "TEXT",
+    }
+    for name, definition in device_additions.items():
+        if name not in device_columns:
+            conn.execute(f"ALTER TABLE devices ADD COLUMN {name} {definition}")
+
+    calibration_columns = _table_columns(conn, "calibrations")
+    calibration_additions = {
+        "method": "TEXT",
+        "reference_instrument_id": "TEXT",
+        "uncertainty_mg_l": "REAL",
+        "temperature_c": "REAL",
+        "expires_at": "TEXT",
+        "evidence_ref": "TEXT",
+        "verification_status": "TEXT NOT NULL DEFAULT 'RECORDED_UNVERIFIED'",
+    }
+    for name, definition in calibration_additions.items():
+        if name not in calibration_columns:
+            conn.execute(f"ALTER TABLE calibrations ADD COLUMN {name} {definition}")
+    # Demo fixtures are not field evidence and must never appear as verified calibration.
+    conn.execute(
+        "UPDATE calibrations SET verification_status = 'SYNTHETIC' WHERE device_id LIKE ?",
+        ("dev-esp32-0%",),
+    )
+
+
+def _migration_5_reading_salinity(conn: sqlite3.Connection) -> None:
+    """Persist site salinity context for oxygen readings without rewriting history."""
+    columns = _table_columns(conn, "readings")
+    if "salinity_ppt" not in columns:
+        conn.execute("ALTER TABLE readings ADD COLUMN salinity_ppt REAL")
+
+
+def _migration_6_audit_actor_identity(conn: sqlite3.Connection) -> None:
+    """Add explicit human/device actor identifiers without guessing historical identity."""
+    columns = _table_columns(conn, "audit_logs")
+    if "actor_user_id" not in columns:
+        conn.execute("ALTER TABLE audit_logs ADD COLUMN actor_user_id TEXT")
+    if "actor_device_id" not in columns:
+        conn.execute("ALTER TABLE audit_logs ADD COLUMN actor_device_id TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor_user ON audit_logs(actor_user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor_device ON audit_logs(actor_device_id)")
+
+
+def _migration_7_mfa_persistence(conn: sqlite3.Connection) -> None:
+    """Add isolated MFA factors, pre-auth challenges, and one-time recovery hashes."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_mfa (
+            user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            secret_ciphertext TEXT,
+            secret_key_version TEXT,
+            pending_secret_ciphertext TEXT,
+            pending_secret_key_version TEXT,
+            pending_expires_at TEXT,
+            enabled_at TEXT,
+            last_totp_step BIGINT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            CHECK (
+                (secret_ciphertext IS NULL AND secret_key_version IS NULL)
+                OR (secret_ciphertext IS NOT NULL AND secret_key_version IS NOT NULL)
+            ),
+            CHECK (
+                (pending_secret_ciphertext IS NULL AND pending_secret_key_version IS NULL)
+                OR (pending_secret_ciphertext IS NOT NULL AND pending_secret_key_version IS NOT NULL)
+            )
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_challenges (
+            token_hash TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            consumed_at TEXT,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            CHECK (failed_attempts >= 0)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_auth_challenges_user_expiry "
+        "ON auth_challenges(user_id, expires_at)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            used_at TEXT,
+            PRIMARY KEY (user_id, code_hash)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_mfa_recovery_codes_user_unused "
+        "ON mfa_recovery_codes(user_id, used_at)"
+    )
+
+
+def _migration_8_operator_workflows_and_pilot_enquiries(conn: sqlite3.Connection) -> None:
+    """Add provenance for operator-entered observations and consent-based pilot enquiries."""
+    columns = _table_columns(conn, "readings")
+    additions = {
+        "measurement_method": "TEXT NOT NULL DEFAULT 'UNSPECIFIED'",
+        "recorded_by_user_id": "TEXT REFERENCES users(id)",
+        "measurement_note": "TEXT",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            conn.execute(f"ALTER TABLE readings ADD COLUMN {name} {definition}")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_readings_recorded_by_user "
+        "ON readings(recorded_by_user_id, recorded_at DESC)"
+    )
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS pilot_enquiries (
+            id TEXT PRIMARY KEY,
+            contact_name TEXT NOT NULL,
+            phone TEXT,
+            email TEXT,
+            preferred_contact TEXT NOT NULL,
+            district TEXT NOT NULL,
+            farm_type TEXT NOT NULL,
+            pond_count INTEGER NOT NULL,
+            biggest_challenge TEXT NOT NULL,
+            notes TEXT,
+            consent_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'NEW',
+            deletion_token_hash TEXT NOT NULL UNIQUE,
+            CHECK (length(contact_name) BETWEEN 2 AND 120),
+            CHECK ((phone IS NOT NULL AND phone != '') OR (email IS NOT NULL AND email != '')),
+            CHECK (pond_count BETWEEN 1 AND 250),
+            CHECK (status IN ('NEW', 'CONTACTED', 'QUALIFIED', 'DECLINED'))
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_pilot_enquiries_status_created "
+        "ON pilot_enquiries(status, created_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_pilot_enquiries_district "
+        "ON pilot_enquiries(district, created_at DESC)"
+    )
+
+
 # Ordered, append-only migration registry. Never edit an already released migration;
 # add the next integer version with its own tested upgrade function instead.
 MIGRATIONS: tuple[tuple[int, str, Any], ...] = (
     (1, "Baseline schema and legacy data upgrades", _migration_1_baseline),
     (2, "Downgrade unverified actuator feedback claims", _migration_2_unverified_actuator_feedback),
+    (3, "Add immutable-reading provenance and device sequence idempotency", _migration_3_reading_provenance),
+    (4, "Add sensor identity and calibration evidence provenance", _migration_4_sensor_identity_and_calibration_evidence),
+    (5, "Persist salinity context on sensor readings", _migration_5_reading_salinity),
+    (6, "Add explicit human and device audit actor identifiers", _migration_6_audit_actor_identity),
+    (7, "Add MFA factor, pre-auth challenge, and recovery-code persistence", _migration_7_mfa_persistence),
+    (8, "Add manual-reading provenance and consent-based pilot enquiries", _migration_8_operator_workflows_and_pilot_enquiries),
 )
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -574,7 +777,11 @@ def append_audit(
     details: Optional[dict[str, Any]] = None,
     created_at: Optional[str] = None,
     farm_id: Optional[str] = None,
+    actor_user_id: Optional[str] = None,
+    actor_device_id: Optional[str] = None,
 ) -> None:
+    if actor_user_id is not None and actor_device_id is not None:
+        raise ValueError("An audit event cannot have both a user and device actor")
     if pond_id is None and farm_id is None:
         raise ValueError("Audit events must be associated with a farm or a farm-owned pond")
 
@@ -591,10 +798,28 @@ def append_audit(
     if farm is None:
         raise ValueError(f"Cannot audit event for unknown farm: {farm_id}")
 
+    if actor_user_id is not None:
+        actor_membership = conn.execute(
+            "SELECT 1 FROM farm_memberships WHERE user_id = ? AND farm_id = ?",
+            (actor_user_id, farm_id),
+        ).fetchone()
+        if actor_membership is None:
+            raise ValueError("Audit user actor must be a member of the event farm")
+    if actor_device_id is not None:
+        actor_device = conn.execute(
+            """SELECT 1 FROM devices d JOIN ponds p ON p.id = d.pond_id
+               WHERE d.id = ? AND p.farm_id = ?""",
+            (actor_device_id, farm_id),
+        ).fetchone()
+        if actor_device is None:
+            raise ValueError("Audit device actor must belong to the event farm")
+
     conn.execute(
         """
-        INSERT INTO audit_logs (farm_id, event_type, pond_id, actor_name, actor_role, summary, details_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO audit_logs (
+            farm_id, event_type, pond_id, actor_name, actor_role, summary,
+            details_json, created_at, actor_user_id, actor_device_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             farm_id,
@@ -605,6 +830,8 @@ def append_audit(
             summary,
             json.dumps(details or {}),
             created_at or utc_now_iso(),
+            actor_user_id,
+            actor_device_id,
         ),
     )
 
@@ -866,8 +1093,10 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
 
         conn.execute(
             """
-            INSERT INTO calibrations (device_id, pond_id, parameter, offset_value, reference_value, measured_value, performed_by, notes, calibrated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO calibrations (
+                device_id, pond_id, parameter, offset_value, reference_value, measured_value,
+                performed_by, notes, calibrated_at, verification_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNTHETIC')
             """,
             (
                 device_id,
@@ -986,6 +1215,13 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
         pond_id="pond-04",
         details={"reason": "DO_MISSING, FAULT_INJECTED", "held_state": "ON"},
         created_at=utc_now_iso(-12),
+    )
+
+    # Demo seed readings are synthetic by construction; never label them as live telemetry.
+    conn.execute(
+        "UPDATE readings SET quality_status = 'SYNTHETIC', calibration_status = 'SYNTHETIC', "
+        "quality_flags = ? WHERE device_id LIKE ? AND source = ?",
+        ('["SYNTHETIC_SEED_DATA"]', "dev-esp32-0%", "EDGE_ESP32"),
     )
 
     conn.commit()

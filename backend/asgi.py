@@ -16,6 +16,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,10 +31,56 @@ from backend.server import (
     PondIQApp,
     RateLimitUnavailable,
     build_content_security_policy,
+    normalize_manual_reading,
+    submit_pilot_enquiry,
 )
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 logger = logging.getLogger("pondiq.access")
+
+
+def _normalize_allowed_origins(raw_value: str, production: bool = False) -> list[str]:
+    """Accept explicit browser origins only; reject paths, credentials and wildcards."""
+    raw_origins = [item.strip() for item in raw_value.split(",") if item.strip()]
+    if "*" in raw_origins:
+        raise RuntimeError("PONDIQ_ALLOWED_ORIGINS must use explicit origins, not '*'.")
+
+    normalized: list[str] = []
+    for origin in raw_origins:
+        try:
+            parsed = urlsplit(origin)
+            port = parsed.port
+        except ValueError as exc:
+            raise RuntimeError("PONDIQ_ALLOWED_ORIGINS contains an invalid origin.") from exc
+        if (
+            "*" in origin
+            or parsed.scheme.lower() not in {"https", "http"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or "?" in origin
+            or "#" in origin
+            or any(char.isspace() for char in origin)
+        ):
+            raise RuntimeError("PONDIQ_ALLOWED_ORIGINS entries must be exact origins without paths or credentials.")
+        scheme = parsed.scheme.lower()
+        if production and scheme != "https":
+            raise RuntimeError("Production CORS origins must use HTTPS.")
+        try:
+            host = parsed.hostname.encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise RuntimeError("PONDIQ_ALLOWED_ORIGINS contains an invalid hostname.") from exc
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        if port is not None and not ((scheme == "https" and port == 443) or (scheme == "http" and port == 80)):
+            host = f"{host}:{port}"
+        normalized_origin = f"{scheme}://{host}"
+        if normalized_origin not in normalized:
+            normalized.append(normalized_origin)
+    return normalized
 
 
 class APIError(Exception):
@@ -181,23 +228,17 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     api.state.pond_app = pond_app
     api.state.owns_pond_app = False
 
-    allowed_origins = [
-        origin.strip().rstrip("/")
-        for origin in os.environ.get("PONDIQ_ALLOWED_ORIGINS", "").split(",")
-        if origin.strip()
-    ]
-    if "*" in allowed_origins:
-        raise RuntimeError("PONDIQ_ALLOWED_ORIGINS must use explicit origins, not '*'.")
-    if os.environ.get("PONDIQ_ENV", "development").strip().lower() == "production":
-        if any(not origin.startswith("https://") for origin in allowed_origins):
-            raise RuntimeError("Production CORS origins must use HTTPS.")
+    is_production = os.environ.get("PONDIQ_ENV", "development").strip().lower() == "production"
+    allowed_origins = _normalize_allowed_origins(
+        os.environ.get("PONDIQ_ALLOWED_ORIGINS", ""), production=is_production,
+    )
     if allowed_origins:
         api.add_middleware(
             CORSMiddleware,
             allow_origins=allowed_origins,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type", "X-Farm-ID", "X-Device-Key"],
+            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Farm-ID", "X-Device-Key", "X-Deletion-Token"],
             max_age=600,
         )
 
@@ -230,6 +271,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
                 response.headers["Connection"] = "close"
                 response.headers["X-Request-ID"] = request_id
                 response.headers["Cache-Control"] = "no-store"
+                response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
                 response.headers["X-Content-Type-Options"] = "nosniff"
                 response.headers["X-Frame-Options"] = "DENY"
                 response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -267,6 +309,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
                     pond_app_for_transaction.conn.rollback()
 
         response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -352,13 +395,21 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
     def overview(request: Request):
         pond_app = get_app(request)
         user = _require_permission(request, pond_app, "view_ponds")
-        return pond_app.get_overview(user["farm_id"])
+        return pond_app.get_overview(user["farm_id"], user["permissions"])
 
     @api.get("/api/users")
     def users(request: Request):
         pond_app = get_app(request)
         user = _require_permission(request, pond_app, "manage_users")
         return {"users": pond_app.list_users(user["farm_id"]), "roles": sorted(ROLE_PERMISSIONS)}
+
+    @api.get("/api/pilot-interest")
+    def list_pilot_interest(request: Request):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        if not pond_app.can_manage_pilot_enquiries(user):
+            raise APIError(403, {"error": "Pilot enquiries require the designated platform inbox administrator"})
+        return {"enquiries": pond_app.list_pilot_enquiries()}
 
     @api.get("/api/auth/me")
     def auth_me(request: Request):
@@ -372,7 +423,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         pond_app = get_app(request)
         user = _require_permission(request, pond_app, "export_reports")
         if format == "json":
-            return pond_app.get_overview(user["farm_id"])
+            return pond_app.get_overview(user["farm_id"], user["permissions"])
         csv_data = pond_app.export_report_csv(user["farm_id"])
         return Response(
             csv_data,
@@ -415,6 +466,22 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             raise APIError(401, {"error": "Session is already invalid or expired"})
         return {"ok": True}
 
+    @api.post("/api/auth/change-password")
+    def change_password(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _current_user(request, pond_app)
+        if not user:
+            raise APIError(401, {"error": "Not authenticated"})
+        authorization = request.headers.get("authorization", "")
+        token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        status, result = pond_app.change_own_password(
+            user,
+            str(payload.get("current_password") or ""),
+            str(payload.get("new_password") or ""),
+            token,
+        )
+        return _result(status, result)
+
     @api.post("/api/users")
     def create_user(request: Request, payload: dict[str, Any] = Body(default={})):
         pond_app = get_app(request)
@@ -448,6 +515,45 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         if target_user_id == user["id"]:
             raise APIError(409, {"error": "You cannot remove your own active membership"})
         status, result = pond_app.remove_farm_membership(user["farm_id"], target_user_id, user)
+        return _result(status, result)
+
+    @api.post("/api/readings/manual")
+    def manual_reading(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "record_readings")
+        status, observation = normalize_manual_reading(payload)
+        if status != 200:
+            return _result(status, observation)
+        if not pond_app.user_can_access_pond(user, observation["pond_id"]):
+            raise APIError(404, {"error": "Pond not found"})
+        status, result = pond_app.ingest_telemetry(
+            observation, user["display_name"], user["role"], actor_user_id=user["id"]
+        )
+        return _result(status, result)
+
+    @api.post("/api/pilot-interest")
+    def create_pilot_interest(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        status, result = submit_pilot_enquiry(pond_app, payload, _client_ip(request, pond_app))
+        return _result(status, result)
+
+    @api.delete("/api/pilot-interest/{enquiry_id}")
+    def delete_pilot_interest(enquiry_id: str, request: Request):
+        pond_app = get_app(request)
+        status, result = pond_app.delete_pilot_enquiry(
+            enquiry_id, request.headers.get("x-deletion-token", "")
+        )
+        return _result(status, result)
+
+    @api.post("/api/pilot-interest/{enquiry_id}/status")
+    def update_pilot_interest_status(enquiry_id: str, request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_users")
+        if not pond_app.can_manage_pilot_enquiries(user):
+            raise APIError(403, {"error": "Pilot enquiries require the designated platform inbox administrator"})
+        status, result = pond_app.update_pilot_enquiry_status(
+            enquiry_id, str(payload.get("status") or ""), user
+        )
         return _result(status, result)
 
     @api.post("/api/telemetry")
@@ -496,7 +602,11 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             if requested_device and not pond_app.device_belongs_to_pond(str(requested_device), resolved_pond_id):
                 raise APIError(404, {"error": "Device not found for this pond"})
 
-        status, result = pond_app.ingest_telemetry(payload, actor_name, actor_role)
+        status, result = pond_app.ingest_telemetry(
+            payload, actor_name, actor_role,
+            actor_user_id=user["id"] if not device and user else None,
+            actor_device_id=device["id"] if device else None,
+        )
         return _result(status, result)
 
     @api.post("/api/reset-demo")
@@ -579,17 +689,19 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             numeric_alert_id = int(alert_id)
         except ValueError:
             raise APIError(400, {"error": "Invalid alert ID"})
-        permissions = {"acknowledge": "ack_alert", "verify": "verify_recovery"}
+        permissions = {"acknowledge": "ack_alert", "corrective-action": "ack_alert", "verify": "verify_recovery"}
         permission = permissions.get(action)
         if not permission:
             raise APIError(404, {"error": f"Unknown alert action {action}"})
         user = _require_permission(request, pond_app, permission)
         if not pond_app.user_can_access_alert(user, numeric_alert_id):
             raise APIError(404, {"error": "Alert not found"})
-        action_method = (
-            pond_app.acknowledge_alert if action == "acknowledge" else pond_app.verify_recovery
-        )
-        status, result = action_method(numeric_alert_id, payload, user)
+        action_methods = {
+            "acknowledge": pond_app.acknowledge_alert,
+            "corrective-action": pond_app.record_corrective_action,
+            "verify": pond_app.verify_recovery,
+        }
+        status, result = action_methods[action](numeric_alert_id, payload, user)
         return _result(status, result)
 
     @api.options("/{path:path}")

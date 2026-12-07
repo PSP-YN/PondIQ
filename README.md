@@ -1,21 +1,25 @@
-# PondIQ — Freshwater Hatchery Operations Prototype
+# PondProof — Aquaculture Incident Assurance (PondIQ codebase)
 
 > **Know the pond. Understand the risk. Trace the response.**
 
-PondIQ is an engineering prototype exploring a freshwater hatchery operations and oxygen-safety workflow across five connected layers:
+PondProof is the TATVA-facing product identity for the pre-existing PondIQ engineering codebase. It is a prototype of a vendor-neutral-in-design monitoring and operations layer for freshwater hatcheries. The current hardware integration is one read-only YSI ODO/T RTU gateway profile; additional vendor adapters and field compatibility remain unvalidated. The first product focuses on trustworthy dissolved-oxygen (DO) observations and accountable pond-response workflows: Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover. The current release remains an engineering prototype; the commercial MVP is read-only.
 
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
-2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`firmware/esp32_pondiq/esp32_pondiq.ino`) and Wokwi circuit (`firmware/wokwi/diagram.json`) with GPIO 34 DO potentiometer, GPIO 26 aerator LED, GPIO 27 fault button, and GPIO 14 mode button.
-3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault safety interlock (inhibits auto-OFF and holds previous aerator state).
-4. **Layer 4 — Backend & SQLite Store**: Python HTTP+JSON development server (`backend/server.py`) plus FastAPI/Uvicorn production ASGI entry point (`backend/asgi.py`), with SQLite persistence (`backend/database.py`) covering farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
+2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`src/main.cpp`) with two explicit pin maps: the physical ESP32 Dev Module profile and an ESP32-S3 simulation profile. The Wokwi circuit (`diagram.json`) runs the compiled `esp32s3_emu` firmware with GPIO 4 DO potentiometer, GPIO 18 aerator LED, GPIO 17 fault button, and GPIO 16 mode button.
+3. **Layer 3 — Control & Safety Logic**: Deterministic hysteresis controller (`ON < 4.0 mg/L`, `Hold 4.0–5.2 mg/L`, `OFF > 5.2 mg/L`), distinct UI risk bands (`Critical < 3.0`, `Warning 3.0–4.49`, `Normal >= 4.5`, `Fault`), and sensor-fault interlock (blocks threshold decisions and holds the previous command in this demo; this behavior is not certified as physically safe).
+4. **Layer 4 — Backend & Persistence**: Python HTTP+JSON development server (`backend/server.py`) plus FastAPI/Uvicorn production ASGI entry point (`backend/asgi.py`). Local development uses SQLite; the hosted API uses Neon PostgreSQL and Upstash Redis-backed login throttling. Persistence covers farms, ponds, seed batches, devices, calibrations, readings, alerts, acknowledgements, commands, shift handovers, energy/runtime tracking, and an operational audit trail with role-based access control.
 5. **Layer 5 — Operator Application & Simulator**:
    - **Landing Page** (`docs/index.html` / `/`)
    - **Interactive Multi-Pond Simulator** (`docs/simulator/index.html` / `/simulator/`)
    - **Role-Based Operations App** (`docs/app/index.html` / `/app/`) supporting all 6 hatchery roles: Farm Owner, Hatchery Manager, Pond Operator, Technician, System Administrator, and Equipment Integrator.
 
-## MVP scope — software simulation only
+## Product scope — PondIQ 1.0
 
-The MVP and hackathon demo require **no physical hardware**. The browser simulator uses synthetic pond readings and simulated controller outputs. The optional Wokwi circuit is a virtual circuit only; it does not connect to a real sensor, relay, motor, or aerator. Do not purchase, wire, or connect physical hardware for this MVP. Any future hardware work is a separate post-MVP project and is not required to demonstrate PondIQ.
+The first commercial product is deliberately narrow: DO-first monitoring, measurement quality/freshness, calibration history, incident acknowledgement, response records, recovery verification, and shift handover. Existing vendor-authorised sensors and gateways are preferred over proprietary hardware lock-in.
+
+The software MVP and repeatable demo do not require physical hardware. Browser and Wokwi simulations use synthetic readings and simulated outputs; they are not real DO probes, aerator feedback, or field validation. Real sensor integration is a separate bench-validated step before a supervised field pilot. Do not wire this prototype to live aerators or mains equipment. Production actuation is disabled by default with `PONDIQ_ENABLE_ACTUATION=false`; enabling this flag is not a safety approval.
+
+See [PondIQ 1.0 product definition](docs/product/pond-oxygen-response-mvp.md) and [release gates/evidence register](docs/product/release-gates.md).
 
 ## Quick Start
 
@@ -46,21 +50,56 @@ All demo accounts use password `pondiq123` (role shortcuts only prefill the user
 
 > **Important Safety Notice:** Demonstration thresholds (`4.0–5.2 mg/L`) and fault-hold behaviors are illustrative and must be validated with site-specific engineering review and physical safeguards before controlling live hatchery equipment. The browser simulator uses synthetic readings; the ESP32 proof-of-concept uses a potentiometer and LED, not a real DO probe or aerator.
 
+## Hosted evaluation deployment
+
+- Frontend: https://pondiq.vercel.app
+- PondProof TATVA demo: https://pondproof-tatva-2026.vercel.app (legacy PondIQ alias retained)
+- TATVA public source (PondIQ codebase): https://github.com/PSP-YN/PondIQ-TATVA-2026
+- TATVA competitive research: [competitor comparison, Mysuru context and feasibility boundaries](docs/hackathons/COMPETITIVE-RESEARCH.md)
+- TATVA judge pitch: [60-second live demo script](docs/demo/tatva-judge-pitch.md)
+- API: https://pondiq-api-gg5w.onrender.com
+- Hosted persistence: Neon PostgreSQL; shared login throttling: Upstash Redis
+- API readiness was verified with HTTP 200 on 6 December 2026. The initial hosted farm and administrator have been provisioned. Hosted Redis-backed login throttling was verified with HTTP 401 and HTTP 429 responses, and the actual administrator login, `/api/auth/me` identity match, and logout each succeeded (HTTP 200). Broader authenticated farm workflows remain to be tested.
+- Render Free may sleep after inactivity and the free Neon database has a limited lifetime. This is an evaluation deployment, not a high-availability or production SLA. See [the no-card hosting runbook](docs/deployment/no-card-hosting.md).
+
 ## Authentication and demo roles
 
 The operations app and simulator backend streaming require explicit username/password sign-in. Role shortcuts only prefill the username field; they do not sign in automatically. The simulator remains usable without signing in, but it cannot stream telemetry until an authorised session is established. Seeded demo usernames are `owner`, `manager`, `operator`, `technician`, `admin`, and `integrator`. The shared demo password is intentionally treated as public sample data and must never be reused outside a local demonstration. Sign out revokes the current session; sessions expire after 12 hours. Only administrators can access the user directory or reset seeded demo data.
 
+The older standalone page under the repository's top-level demo directory is a historical prototype. The current TATVA judge walkthrough is the five-pond simulator under docs/simulator/.
+
 ## No-hardware demo guide
 
-Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only.
+Follow the [Mysuru market and business model](docs/research/mysuru-market-and-business-model.md), [90-day pilot validation plan](docs/business/mysuru-pilot-validation-plan.md), and [Kannada operator field guide](docs/kannada-field-guide/index.html). The public landing page now includes a consent-based pilot enquiry form; its global prospect inbox is restricted to the designated platform admin. Production must configure `PONDIQ_PILOT_ADMIN_USER_IDS`; without it the inbox fails closed. Manual field observations are operator-labelled and the emulator can stream clearly labelled synthetic samples to a selected test pond. The 17-slide [Mysuru hackathon pitch](docs/demo/PondIQ-Mysuru-Hackathon-Pitch.pptx), 1080p [visual walkthrough](docs/demo/PondIQ-Mysuru-Visual-Walkthrough.mp4), and [slide-by-slide speaker notes](docs/demo/PondIQ-Mysuru-Pitch-Speaker-Notes.md) are in `docs/demo/`.
 
-## Engineering readiness
+Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. For a presentation-ready local full-stack server and live compiled ESP32-S3 emulator, run `./tools/start_hardware_lab.sh` and use the [presentation pack](docs/demo/one-hour-presentation-pack.md). See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only. To run it in the actual electronics simulator, follow [the Wokwi Hardware Simulation guide](docs/hardware/README.md).
+
+## Product and engineering readiness
+
+The current hosted deployment is an evaluation environment, not a commercial production service. Field accuracy, sensor integration, electrical safety, customer demand, and measured business outcomes are not established. The release-gates register identifies evidence required before each maturity step.
+
 
 See [Production Readiness, Safety Boundaries & Field Validation](docs/production-readiness.md) for the implemented-vs-simulated feature boundary, security blockers, delivery phases, and pilot exit criteria. The [self-hosted single-node runbook](docs/deployment/self-hosted-single-node.md) uses FastAPI/Uvicorn behind Caddy and is a controlled-evaluation deployment scaffold, not a declaration of commercial production readiness. The [no-card hosting plan](docs/deployment/no-card-hosting.md) documents a Render + Neon + Upstash evaluation deployment and its PostgreSQL migration gate. The [Oracle Cloud guide](docs/deployment/hosted-api-oracle-cloud.md) remains an optional alternative. Database versioning status and upgrade rules are in the [database migration policy](docs/engineering/database-migrations.md).
 
+
+## TATVA – National Hackathon 2026
+
+PondProof (built on the pre-existing PondIQ codebase) is submitted as an open-problem solution for explainable pond oxygen-risk monitoring and accountable response workflows. The TATVA-specific improvement adds a versioned JSON incident-evidence export to the simulator, including synthetic-data provenance, validation flags, controller decision trace, recent samples and an unsigned, recomputable SHA-256 checksum.
+
+See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md). See the [TATVA competitive and feasibility research](docs/hackathons/COMPETITIVE-RESEARCH.md) for competitor evidence, local market context and explicit feasibility boundaries.
+
+[Watch the silent simulator walkthrough](docs/demo/pondproof-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondproof-tatva-simulator.png) · [Open the live hardware-lab screenshot](docs/demo/hardware-lab-live.png).
 
 ## Documentation and startup plan
 
 The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md). It includes the [startup and commercialisation plan](docs/business/startup-and-commercialisation-plan.md), [judge and investor evidence brief](docs/investors/product-and-evidence-brief.md), [technology roadmap](docs/engineering/technology-roadmap.md), [product requirements](docs/product/product-requirements.md), [developer/deployment guide](docs/guides/developer-and-deployment.md), [API reference](docs/engineering/api-reference.md), [data dictionary](docs/engineering/data-dictionary.md), and [supervised pilot protocol](docs/business/pilot-protocol.md).
 
-**Current stage:** engineering prototype / hackathon demonstration. The simulator uses synthetic readings and the ESP32 proof-of-concept uses a potentiometer and LED. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the production-readiness document before presenting or deploying the project.
+**Current stage:** engineering prototype / pre-pilot. There are no verified field outcomes, paying customers, measured savings, or production-ready autonomous aeration claims. Read the release-gates and production-readiness documents before presenting or deploying the project.
+
+
+- External Wokwi electronics simulation: `diagram.json`, `wokwi.toml`, and [Wokwi setup guide](docs/hardware/README.md). The optional Espressif esp-emu bridge remains documented in [hardware/esp-emulator](hardware/esp-emulator/README.md).
+
+
+## Physical hardware concept
+
+The future enclosure, pond installation concept, Tinkercad 3D workflow, and optional Arduino logic demonstration are documented in [Tinkercad physical design and hardware reference](docs/hardware/tinkercad-and-physical-design.md). This is a design target, not a built or field-validated system.

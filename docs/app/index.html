@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PondIQ Operations Platform — Multi-Pond Hatchery Control &amp; Audit</title>
+  <title>PondProof Operations — Multi-Pond Hatchery Response &amp; Audit</title>
   <link rel="stylesheet" href="../assets/styles.css" />
   <style>
     .app-shell {
@@ -179,15 +179,16 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a href="../" class="brand">
-        <span class="brand-mark">PQ</span>
+        <span class="brand-mark">PP</span>
         <span>
-          PondIQ Operations
-          <span class="brand-sub" id="farm-subtitle">Kabini Freshwater Seed &amp; Hatchery Unit</span>
+          PondProof Operations
+          <span class="brand-sub" id="farm-subtitle">by PondIQ · Kabini demo environment</span>
         </span>
       </a>
       <nav class="nav-links">
         <a href="../" class="nav-link">Overview</a>
         <a href="../simulator/" class="nav-link">Simulator</a>
+        <a href="../hardware/" class="nav-link">Hardware Lab</a>
         <a href="./" class="nav-link active">Operations App</a>
       </nav>
       <div class="nav-actions">
@@ -200,8 +201,8 @@
 
   <main class="container">
     <div id="offline-banner" class="card mb-2" style="display:none;border-color:var(--warning);background:var(--warning-soft);">
-      <strong>Backend Server Required for Live Writes:</strong>
-      Start the local PondIQ backend with <code>python backend/server.py</code> from the project root and open <code>http://127.0.0.1:8080/app/</code> to enable SQLite persistence, role authentication, and alert verification.
+      <strong>API connection unavailable:</strong>
+      PondProof cannot reach its configured backend. Check the API service and network connection. For local development, start <code>python -m backend.server --port 8080</code> and open <code>http://127.0.0.1:8080/app/</code>.
     </div>
 
     <!-- Top KPI Strip -->
@@ -212,7 +213,7 @@
       <aside class="sidebar">
         <div class="card">
           <span class="eyebrow">Secure Access</span>
-          <h3 class="mt-1 mb-1">Sign in to PondIQ</h3>
+          <h3 class="mt-1 mb-1">Sign in to PondProof</h3>
           <p class="xs muted mb-2">Use your assigned account. Selecting a role below only fills the username; it does not authenticate you.</p>
           <form id="login-form" class="grid" style="gap:0.65rem;">
             <div>
@@ -260,10 +261,10 @@
     initThemeToggle();
 
     const ROLE_META = [
-      { key: "operator", label: "Pond Operator", desc: "Acknowledge alerts, toggle aerators, verify recovery, and log shift handovers." },
-      { key: "manager", label: "Hatchery Manager", desc: "Triage alerts, configure pond thresholds & seed batches, oversee shift handovers, export reports." },
+      { key: "operator", label: "Pond Operator", desc: "Record field readings, acknowledge alerts, record corrective actions, verify recovery, and complete shift handovers." },
+      { key: "manager", label: "Hatchery Manager", desc: "Record and review pond readings, triage alerts, configure pond context, oversee handovers, and export reports." },
       { key: "owner", label: "Farm Owner", desc: "Read-only fleet status, biomass overview, energy consumption (kWh), and CSV/JSON exports." },
-      { key: "technician", label: "Technician", desc: "Inspect probe health, inject/clear faults, and log two-point sensor calibrations." },
+      { key: "technician", label: "Technician", desc: "Record instrument readings, inspect probe health, inject demo faults, and record calibration evidence." },
       { key: "admin", label: "System Admin", desc: "Manage users/permissions, register edge devices, configure ponds, and audit all events." },
       { key: "integrator", label: "Equipment Integrator", desc: "Send live HTTP-JSON telemetry packets, test edge validation, and manage device API keys." },
     ];
@@ -276,6 +277,7 @@
       { id: "reports", label: "Reports & Audit" },
       { id: "integrator", label: "Edge API Sandbox" },
       { id: "access", label: "Farm Access" },
+      { id: "pilot", label: "Pilot Enquiries" },
     ];
 
     let appState = {
@@ -292,6 +294,25 @@
       deviceKeyOnce: null,
     };
 
+    function clearAuthenticatedState(message) {
+      appState.token = null;
+      appState.user = null;
+      appState.activeFarmId = null;
+      appState.role = "operator";
+      appState.activeTab = "ponds";
+      appState.selectedPondId = null;
+      appState.overview = null;
+      appState.users = [];
+      appState.deviceKeyOnce = null;
+      appState.authMessage = message || "Not signed in";
+      const farmSubtitle = document.getElementById("farm-subtitle");
+      if (farmSubtitle) farmSubtitle.textContent = "Sign in to view farm data";
+      renderKPIs();
+      renderSidebar();
+      renderTabs();
+      renderContent();
+    }
+
     async function apiFetch(url, options = {}) {
       const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
       if (appState.token && !headers["X-Device-Key"]) {
@@ -304,15 +325,7 @@
         const data = await res.json();
         if (!res.ok) {
           if (res.status === 401 && appState.token && !url.endsWith("/api/auth/login") && !url.endsWith("/api/auth/logout")) {
-            appState.token = null;
-            appState.user = null;
-            appState.activeFarmId = null;
-            appState.role = "operator";
-            appState.users = [];
-            const status = document.getElementById("auth-status");
-            appState.authMessage = "Your session expired. Sign in again to continue.";
-            if (status) status.textContent = appState.authMessage;
-            if (typeof renderSidebar === "function") renderSidebar();
+            clearAuthenticatedState("Your session expired. Sign in again to continue.");
           }
           throw new Error(data.error || `HTTP ${res.status}`);
         }
@@ -323,6 +336,7 @@
     }
 
     async function loginUser(username, password) {
+      let issuedToken = null;
       const loginButton = document.getElementById("btn-login");
       loginButton.disabled = true;
       loginButton.textContent = "Signing in…";
@@ -331,7 +345,8 @@
           method: "POST",
           body: JSON.stringify({ username, password }),
         });
-        appState.token = res.token;
+        issuedToken = res.token;
+        appState.token = issuedToken;
         appState.user = res.user;
         appState.deviceKeyOnce = null;
         appState.activeFarmId = res.user.farm_roles?.[0]?.farm_id || res.user.farm_ids?.[0] || null;
@@ -348,7 +363,18 @@
         showToast(`Signed in as ${res.user.display_name} (${appState.role})`);
         await loadOverview();
       } catch (err) {
-        appState.authMessage = err.message;
+        if (issuedToken) {
+          try {
+            await fetch(pondiqApiUrl("/api/auth/logout"), {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${issuedToken}` },
+              body: "{}",
+            });
+          } catch (revokeError) {
+            // The browser still discards the token; the server session expires normally if offline.
+          }
+        }
+        clearAuthenticatedState(err.message);
         showToast(err.message, "error");
       } finally {
         loginButton.disabled = false;
@@ -360,24 +386,21 @@
     }
 
     async function logoutUser() {
+      let serverRevoked = !appState.token;
       try {
         if (appState.token) {
           await apiFetch("/api/auth/logout", { method: "POST", body: "{}" });
+          serverRevoked = true;
         }
       } catch (err) {
-        // Local sign-out still clears the browser token if the server session expired.
+        // The browser still discards its token; report that server revocation was not confirmed.
       }
-      appState.token = null;
-      appState.user = null;
-      appState.activeFarmId = null;
-      appState.role = "operator";
-      appState.users = [];
-      appState.deviceKeyOnce = null;
-      appState.authMessage = "Signed out. Sign in to access protected actions.";
-      renderSidebar();
-      renderTabs();
-      renderContent();
-      showToast("Signed out");
+      clearAuthenticatedState("Signed out. Sign in to access protected actions.");
+      if (serverRevoked) {
+        showToast("Signed out");
+      } else {
+        showToast("Signed out locally. Server revocation could not be confirmed; the token expires within 12 hours.", "warning");
+      }
       await loadOverview();
     }
 
@@ -431,10 +454,14 @@
     }
 
     function renderKPIs() {
-      if (!appState.overview) return;
+      const strip = document.getElementById("kpi-strip");
+      if (!appState.overview) {
+        strip.innerHTML = "";
+        return;
+      }
       const s = appState.overview.summary;
       const rc = s.risk_counts;
-      document.getElementById("kpi-strip").innerHTML = `
+      strip.innerHTML = `
         <div class="card">
           <div class="xs muted">Monitored Ponds</div>
           <div class="kpi-value tabular">${s.total_ponds}</div>
@@ -510,13 +537,23 @@
       document.getElementById("btn-reset-demo").hidden = !permissions.includes("manage_users");
       const perms = appState.user ? appState.user.permissions.join(", ") : "—";
       document.getElementById("actor-permissions").innerHTML = `<strong>Signed in:</strong> ${
-        appState.user ? appState.user.display_name : "—"
-      }<br/><strong>Permissions:</strong> <span class="mono">${perms}</span>`;
+        escapeHtml(appState.user ? appState.user.display_name : "—")
+      }<br/><strong>Permissions:</strong> <span class="mono">${escapeHtml(perms)}</span>`;
     }
 
     function renderTabs() {
       const bar = document.getElementById("tab-bar");
-      const visibleTabs = TABS.filter((t) => t.id !== "access" || hasPerm("manage_users"));
+      const tabPermissions = {
+        handovers: "create_handover",
+        devices: "view_devices",
+        reports: "view_reports",
+        integrator: "ingest_telemetry",
+        access: "manage_users",
+        pilot: "manage_users",
+      };
+      const visibleTabs = appState.user
+        ? TABS.filter((t) => !tabPermissions[t.id] || hasPerm(tabPermissions[t.id]))
+        : [];
       if (!visibleTabs.some((t) => t.id === appState.activeTab)) appState.activeTab = "ponds";
       bar.innerHTML = visibleTabs.map(
         (t) => `<button type="button" class="tab-btn ${appState.activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`
@@ -551,8 +588,11 @@
     }
 
     function renderContent() {
-      if (!appState.overview) return;
       const box = document.getElementById("tab-content");
+      if (!appState.overview || !appState.user) {
+        box.innerHTML = `<div class="card sign-in-required" role="status"><h3>Sign in required</h3><p class="small muted mb-0">Sign in to load your farm's operational data.</p></div>`;
+        return;
+      }
       if (appState.activeTab === "ponds") renderPondsTab(box);
       else if (appState.activeTab === "alerts") renderAlertsTab(box);
       else if (appState.activeTab === "handovers") renderHandoversTab(box);
@@ -560,6 +600,7 @@
       else if (appState.activeTab === "reports") renderReportsTab(box);
       else if (appState.activeTab === "integrator") renderIntegratorTab(box);
       else if (appState.activeTab === "access") renderAccessTab(box);
+      else if (appState.activeTab === "pilot") renderPilotEnquiriesTab(box);
     }
 
     function renderPondsTab(box) {
@@ -583,9 +624,19 @@
         .map((p) => {
           const isSel = p.id === sel.id ? "selected" : "";
           const doTxt = p.fault_active || p.current_do === null ? "FAULT" : `${Number(p.current_do).toFixed(2)} mg/L`;
-          const latest = Array.isArray(p.recent_readings) ? p.recent_readings[p.recent_readings.length - 1] : null;
+          const readingHistory = Array.isArray(p.recent_readings) ? p.recent_readings : [];
+          const latestReceived = readingHistory.length ? readingHistory[readingHistory.length - 1] : null;
+          const latest = p.latest_accepted_reading || [...readingHistory].reverse().find((reading) => reading.quality_status !== "OUT_OF_ORDER") || null;
+          const outOfOrderCount = readingHistory.filter((reading) => reading.quality_status === "OUT_OF_ORDER").length;
           const source = escapeHtml(latest?.source || "source not recorded");
-          const readingTime = p.last_reading_at || latest?.recorded_at;
+          const quality = escapeHtml(latest?.quality_status || "UNKNOWN");
+          const calibration = escapeHtml(latest?.calibration_status || "UNKNOWN");
+          const measurementMethod = escapeHtml(latest?.measurement_method || "UNSPECIFIED");
+          const recordedBy = escapeHtml(latest?.recorded_by_user_id ? "Named operator" : "Device / system");
+          const readingTime = latest?.observed_at || p.last_reading_at || latest?.recorded_at;
+          const rejectedPacketNotice = latestReceived?.quality_status === "OUT_OF_ORDER"
+            ? `<div class="xs" role="status">Latest received packet was OUT_OF_ORDER at ${formatTimeShort(latestReceived.received_at || latestReceived.recorded_at)}. It is retained in history and excluded from the current pond state.</div>`
+            : "";
           const parsedTime = Date.parse(readingTime || "");
           const ageMinutes = Number.isFinite(parsedTime) ? Math.max(0, Math.floor((Date.now() - parsedTime) / 60000)) : null;
           const ageLabel = ageMinutes === null
@@ -594,34 +645,41 @@
             : ageMinutes < 60 ? `Updated ${ageMinutes} min ago`
             : ageMinutes < 1440 ? `Updated ${Math.floor(ageMinutes / 60)} hr ago`
             : `Updated ${Math.floor(ageMinutes / 1440)} day(s) ago`;
-          return `<div class="pond-row-card ${isSel}" data-select-pond="${p.id}" tabindex="0" role="button" aria-pressed="${p.id === sel.id}">
+          return `<div class="pond-row-card ${isSel}" data-select-pond="${escapeHtml(p.id)}" tabindex="0" role="button" aria-pressed="${p.id === sel.id}">
             <div>
-              <strong>${p.code} · ${p.name}</strong>
-              <div class="xs muted">${p.species} · ${p.seed_batch_code}</div>
+              <strong>${escapeHtml(p.code)} · ${escapeHtml(p.name)}</strong>
+              <div class="xs muted">${escapeHtml(p.species)} · ${escapeHtml(p.seed_batch_code)}</div>
             </div>
             <div class="mono tabular"><strong>${doTxt}</strong><div class="xs muted">${p.current_temp ?? "—"} °C</div></div>
-            <div><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></div>
+            <div><span class="badge ${riskBadgeClass(p.current_risk)}">${escapeHtml(p.current_risk)}</span></div>
             <div>
-              <span class="badge ${p.aerator_commanded ? "badge-accent" : "badge-neutral"}" title="Software command only; physical aerator state is not independently verified">${p.aerator_commanded ? "COMMAND ON · UNVERIFIED" : "COMMAND OFF · UNVERIFIED"}</span>
-              <div class="xs muted">${p.mode} mode · reported state</div>
+              <span class="badge ${appState.overview.capabilities?.actuation_enabled === false ? "badge-neutral" : (p.aerator_commanded ? "badge-accent" : "badge-neutral")}" title="Software command state is not independent proof of physical aerator operation">${appState.overview.capabilities?.actuation_enabled === false ? "ACTUATION DISABLED" : (p.aerator_commanded ? "COMMAND ON · UNVERIFIED" : "COMMAND OFF · UNVERIFIED")}</span>
+              <div class="xs muted">${appState.overview.capabilities?.actuation_enabled === false ? "Read-only monitoring" : `${escapeHtml(p.mode)} mode · reported state`}</div>
             </div>
             <div class="xs muted">${formatTimeShort(readingTime)}</div>
             <div class="pond-reading-meta xs muted">
               <span>${ageLabel}</span>
+              <span>Quality: ${quality}</span>
+              <span>Calibration: ${calibration}</span>
               <span>Source: ${source}</span>
+              <span>Method: ${measurementMethod}</span>
+              <span>Recorded by: ${recordedBy}</span>
+              <span>Recent out-of-order packets (up to 24): ${outOfOrderCount}</span>
+              ${rejectedPacketNotice}
             </div>
           </div>`;
         })
         .join("");
 
-      const canCmd = hasPerm("command_aerator");
+      const canCmd = hasPerm("command_aerator") && appState.overview.capabilities?.actuation_enabled !== false;
       const canFault = hasPerm("manage_faults");
       const canCfg = hasPerm("configure_pond");
+      const canRecord = hasPerm("record_readings");
 
       box.innerHTML = `
         <div class="prototype-boundary mb-2" role="note">
           <strong>Prototype data boundary</strong>
-          <div class="xs mt-1">Seeded and simulator/API-ingested readings are not independently verified sensor measurements. No physical aerator feedback is connected in this prototype. Do not use this screen to operate real hatchery equipment.</div>
+          <div class="xs mt-1">Synthetic demo data is labelled separately from live-unverified observations. Every measurement exposes its quality and calibration status. This release is read-only; no aerator control or physical feedback is available.</div>
         </div>
         <div class="pond-priority-heading">
           <div><h3 class="mb-0">Pond priority queue</h3><p class="xs muted mb-0">Fault → Critical → Warning → Normal; oldest reading first within each risk level.</p></div>
@@ -632,11 +690,11 @@
           <div class="card">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div>
-                <span class="badge badge-accent">${sel.code}</span>
-                <h3 style="display:inline;margin-left:0.4rem;">${sel.name}</h3>
-                <div class="xs muted mt-1">${sel.species} · ${sel.stocking_count.toLocaleString()} fish · ${sel.biomass_kg} kg · ${sel.volume_m3} m³</div>
+                <span class="badge badge-accent">${escapeHtml(sel.code)}</span>
+                <h3 style="display:inline;margin-left:0.4rem;">${escapeHtml(sel.name)}</h3>
+                <div class="xs muted mt-1">${escapeHtml(sel.species)} · ${sel.stocking_count.toLocaleString()} fish · ${sel.biomass_kg} kg · ${sel.volume_m3} m³</div>
               </div>
-              <span class="badge ${riskBadgeClass(sel.current_risk)}">${sel.current_risk}</span>
+              <span class="badge ${riskBadgeClass(sel.current_risk)}">${escapeHtml(sel.current_risk)}</span>
             </div>
 
             <!-- 5-Step Operational Workflow Tracker -->
@@ -671,8 +729,31 @@
           </div>
 
           <div class="grid" style="gap: 1rem;">
+            ${canRecord ? `<div class="card">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="mb-0">Record a field reading</h3>
+                <span class="badge badge-accent">Operator-reported</span>
+              </div>
+              <p class="xs muted mb-2">Enter a value from a handheld DO meter, test kit, or laboratory report. PondIQ does not claim this manual entry is calibrated or sensor-verified. It cannot issue an aerator command.</p>
+              <form id="manual-reading-form" class="grid" style="gap:0.55rem;">
+                <input type="hidden" name="pond_id" value="${escapeHtml(sel.id)}" />
+                <div class="grid grid-2" style="gap:0.55rem;">
+                  <div><label for="manual-do">Dissolved oxygen (mg/L)</label><input id="manual-do" name="do_mg_l" type="number" min="0" max="20" step="0.01" required placeholder="e.g. 5.42" /></div>
+                  <div><label for="manual-method">Measurement method</label><select id="manual-method" name="measurement_method" required><option value="HANDHELD_DO_METER">Handheld DO meter</option><option value="COLORIMETRIC_TEST_KIT">Colorimetric test kit</option><option value="LAB_RESULT">Laboratory result</option><option value="OTHER">Other documented method</option></select></div>
+                </div>
+                <div class="grid grid-3" style="gap:0.55rem;">
+                  <div><label>Temperature °C (optional)</label><input name="temp_c" type="number" min="5" max="45" step="0.1" placeholder="—" /></div>
+                  <div><label>pH (optional)</label><input name="ph" type="number" min="4" max="10.5" step="0.1" placeholder="—" /></div>
+                  <div><label>TDS ppm (optional)</label><input name="tds_ppm" type="number" min="0" max="5000" step="1" placeholder="—" /></div>
+                </div>
+                <div><label>Observed at (optional)</label><input name="observed_at" type="datetime-local" /><p class="xs muted">Leave blank to use server receipt time.</p></div>
+                <div><label>Field note (optional)</label><input name="measurement_note" maxlength="500" placeholder="Sampling location / instrument reference (no personal data)" /></div>
+                <button class="btn btn-primary btn-sm" type="submit">Save field observation</button>
+                <p class="xs muted mb-0">Saved as LIVE_UNVERIFIED with calibration UNKNOWN unless device calibration evidence exists. This is not a real-time sensor connection.</p>
+              </form>
+            </div>` : ""}
             <div class="card">
-              <h3>Aerator Command &amp; Safety Interlock</h3>
+              <h3>${appState.overview.capabilities?.actuation_enabled === false ? "Actuation disabled · read-only release" : "Aerator Command &amp; Safety Interlock"}</h3>
               <p class="xs muted mb-2">
                 Hysteresis: ON &lt; ${sel.on_threshold} mg/L · OFF &gt; ${sel.off_threshold} mg/L.
                 ${sel.fault_active ? '<strong style="color:var(--fault)">Sensor fault active: Auto-OFF inhibited!</strong>' : ""}
@@ -682,7 +763,9 @@
                 <button id="cmd-manual-on" class="btn btn-sm" ${canCmd ? "" : "disabled"} type="button">MANUAL ON</button>
                 <button id="cmd-manual-off" class="btn btn-danger btn-sm" ${canCmd ? "" : "disabled"} type="button">MANUAL OFF</button>
               </div>
-              ${!canCmd ? `<div class="xs muted">Switch to <strong>Pond Operator</strong> or <strong>Hatchery Manager</strong> to issue aerator commands.</div>` : ""}
+              ${appState.overview.capabilities?.actuation_enabled === false
+                ? `<div class="xs muted">PondProof records observations and response workflows only. Aerator operation remains with the farm's existing equipment and procedures.</div>`
+                : (!canCmd ? `<div class="xs muted">Switch to <strong>Pond Operator</strong> or <strong>Hatchery Manager</strong> to issue aerator commands.</div>` : "")}
 
               <div class="mt-2 pt-2" style="border-top:1px solid var(--border);padding-top:0.75rem;">
                 <div class="flex items-center justify-between">
@@ -701,11 +784,11 @@
                 <div class="grid grid-2" style="gap:0.6rem;">
                   <div>
                     <label>Species</label>
-                    <input name="species" value="${sel.species}" ${canCfg ? "" : "disabled"} />
+                    <input name="species" value="${escapeHtml(sel.species)}" ${canCfg ? "" : "disabled"} />
                   </div>
                   <div>
                     <label>Seed Batch Code</label>
-                    <input name="seed_batch_code" value="${sel.seed_batch_code}" ${canCfg ? "" : "disabled"} />
+                    <input name="seed_batch_code" value="${escapeHtml(sel.seed_batch_code)}" ${canCfg ? "" : "disabled"} />
                   </div>
                 </div>
                 <div class="grid grid-3" style="gap:0.6rem;">
@@ -731,6 +814,35 @@
 
       renderDOChart(document.getElementById("pond-detail-chart"), sel.recent_readings, sel.on_threshold, sel.off_threshold);
 
+      const manualForm = document.getElementById("manual-reading-form");
+      if (manualForm) {
+        manualForm.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const fd = new FormData(manualForm);
+          const observedInput = String(fd.get("observed_at") || "").trim();
+          const payload = {
+            pond_id: sel.id,
+            do_mg_l: Number(fd.get("do_mg_l")),
+            measurement_method: fd.get("measurement_method"),
+            temp_c: fd.get("temp_c") === "" ? null : Number(fd.get("temp_c")),
+            ph: fd.get("ph") === "" ? null : Number(fd.get("ph")),
+            tds_ppm: fd.get("tds_ppm") === "" ? null : Number(fd.get("tds_ppm")),
+            observed_at: observedInput ? new Date(observedInput).toISOString() : undefined,
+            measurement_note: fd.get("measurement_note"),
+          };
+          try {
+            const result = await apiFetch("/api/readings/manual", {
+              method: "POST", body: JSON.stringify(payload),
+            });
+            showToast(`Field reading saved for ${sel.code}; operator-reported and not probe-verified.`);
+            manualForm.reset();
+            await loadOverview();
+          } catch (error) {
+            showToast(error.message, "error");
+          }
+        });
+      }
+
       box.querySelectorAll("[data-select-pond]").forEach((el) => {
         const selectPond = () => {
           appState.selectedPondId = el.dataset.selectPond;
@@ -747,7 +859,7 @@
 
       const sendCmd = async (mode, targetState) => {
         try {
-          await apiFetch(`/api/ponds/${sel.id}/command`, {
+          await apiFetch(`/api/ponds/${encodeURIComponent(sel.id)}/command`, {
             method: "POST",
             body: JSON.stringify({ mode, target_state: targetState }),
           });
@@ -764,7 +876,7 @@
 
       document.getElementById("btn-toggle-fault").addEventListener("click", async () => {
         try {
-          await apiFetch(`/api/ponds/${sel.id}/fault`, {
+          await apiFetch(`/api/ponds/${encodeURIComponent(sel.id)}/fault`, {
             method: "POST",
             body: JSON.stringify({ fault_active: !sel.fault_active, do_mg_l: 5.3 }),
           });
@@ -779,7 +891,7 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          await apiFetch(`/api/ponds/${sel.id}/config`, {
+          await apiFetch(`/api/ponds/${encodeURIComponent(sel.id)}/config`, {
             method: "POST",
             body: JSON.stringify({
               species: fd.get("species"),
@@ -812,28 +924,29 @@
         <div class="grid" style="gap: 0.75rem;">
           ${alerts
             .map((a) => {
-              const cls = a.status === "RESOLVED" ? "RESOLVED" : a.severity;
+              const alertClasses = { Critical: "Critical", Warning: "Warning", Fault: "Fault" };
+              const cls = a.status === "RESOLVED" ? "RESOLVED" : (alertClasses[a.severity] || "UNKNOWN");
               return `<div class="alert-card ${cls}">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-1">
-                    <span class="badge ${riskBadgeClass(a.severity)}">${a.severity}</span>
-                    <span class="badge badge-neutral">${a.status}</span>
-                    <strong>${a.pond_code} · ${a.title}</strong>
+                    <span class="badge ${riskBadgeClass(a.severity)}">${escapeHtml(a.severity)}</span>
+                    <span class="badge badge-neutral">${escapeHtml(a.status)}</span>
+                    <strong>${escapeHtml(a.pond_code)} · ${escapeHtml(a.title)}</strong>
                   </div>
                   <span class="xs muted">${formatTimeShort(a.triggered_at)}</span>
                 </div>
-                <p class="small muted mt-1 mb-1">${a.message}</p>
-                ${a.acknowledged_by ? `<div class="xs"><strong>Acked by ${a.acknowledged_by}:</strong> ${a.ack_note || ""}</div>` : ""}
-                ${a.resolved_by ? `<div class="xs" style="color:var(--normal)"><strong>Verified by ${a.resolved_by} (DO ${a.recovery_do} mg/L):</strong> ${a.recovery_note || ""}</div>` : ""}
+                <p class="small muted mt-1 mb-1">${escapeHtml(a.message)}</p>
+                ${a.acknowledged_by ? `<div class="xs"><strong>Acked by ${escapeHtml(a.acknowledged_by)}:</strong> ${escapeHtml(a.ack_note || "")}</div>` : ""}
+                ${a.resolved_by ? `<div class="xs" style="color:var(--normal)"><strong>Verified by ${escapeHtml(a.resolved_by)} (DO ${escapeHtml(a.recovery_do)} mg/L):</strong> ${escapeHtml(a.recovery_note || "")}</div>` : ""}
                 ${
                   a.status !== "RESOLVED"
                     ? `<div class="flex flex-wrap items-center gap-1 mt-2">
                         ${
                           a.status === "OPEN"
-                            ? `<button class="btn btn-warning btn-sm" data-ack="${a.id}" ${canAck ? "" : "disabled"} type="button">Acknowledge Alert</button>`
-                            : ""
+                            ? `<button class="btn btn-warning btn-sm" data-ack="${escapeHtml(a.id)}" ${canAck ? "" : "disabled"} type="button">Acknowledge Alert</button>`
+                            : `<button class="btn btn-sm" data-corrective-action="${escapeHtml(a.id)}" ${canAck ? "" : "disabled"} type="button">Record Corrective Action</button>`
                         }
-                        <button class="btn btn-primary btn-sm" data-verify="${a.id}" ${canVerify ? "" : "disabled"} type="button">Verify Recovery</button>
+                        ${a.status === "ACKNOWLEDGED" ? `<button class="btn btn-primary btn-sm" data-verify="${escapeHtml(a.id)}" ${canVerify ? "" : "disabled"} type="button">Verify Recovery</button>` : ""}
                       </div>`
                     : ""
                 }
@@ -848,7 +961,7 @@
           const note = prompt("Operator acknowledgement note:", "Inspecting pond aerator and water exchange.");
           if (note === null) return;
           try {
-            await apiFetch(`/api/alerts/${btn.dataset.ack}/acknowledge`, {
+            await apiFetch(`/api/alerts/${encodeURIComponent(btn.dataset.ack)}/acknowledge`, {
               method: "POST",
               body: JSON.stringify({ note }),
             });
@@ -860,12 +973,36 @@
         });
       });
 
+      box.querySelectorAll("[data-corrective-action]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const action = prompt(
+            "Describe the corrective action actually taken. For simulated scenarios, label it SIMULATED:",
+            "SIMULATED: enabled the simulated aerator response and monitored subsequent DO readings."
+          );
+          if (action === null) return;
+          if (!action.trim()) {
+            showToast("Enter a corrective action before saving.", "warning");
+            return;
+          }
+          try {
+            const result = await apiFetch(`/api/alerts/${encodeURIComponent(btn.dataset.correctiveAction)}/corrective-action`, {
+              method: "POST",
+              body: JSON.stringify({ action: action.trim() }),
+            });
+            showToast(`Corrective action recorded for alert #${result.alert_id}.`);
+            await loadOverview();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      });
+
       box.querySelectorAll("[data-verify]").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          const note = prompt("Recovery verification note:", "DO recovered above 4.5 mg/L and aerator flow verified.");
+          const note = prompt("Recovery verification note:", "Subsequent accepted DO reading meets the prototype recovery check; physical aerator feedback remains unverified.");
           if (note === null) return;
           try {
-            await apiFetch(`/api/alerts/${btn.dataset.verify}/verify`, {
+            await apiFetch(`/api/alerts/${encodeURIComponent(btn.dataset.verify)}/verify`, {
               method: "POST",
               body: JSON.stringify({ note }),
             });
@@ -913,12 +1050,12 @@
                 .map(
                   (h) => `<div class="card" style="background:var(--bg-input);padding:0.75rem;">
                     <div class="flex justify-between xs muted">
-                      <strong>${h.shift_name}</strong>
+                      <strong>${escapeHtml(h.shift_name)}</strong>
                       <span>${formatTimeShort(h.created_at)}</span>
                     </div>
-                    <div class="xs mt-1"><strong>${h.outgoing_user} &rarr; ${h.incoming_user}</strong></div>
-                    <div class="xs mt-1" style="color:var(--warning)">Priority: ${h.priority_ponds}</div>
-                    <p class="small mt-1 mb-0">${h.summary}</p>
+                    <div class="xs mt-1"><strong>${escapeHtml(h.outgoing_user)} &rarr; ${escapeHtml(h.incoming_user)}</strong></div>
+                    <div class="xs mt-1" style="color:var(--warning)">Priority: ${escapeHtml(h.priority_ponds)}</div>
+                    <p class="small mt-1 mb-0">${escapeHtml(h.summary)}</p>
                   </div>`
                 )
                 .join("")}
@@ -959,7 +1096,7 @@
                 <div>
                   <label>Device</label>
                   <select name="device_id" ${canCal ? "" : "disabled"}>
-                    ${devices.map((d) => `<option value="${d.id}">${d.hardware_id} (${d.pond_code})</option>`).join("")}
+                    ${devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.hardware_id)} (${escapeHtml(d.pond_code)})</option>`).join("")}
                   </select>
                 </div>
                 <div>
@@ -982,10 +1119,19 @@
                   <input name="measured_value" type="number" step="0.01" value="8.05" ${canCal ? "" : "disabled"} />
                 </div>
               </div>
+              <div class="grid grid-2" style="gap:0.65rem;">
+                <div><label>Calibration Method</label><input name="method" placeholder="Two-point / air-saturation check" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Reference Instrument ID</label><input name="reference_instrument_id" placeholder="Reference meter serial" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Uncertainty (mg/L)</label><input name="uncertainty_mg_l" type="number" min="0" max="30" step="0.001" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Calibration Temperature (°C)</label><input name="temperature_c" type="number" min="-5" max="60" step="0.1" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Expiry (local time)</label><input name="expires_at" type="datetime-local" ${canCal ? "" : "disabled"} /></div>
+                <div><label>Evidence Reference</label><input name="evidence_ref" placeholder="Logbook / certificate / file reference" ${canCal ? "" : "disabled"} /></div>
+              </div>
               <div>
                 <label>Calibration Notes</label>
                 <input name="notes" value="Cleaned optical cap and verified zero-DO check" ${canCal ? "" : "disabled"} />
               </div>
+              <p class="xs muted">Saving creates a RECORDED_UNVERIFIED entry. An operator-submitted record is not proof of calibration; independent verification is not yet enabled.</p>
               <button class="btn btn-primary btn-sm" type="submit" ${canCal ? "" : "disabled"}>Save Calibration Record</button>
             </form>
           </div>
@@ -997,7 +1143,7 @@
                 <div>
                   <label>Target Pond</label>
                   <select name="pond_id" ${canReg ? "" : "disabled"}>
-                    ${ponds.map((p) => `<option value="${p.id}">${p.code} · ${p.name}</option>`).join("")}
+                    ${ponds.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.code)} · ${escapeHtml(p.name)}</option>`).join("")}
                   </select>
                 </div>
                 <div>
@@ -1030,28 +1176,37 @@
           </div>
         </div>
 
+        <p class="xs muted mb-1">Device health is based on the latest reported heartbeat. Calibration timestamps below show the latest matching record in the recent calibration history; PondProof does not invent a due date. Follow the probe manufacturer's calibration interval and the hatchery's approved SOP.</p>
         <div class="table-wrap mb-2">
           <table>
             <thead>
-              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Key actions</th></tr>
+              <tr><th>Hardware ID</th><th>Pond</th><th>Protocol</th><th>Sensor identity</th><th>Device</th><th>Credential</th><th>Last heartbeat</th><th>Latest calibration evidence</th><th>Key actions</th></tr>
             </thead>
             <tbody>
               ${devices
                 .map(
-                  (d) => `<tr>
-                    <td class="mono"><strong>${d.hardware_id}</strong></td>
-                    <td>${d.pond_code} · ${d.pond_name}</td>
-                    <td class="xs muted">${d.protocol}</td>
-                    <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${d.status}</span></td>
-                    <td><span class="badge ${d.credential_status === "ACTIVE" ? "badge-normal" : "badge-warning"}">${d.credential_status || "UNKNOWN"}</span></td>
+                  (d) => {
+                    const latestCalibration = cals.find((calibration) => calibration.device_id === d.id);
+                    const calibrationState = latestCalibration?.verification_status || "NO RECORD";
+                    const sensorIdentity = [d.sensor_vendor, d.sensor_model, d.sensor_serial, d.sensor_interface]
+                      .filter(Boolean).map(escapeHtml);
+                    return `<tr>
+                    <td class="mono"><strong>${escapeHtml(d.hardware_id)}</strong></td>
+                    <td>${escapeHtml(d.pond_code)} · ${escapeHtml(d.pond_name)}</td>
+                    <td class="xs muted">${escapeHtml(d.protocol)}</td>
+                    <td class="xs">${sensorIdentity.length ? sensorIdentity.join("<br>") : '<span class="muted">Not identified</span>'}</td>
+                    <td><span class="badge ${d.status === "ONLINE" ? "badge-normal" : "badge-fault"}">${escapeHtml(d.status)}</span></td>
+                    <td><span class="badge ${d.credential_status === "ACTIVE" ? "badge-normal" : "badge-warning"}">${escapeHtml(d.credential_status || "UNKNOWN")}</span></td>
                     <td class="xs muted">${formatTimeShort(d.last_heartbeat)}</td>
+                    <td><span class="badge ${calibrationState === "VERIFIED" ? "badge-normal" : "badge-warning"}">${escapeHtml(calibrationState)}</span><div class="xs muted">${latestCalibration ? formatTimeShort(latestCalibration.calibrated_at) : "No record"}</div></td>
                     <td>
                       <div class="flex flex-wrap gap-1">
-                        <button class="btn btn-sm" type="button" data-device-rotate="${d.id}" ${canReg ? "" : "disabled"}>Rotate key</button>
-                        <button class="btn btn-danger btn-sm" type="button" data-device-revoke="${d.id}" ${canReg && d.credential_status === "ACTIVE" ? "" : "disabled"}>Revoke</button>
+                        <button class="btn btn-sm" type="button" data-device-rotate="${escapeHtml(d.id)}" ${canReg ? "" : "disabled"}>Rotate key</button>
+                        <button class="btn btn-danger btn-sm" type="button" data-device-revoke="${escapeHtml(d.id)}" ${canReg && d.credential_status === "ACTIVE" ? "" : "disabled"}>Revoke</button>
                       </div>
                     </td>
-                  </tr>`
+                  </tr>`;
+                  }
                 )
                 .join("")}
             </tbody>
@@ -1061,20 +1216,27 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Device</th><th>Pond</th><th>Parameter</th><th>Offset</th><th>By</th><th>Notes</th></tr>
+              <tr><th>Device</th><th>Pond</th><th>Parameter</th><th>Offset</th><th>Evidence status</th><th>Reference instrument</th><th>Method</th><th>By</th><th>Notes</th></tr>
             </thead>
             <tbody>
               ${cals
-                .map(
-                  (c) => `<tr>
-                    <td class="mono">${c.hardware_id}</td>
-                    <td>${c.pond_code}</td>
-                    <td>${c.parameter}</td>
+                .map((c) => {
+                  const expiryTime = c.expires_at ? Date.parse(c.expires_at) : null;
+                  const expired = c.verification_status === "VERIFIED" && c.expires_at && (!Number.isFinite(expiryTime) || expiryTime < Date.now());
+                  const evidenceStatus = expired ? "EXPIRED" : (c.verification_status || "RECORDED_UNVERIFIED");
+                  const evidenceClass = evidenceStatus === "VERIFIED" ? "badge-normal" : "badge-warning";
+                  return `<tr>
+                    <td class="mono">${escapeHtml(c.hardware_id)}</td>
+                    <td>${escapeHtml(c.pond_code)}</td>
+                    <td>${escapeHtml(c.parameter)}</td>
                     <td class="mono">${c.offset_value >= 0 ? "+" : ""}${c.offset_value}</td>
-                    <td>${c.performed_by}</td>
-                    <td class="xs muted">${c.notes || ""}</td>
-                  </tr>`
-                )
+                    <td><span class="badge ${evidenceClass}" title="${expired ? "Calibration expiry has passed" : "Calibration evidence status"}">${escapeHtml(evidenceStatus)}</span></td>
+                    <td class="xs">${escapeHtml(c.reference_instrument_id || "Not supplied")}</td>
+                    <td class="xs">${escapeHtml(c.method || "Not supplied")}</td>
+                    <td>${escapeHtml(c.performed_by)}</td>
+                    <td class="xs muted">${escapeHtml(c.notes || "")}</td>
+                  </tr>`;
+                })
                 .join("")}
             </tbody>
           </table>
@@ -1103,9 +1265,15 @@
               reference_value: Number(fd.get("reference_value")),
               measured_value: Number(fd.get("measured_value")),
               notes: fd.get("notes"),
+              method: fd.get("method"),
+              reference_instrument_id: fd.get("reference_instrument_id"),
+              uncertainty_mg_l: fd.get("uncertainty_mg_l") === "" ? null : Number(fd.get("uncertainty_mg_l")),
+              temperature_c: fd.get("temperature_c") === "" ? null : Number(fd.get("temperature_c")),
+              expires_at: fd.get("expires_at") ? new Date(fd.get("expires_at")).toISOString() : null,
+              evidence_ref: fd.get("evidence_ref"),
             }),
           });
-          showToast("Calibration logged & device status set ONLINE.");
+          showToast("Calibration record saved as unverified evidence.");
           await loadOverview();
         } catch (err) {
           showToast(err.message, "error");
@@ -1132,7 +1300,7 @@
         button.addEventListener("click", async () => {
           if (!confirm("Rotate this device key? The current key will stop working immediately.")) return;
           try {
-            const result = await apiFetch(`/api/devices/${button.dataset.deviceRotate}/rotate-key`, {
+            const result = await apiFetch(`/api/devices/${encodeURIComponent(button.dataset.deviceRotate)}/rotate-key`, {
               method: "POST",
               body: JSON.stringify({}),
             });
@@ -1149,7 +1317,7 @@
         button.addEventListener("click", async () => {
           if (!confirm("Revoke this device key? This device will no longer authenticate until a new key is issued.")) return;
           try {
-            await apiFetch(`/api/devices/${button.dataset.deviceRevoke}/revoke-key`, {
+            await apiFetch(`/api/devices/${encodeURIComponent(button.dataset.deviceRevoke)}/revoke-key`, {
               method: "POST",
               body: JSON.stringify({}),
             });
@@ -1189,11 +1357,11 @@
                 ${ponds
                   .map(
                     (p) => `<tr>
-                      <td><strong>${p.code}</strong> ${p.name}</td>
-                      <td class="xs">${p.species} (${p.seed_batch_code})</td>
+                      <td><strong>${escapeHtml(p.code)}</strong> ${escapeHtml(p.name)}</td>
+                      <td class="xs">${escapeHtml(p.species)} (${escapeHtml(p.seed_batch_code)})</td>
                       <td class="mono">${p.biomass_kg} kg</td>
                       <td class="mono">${p.fault_active || p.current_do === null ? "FAULT" : Number(p.current_do).toFixed(2) + " mg/L"}</td>
-                      <td><span class="badge ${riskBadgeClass(p.current_risk)}">${p.current_risk}</span></td>
+                      <td><span class="badge ${riskBadgeClass(p.current_risk)}">${escapeHtml(p.current_risk)}</span></td>
                       <td class="mono">${p.runtime_hours} h</td>
                       <td class="mono"><strong>${p.energy_kwh} kWh</strong></td>
                     </tr>`
@@ -1205,7 +1373,7 @@
         </div>
 
         <div class="card">
-          <h3>Immutable Auditable History (Latest ${logs.length} Events)</h3>
+          <h3>Auditable History (Latest ${logs.length} Events)</h3>
           <div class="table-wrap mt-1">
             <table>
               <thead>
@@ -1213,15 +1381,18 @@
               </thead>
               <tbody>
                 ${logs
-                  .map(
-                    (l) => `<tr>
+                  .map((l) => {
+                    const actorRef = l.actor_user_id
+                      ? `user:${l.actor_user_id}`
+                      : l.actor_device_id ? `device:${l.actor_device_id}` : "Identity not linked";
+                    return `<tr>
                       <td class="xs mono muted">${formatTimeShort(l.created_at)}</td>
-                      <td><span class="badge badge-neutral mono">${l.event_type}</span></td>
-                      <td class="mono xs">${l.pond_id || "—"}</td>
-                      <td class="xs">${l.actor_name} <span class="muted">(${l.actor_role})</span></td>
-                      <td class="small">${l.summary}</td>
-                    </tr>`
-                  )
+                      <td><span class="badge badge-neutral mono">${escapeHtml(l.event_type)}</span></td>
+                      <td class="mono xs">${escapeHtml(l.pond_id || "—")}</td>
+                      <td class="xs">${escapeHtml(l.actor_name)} <span class="muted">(${escapeHtml(l.actor_role)})</span><div class="xs muted mono">${escapeHtml(actorRef)}</div></td>
+                      <td class="small">${escapeHtml(l.summary)}</td>
+                    </tr>`;
+                  })
                   .join("")}
               </tbody>
             </table>
@@ -1274,7 +1445,7 @@
               <div><label>Username</label><input name="username" minlength="3" maxlength="80" required autocomplete="off" /></div>
               <div><label>Display name</label><input name="display_name" minlength="2" maxlength="120" required /></div>
               <div><label>Temporary password</label><input name="password" type="password" minlength="12" maxlength="200" required autocomplete="new-password" /></div>
-              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${r}">${r}</option>`).join("")}</select></div>
+              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("")}</select></div>
               <button class="btn btn-primary btn-sm" type="submit">Create user &amp; grant access</button>
             </form>
           </div>
@@ -1292,7 +1463,7 @@
               ${users.map((u) => `<tr>
                 <td><strong>${escapeHtml(u.display_name)}</strong></td>
                 <td class="mono">${escapeHtml(u.username)}</td>
-                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${escapeHtml(r)}" ${u.role === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></td>
                 <td><span class="badge ${u.active ? "badge-normal" : "badge-warning"}">${u.active ? "Active" : "Disabled"}</span></td>
                 <td><button class="btn btn-danger btn-sm" type="button" data-member-remove="${escapeHtml(u.id)}" ${u.id === appState.user.id ? "disabled" : ""}>Remove access</button></td>
               </tr>`).join("")}
@@ -1343,6 +1514,45 @@
       });
     }
 
+    async function renderPilotEnquiriesTab(box) {
+      box.innerHTML = `<div class="card"><h3>Loading pilot enquiries…</h3><p class="xs muted">Consent-based submissions only. Contact details are visible to authorised farm administrators.</p></div>`;
+      try {
+        const response = await apiFetch("/api/pilot-interest");
+        const enquiries = Array.isArray(response.enquiries) ? response.enquiries : [];
+        box.innerHTML = `
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div><h3 class="mb-0">Mysuru pilot enquiry inbox</h3><p class="xs muted mb-0">Only people who explicitly asked to be contacted appear here. No scraped contacts or unsolicited marketing lists.</p></div>
+            <span class="badge badge-accent">${enquiries.length} enquiries</span>
+          </div>
+          <div class="prototype-boundary mb-2"><strong>Privacy</strong><div class="xs mt-1">Enquiries expire after 90 days. Each submitter receives a one-time deletion token. Keep contact information out of notes, audit summaries and exported screenshots.</div></div>
+          ${enquiries.length ? `<div class="table-wrap"><table><thead><tr><th>Prospect</th><th>Contact</th><th>Location / farm</th><th>Need</th><th>Received</th><th>Status</th></tr></thead><tbody>
+            ${enquiries.map((item) => `<tr>
+              <td><strong>${escapeHtml(item.contact_name)}</strong><div class="xs muted mono">${escapeHtml(item.id)}</div></td>
+              <td class="xs">${item.phone ? `<div>${escapeHtml(item.phone)}</div>` : ""}${item.email ? `<div>${escapeHtml(item.email)}</div>` : ""}<div class="muted">Preferred: ${escapeHtml(item.preferred_contact)}</div></td>
+              <td class="xs">${escapeHtml(item.district)}<div class="muted">${escapeHtml(item.farm_type)} · ${Number(item.pond_count)} pond(s)</div></td>
+              <td class="xs">${escapeHtml(item.biggest_challenge)}${item.notes ? `<div class="muted">${escapeHtml(item.notes)}</div>` : ""}</td>
+              <td class="xs">${escapeHtml(formatTimeShort(item.created_at))}</td>
+              <td><div class="grid" style="gap:0.35rem;min-width:130px;"><select data-pilot-status="${escapeHtml(item.id)}" aria-label="Enquiry status">${["NEW","CONTACTED","QUALIFIED","DECLINED"].map((status) => `<option value="${status}" ${item.status === status ? "selected" : ""}>${status}</option>`).join("")}</select><button type="button" class="btn btn-sm" data-pilot-save="${escapeHtml(item.id)}">Save status</button></div></td>
+            </tr>`).join("")}
+          </tbody></table></div>` : `<div class="card"><h3>No consented enquiries yet</h3><p class="small muted mb-0">Share the public pilot form with a hatchery, fish farmer or producer group. Do not import contacts from private WhatsApp groups.</p><a class="btn btn-sm mt-2" href="../#pilot" target="_blank" rel="noopener">Open public enquiry form</a></div>`}`;
+        box.querySelectorAll("[data-pilot-save]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const id = button.dataset.pilotSave;
+            const select = box.querySelector(`[data-pilot-status="${CSS.escape(id)}"]`);
+            try {
+              await apiFetch(`/api/pilot-interest/${encodeURIComponent(id)}/status`, {
+                method: "POST", body: JSON.stringify({ status: select.value }),
+              });
+              showToast("Pilot enquiry status saved.");
+              await renderPilotEnquiriesTab(box);
+            } catch (error) { showToast(error.message, "error"); }
+          });
+        });
+      } catch (error) {
+        box.innerHTML = `<div class="card"><h3>Enquiry inbox unavailable</h3><p class="small muted">${escapeHtml(error.message)}</p></div>`;
+      }
+    }
+
     function renderIntegratorTab(box) {
       const ponds = appState.overview.ponds;
       const devices = appState.overview.devices;
@@ -1360,7 +1570,7 @@
                 <div>
                   <label>Pond</label>
                   <select name="pond_id">
-                    ${ponds.map((p) => `<option value="${p.id}">${p.code} · ${p.name}</option>`).join("")}
+                    ${ponds.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.code)} · ${escapeHtml(p.name)}</option>`).join("")}
                   </select>
                 </div>
                 <div>
