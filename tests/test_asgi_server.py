@@ -1012,5 +1012,55 @@ class TestPondIQAsgiApplication(unittest.TestCase):
                 create_asgi_app(self.pond_app)
 
 
+class TestPasswordChangeEndpoint(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.pond_app = PondIQApp(db_path=Path(self.tmpdir.name) / "pw.db")
+        self.asgi_app = create_asgi_app(self.pond_app)
+
+    def tearDown(self):
+        self.pond_app.close()
+        self.tmpdir.cleanup()
+
+    def request(self, method, path, token=None, payload=None):
+        async def run():
+            transport = httpx.ASGITransport(app=self.asgi_app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                return await client.request(method, path, headers=headers, json=payload)
+        return asyncio.run(run())
+
+    def login(self):
+        response = self.request("POST", "/api/auth/login", payload={"username": "operator", "password": "pondiq123"})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["token"]
+
+    def test_password_change_revokes_other_sessions_and_keeps_current_session(self):
+        token_a, token_b = self.login(), self.login()
+        response = self.request("POST", "/api/auth/change-password", token_a, {
+            "current_password": "pondiq123", "new_password": "N3w-PondIQ-2026!"
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["revoked_other_sessions"], 1)
+        self.assertEqual(self.request("GET", "/api/auth/me", token_a).status_code, 200)
+        self.assertEqual(self.request("GET", "/api/auth/me", token_b).status_code, 401)
+        self.assertEqual(self.request("POST", "/api/auth/login", payload={
+            "username": "operator", "password": "pondiq123"
+        }).status_code, 401)
+        self.assertEqual(self.request("POST", "/api/auth/login", payload={
+            "username": "operator", "password": "N3w-PondIQ-2026!"
+        }).status_code, 200)
+        audit = self.request("GET", "/api/overview", token_a).json()["audit_logs"]
+        self.assertTrue(any(item["event_type"] == "ACCOUNT_PASSWORD_CHANGED" for item in audit))
+
+    def test_password_change_rejects_weak_or_unchanged_password(self):
+        token = self.login()
+        for candidate in ("short", "pondiq123"):
+            response = self.request("POST", "/api/auth/change-password", token, {
+                "current_password": "pondiq123", "new_password": candidate
+            })
+            self.assertEqual(response.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

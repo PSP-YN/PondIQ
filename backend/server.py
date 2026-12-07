@@ -468,6 +468,44 @@ class PondIQApp:
             self.conn.commit()
             return cursor.rowcount > 0
 
+    def change_own_password(
+        self, user: dict[str, Any], current_password: str, new_password: str, current_token: str
+    ) -> tuple[int, dict[str, Any]]:
+        """Change the authenticated user's password and revoke every other session."""
+        if not current_password:
+            return 400, {"error": "Current password is required"}
+        if len(new_password) < 12 or len(new_password) > 200:
+            return 400, {"error": "New password must be 12–200 characters"}
+        if current_password == new_password:
+            return 400, {"error": "New password must differ from the current password"}
+        token_hash = hashlib.sha256(current_token.encode("utf-8")).hexdigest()
+        with self.lock, self.conn:
+            row = self.conn.execute(
+                "SELECT id, password_hash, active FROM users WHERE id = ?", (user["id"],)
+            ).fetchone()
+            if not row or not row["active"] or not verify_password(current_password, row["password_hash"]):
+                return 403, {"error": "Current password is incorrect"}
+            now = utc_now_iso()
+            self.conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (hash_password(new_password), user["id"]),
+            )
+            revoked = self.conn.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token != ?",
+                (user["id"], token_hash),
+            ).rowcount
+            append_audit(
+                self.conn,
+                "ACCOUNT_PASSWORD_CHANGED",
+                actor_name=user["display_name"],
+                actor_role=user["role"],
+                summary=f"Password changed for account {user['username']}; other active sessions revoked",
+                details={"revoked_other_sessions": int(revoked)},
+                farm_id=user["farm_id"],
+                actor_user_id=user["id"],
+            )
+            return 200, {"ok": True, "revoked_other_sessions": int(revoked), "changed_at": now}
+
     def list_users(self, farm_id: str) -> list[dict[str, Any]]:
         with self.lock:
             rows = self.conn.execute(

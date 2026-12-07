@@ -456,6 +456,22 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             raise APIError(401, {"error": "Session is already invalid or expired"})
         return {"ok": True}
 
+    @api.post("/api/auth/change-password")
+    def change_password(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _current_user(request, pond_app)
+        if not user:
+            raise APIError(401, {"error": "Not authenticated"})
+        authorization = request.headers.get("authorization", "")
+        token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        status, result = pond_app.change_own_password(
+            user,
+            str(payload.get("current_password") or ""),
+            str(payload.get("new_password") or ""),
+            token,
+        )
+        return _result(status, result)
+
     @api.post("/api/users")
     def create_user(request: Request, payload: dict[str, Any] = Body(default={})):
         pond_app = get_app(request)

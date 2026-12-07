@@ -43,6 +43,10 @@ Requires bearer token and an active farm context. Returns the current user, acti
 
 Requires the current bearer token. Revokes the session. Returns `{"ok":true}`; returns 401 if already invalid/expired.
 
+### POST `/api/auth/change-password`
+
+Requires an authenticated bearer token. Request: `{"current_password":"...","new_password":"..."}`. The new password must contain 12–200 characters and differ from the current password. A successful change updates the password hash, retains the current session, revokes all other sessions for the account, and records `ACCOUNT_PASSWORD_CHANGED` in the active farm audit trail. Returns the number of other sessions revoked. Incorrect current password returns 403; invalid new-password policy returns 400. This is not a password-reset or account-recovery endpoint.
+
 ## 3. Health and farm overview
 
 ### GET `/api/health`
