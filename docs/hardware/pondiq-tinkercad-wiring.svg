@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 1440 720">
+<defs>
+  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#f8faf6"/><stop offset="1" stop-color="#eaf2eb"/></linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#203b2c" flood-opacity=".09"/></filter>
+  <style>
+    .h{font:700 30px Inter,Arial,sans-serif;fill:#173426}.sub{font:500 18px Inter,Arial,sans-serif;fill:#607568}
+    .label{font:700 15px Inter,Arial,sans-serif;fill:#203f2e}.small{font:500 13px Inter,Arial,sans-serif;fill:#607568}
+    .pin{font:700 13px Inter,Arial,sans-serif;fill:#fff}.wire{fill:none;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+    .mutedwire{fill:none;stroke:#71897c;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:8 8}
+    .pill{font:700 13px Inter,Arial,sans-serif;letter-spacing:1px;fill:#176b49}
+  </style>
+</defs>
+<rect width="1440" height="720" rx="26" fill="url(#bg)"/>
+<text x="62" y="72" class="pill">PONDIQ · TINKERCAD CIRCUITS REFERENCE</text>
+<text x="62" y="124" class="h">Arduino Uno logic demonstration</text>
+<text x="62" y="158" class="sub">A synthetic DO input drives an illustrative hysteresis rule. This is not the ESP32-S3 firmware simulation.</text>
+<g filter="url(#shadow)">
+  <rect x="66" y="210" width="480" height="430" rx="26" fill="#fff" stroke="#d6e3d8" stroke-width="2"/>
+  <rect x="590" y="210" width="780" height="430" rx="26" fill="#fff" stroke="#d6e3d8" stroke-width="2"/>
+</g>
+<!-- Uno board -->
+<rect x="170" y="278" width="270" height="290" rx="28" fill="#176b49"/>
+<rect x="200" y="302" width="210" height="240" rx="16" fill="#0d4d35"/>
+<rect x="255" y="355" width="100" height="92" rx="12" fill="#14382b" stroke="#72ce98" stroke-width="2"/>
+<text x="305" y="390" text-anchor="middle" class="pin">ATmega</text><text x="305" y="416" text-anchor="middle" class="pin">328P</text>
+<text x="305" y="486" text-anchor="middle" style="font:700 19px Inter,Arial,sans-serif;fill:#e4f2e6">ARDUINO UNO R3</text>
+<g fill="#e6bd6e"><circle cx="195" cy="320" r="5"/><circle cx="195" cy="340" r="5"/><circle cx="195" cy="360" r="5"/><circle cx="195" cy="380" r="5"/><circle cx="195" cy="400" r="5"/><circle cx="415" cy="320" r="5"/><circle cx="415" cy="340" r="5"/><circle cx="415" cy="360" r="5"/><circle cx="415" cy="380" r="5"/><circle cx="415" cy="400" r="5"/></g>
+<text x="305" y="256" text-anchor="middle" class="label">CONTROLLER</text>
+<!-- terminal labels -->
+<g>
+ <rect x="95" y="300" width="75" height="34" rx="8" fill="#2b3c32"/><text x="132" y="322" text-anchor="middle" class="pin">5V</text>
+ <rect x="95" y="345" width="75" height="34" rx="8" fill="#2b3c32"/><text x="132" y="367" text-anchor="middle" class="pin">GND</text>
+ <rect x="95" y="390" width="75" height="34" rx="8" fill="#2b3c32"/><text x="132" y="412" text-anchor="middle" class="pin">A0</text>
+ <rect x="440" y="300" width="75" height="34" rx="8" fill="#2b3c32"/><text x="477" y="322" text-anchor="middle" class="pin">D2</text>
+ <rect x="440" y="345" width="75" height="34" rx="8" fill="#2b3c32"/><text x="477" y="367" text-anchor="middle" class="pin">D3</text>
+ <rect x="440" y="390" width="75" height="34" rx="8" fill="#2b3c32"/><text x="477" y="412" text-anchor="middle" class="pin">D9</text>
+</g>
+<!-- right side component blocks -->
+<text x="630" y="256" class="label">INPUTS &amp; OUTPUT</text>
+<!-- pot -->
+<rect x="640" y="290" width="202" height="104" rx="16" fill="#f7faf6" stroke="#cfddd1" stroke-width="2"/>
+<text x="662" y="322" class="label">10 kΩ potentiometer</text>
+<circle cx="742" cy="356" r="24" fill="#e3ece5" stroke="#176b49" stroke-width="3"/><path d="M742 356L755 342" stroke="#176b49" stroke-width="4" stroke-linecap="round"/>
+<text x="742" y="382" text-anchor="middle" class="small">Synthetic DO · 0–9 mg/L</text>
+<!-- buttons -->
+<rect x="882" y="290" width="205" height="104" rx="16" fill="#f7faf6" stroke="#cfddd1" stroke-width="2"/>
+<text x="984" y="322" text-anchor="middle" class="label">FAULT button</text>
+<circle cx="984" cy="357" r="17" fill="#b74636"/><text x="984" y="362" text-anchor="middle" class="pin">!</text>
+<text x="984" y="382" text-anchor="middle" class="small">D2 → GND · active-low</text>
+<rect x="1120" y="290" width="205" height="104" rx="16" fill="#f7faf6" stroke="#cfddd1" stroke-width="2"/>
+<text x="1222" y="322" text-anchor="middle" class="label">AUTO / MANUAL</text>
+<circle cx="1222" cy="357" r="17" fill="#397a9d"/><text x="1222" y="362" text-anchor="middle" class="pin">M</text>
+<text x="1222" y="382" text-anchor="middle" class="small">D3 → GND · active-low</text>
+<!-- LED output -->
+<rect x="640" y="440" width="685" height="140" rx="16" fill="#f7faf6" stroke="#cfddd1" stroke-width="2"/>
+<text x="675" y="477" class="label">GREEN LED + 220 Ω resistor</text>
+<path d="M700 523h108" stroke="#176b49" stroke-width="7" stroke-linecap="round"/>
+<rect x="810" y="511" width="95" height="24" rx="4" fill="#d8b46c" stroke="#8b6a2b" stroke-width="2"/>
+<path d="M905 523h78" stroke="#176b49" stroke-width="7" stroke-linecap="round"/>
+<circle cx="1010" cy="523" r="25" fill="#64c48f" stroke="#176b49" stroke-width="4"/>
+<path d="M1001 514l-8-8M1019 514l8-8M1026 523h12" stroke="#176b49" stroke-width="3" stroke-linecap="round"/>
+<text x="1070" y="518" class="label">Command indicator only</text><text x="1070" y="544" class="small">D9 → resistor → LED anode; cathode → GND</text>
+<!-- wires -->
+<path d="M170 317H570V338H640" class="wire" stroke="#ce4540"/>
+<path d="M170 362H555V372H640" class="wire" stroke="#343d38"/>
+<path d="M170 407H530V356H640" class="wire" stroke="#d19b35"/>
+<path d="M515 317H882" class="mutedwire"/>
+<path d="M515 362H1120" class="mutedwire"/>
+<path d="M515 407H585V523H700" class="wire" stroke="#26875d"/>
+<!-- pin callouts -->
+<g>
+ <rect x="592" y="602" width="174" height="24" rx="12" fill="#f3f7f2"/><text x="679" y="619" text-anchor="middle" class="small">5V / GND / A0</text>
+ <rect x="780" y="602" width="200" height="24" rx="12" fill="#f3f7f2"/><text x="880" y="619" text-anchor="middle" class="small">D2 / D3 button inputs</text>
+ <rect x="993" y="602" width="200" height="24" rx="12" fill="#f3f7f2"/><text x="1093" y="619" text-anchor="middle" class="small">D9 output · LED only</text>
+</g>
+<text x="65" y="686" class="small">Important: Arduino Uno 5 V logic demonstration; not an ESP32 circuit, real DO sensor or physical aerator controller.</text>
+</svg>

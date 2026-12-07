@@ -1,6 +1,6 @@
-# PondProof by PondIQ — Product and evidence brief
+# PondIQ — Product and evidence brief
 
-**TATVA-facing identity:** PondProof, built on the pre-existing PondIQ codebase.
+**Product identity:** PondIQ. This brief distinguishes pre-existing engineering work, event-specific improvements, synthetic demonstrations and unverified future claims.
 
 **Positioning hypothesis:** A vendor-neutral-in-design operations layer for freshwater hatcheries, connecting water-quality observation quality to accountable human response. The current hardware path includes one read-only YSI ODO/T RTU profile; multi-vendor compatibility is not proven.
 
@@ -19,7 +19,7 @@ This is a hypothesis to validate with hatchery owners, managers, operators, and 
 
 ## 2. The product
 
-PondProof is designed around a traceable workflow:
+PondIQ is designed around a traceable workflow:
 
 **Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover**
 
@@ -68,7 +68,7 @@ These are validation milestones, not features to imply in a pitch.
 
 ## 5. Differentiation hypothesis
 
-PondProof should not claim that it invented dissolved-oxygen sensing, pond dashboards, alerting or automatic aeration. AIOTA, BudMore and Eruvaka publicly describe products in these categories, and some also describe pond/alert-management workflows. The differentiation hypothesis to test is a vendor-neutral-in-design operations layer that makes observation quality, incident acknowledgement, response, recovery verification and shift handovers traceable across compatible equipment. Only one concrete YSI ODO/T RTU gateway profile is implemented; integrations with additional commercial vendors are unvalidated. See docs/hackathons/COMPETITIVE-RESEARCH.md for sourced desk research.
+PondIQ should not claim that it invented dissolved-oxygen sensing, pond dashboards, alerting or automatic aeration. AIOTA, BudMore and Eruvaka publicly describe products in these categories, and some also describe pond/alert-management workflows. The differentiation hypothesis to test is a vendor-neutral-in-design operations layer that makes observation quality, incident acknowledgement, response, recovery verification and shift handovers traceable across compatible equipment. Only one concrete YSI ODO/T RTU gateway profile is implemented; integrations with additional commercial vendors are unvalidated. See docs/hackathons/COMPETITIVE-RESEARCH.md for sourced desk research.
 
 The hypothesis succeeds only if farms confirm that this workflow solves a costly problem better than their current vendor application, paper log, messaging group, or spreadsheet.
 
@@ -91,7 +91,7 @@ Never stage synthetic values as a live farm dashboard.
 
 **Why will customers pay?** Not yet established. Interview buyers, quantify current operating costs, and test paid pilots or letters of intent.
 
-**Why not buy a sensor vendor's kit?** Existing vendor products already provide sensing and automation, and some include pond and alert workflows. PondProof proposes a workflow layer around compatible existing equipment; customer demand and cross-vendor integration must be demonstrated before this is a reason to buy.
+**Why not buy a sensor vendor's kit?** Existing vendor products already provide sensing and automation, and some include pond and alert workflows. PondIQ proposes a workflow layer around compatible existing equipment; customer demand and cross-vendor integration must be demonstrated before this is a reason to buy.
 
 **What is the moat?** No defensible moat has been proven. Potential defensibility could come from trusted integrations, deployment know-how, workflow adoption, longitudinal operational data with consent, and validated reliability—not generic AI claims.
 

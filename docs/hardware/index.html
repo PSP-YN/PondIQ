@@ -4,31 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#071b1d" />
-  <meta name="description" content="Interactive PondProof ESP32 hardware lab. Explore dissolved oxygen sensing, controller logic, fault handling and aerator command feedback." />
-  <title>Hardware Lab · PondProof by PondIQ</title>
+  <meta name="description" content="Interactive PondIQ ESP32 hardware lab. Explore dissolved oxygen sensing, controller logic, fault handling and aerator command feedback." />
+  <title>PondIQ Hardware Lab · ESP32-S3 Simulation</title>
   <link rel="stylesheet" href="../assets/styles.css" />
   <link rel="stylesheet" href="./lab.css" />
 </head>
 <body class="hardware-page">
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="../" class="brand"><span class="brand-mark">PP</span><span>PondProof<span class="brand-sub">Hardware Lab · by PondIQ</span></span></a>
+      <a href="../" class="brand"><span class="brand-mark">PI</span><span>PondIQ<span class="brand-sub">Hardware Lab</span></span></a>
       <nav class="nav-links" aria-label="Main navigation">
         <a href="../" class="nav-link">Overview</a>
         <a href="../simulator/" class="nav-link">Pond Simulator</a>
         <a href="./" class="nav-link active" aria-current="page">Hardware Lab</a>
         <a href="../app/" class="nav-link">Operations App</a>
       </nav>
-      <div class="nav-actions"><span class="lab-version">ESP32 · S3 emulation profile</span><button id="theme-toggle" class="btn btn-sm" type="button">Daylight mode</button></div>
+      <div class="nav-actions"><span class="lab-version">ESP32-S3 firmware · virtual circuit</span><button id="theme-toggle" class="btn btn-sm" type="button">Daylight mode</button></div>
     </div>
   </header>
 
   <main class="lab-shell">
     <section class="lab-intro">
       <div class="intro-copy">
-        <div class="eyebrow"><span class="pulse-dot"></span> PondProof / Field systems / Lab 01</div>
-        <h1>From synthetic signal<br><span>to verified software response.</span></h1>
-        <p>Exercise the compiled ESP32-S3 firmware in Espressif's emulator, inspect the controller decision, and optionally stream synthetic observations into your PondIQ test farm. No physical probe, relay or aerator is connected.</p>
+        <div class="eyebrow"><span class="pulse-dot"></span> PondIQ / FIELD SYSTEMS / LAB 01</div>
+        <h1>Exercise the controller logic — without pretending it is a real pond.</h1>
+        <p>Run the compiled ESP32-S3 proof-of-concept in an emulator, inspect the controller decision, and optionally stream clearly labelled synthetic observations into a PondIQ test farm. No physical probe, relay or aerator is connected.</p>
         <div class="intro-meta">
           <span><i class="meta-dot green"></i> Open-source firmware emulator</span>
           <span><i class="meta-dot"></i> Deterministic demo circuit</span>
@@ -53,9 +53,9 @@
       <article class="panel circuit-panel">
         <div class="panel-heading"><div><span class="overline">01 / SYSTEM TOPOLOGY</span><h2>Live circuit</h2><p>Signal path from sensor input through controller logic to the aerator output.</p></div><span class="live-label"><i></i> EMULATOR VIEW</span></div>
         <div class="circuit-stage">
-          <div class="circuit-watermark">PONDPROOF / EDGE CONTROL</div>
+          <div class="circuit-watermark">PONDIQ / EDGE CONTROL</div>
           <svg class="circuit-svg" viewBox="0 0 900 430" role="img" aria-labelledby="circuit-title circuit-desc">
-            <title id="circuit-title">PondProof embedded control circuit</title>
+            <title id="circuit-title">PondIQ embedded control circuit</title>
             <desc id="circuit-desc">A simulated dissolved oxygen sensor feeds an ESP32 controller, which drives an aerator command LED. Two buttons inject sensor faults and switch operating mode.</desc>
             <defs>
               <linearGradient id="waterGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#103b3b"/><stop offset="1" stop-color="#0b292f"/></linearGradient>
@@ -81,7 +81,7 @@
               <path class="board-trace" d="M26 36H47V52M164 36H145V52M26 168H47V151M164 168H145V151"/>
               <rect class="chip" x="51" y="49" width="88" height="88" rx="9"/>
               <path class="chip-lines" d="M61 39V49M75 39V49M89 39V49M103 39V49M117 39V49M131 39V49M61 137V147M75 137V147M89 137V147M103 137V147M117 137V147M131 137V147"/>
-              <text class="chip-brand" x="95" y="82" text-anchor="middle">ESP32</text><text class="chip-sub" x="95" y="101" text-anchor="middle">PONDPROOF CORE</text><text class="board-label" x="95" y="174" text-anchor="middle">CONTROL UNIT</text>
+              <text class="chip-brand" x="95" y="82" text-anchor="middle">ESP32</text><text class="chip-sub" x="95" y="101" text-anchor="middle">PONDIQ CORE</text><text class="board-label" x="95" y="174" text-anchor="middle">CONTROL UNIT</text>
               <circle class="board-led" cx="155" cy="23" r="4"/>
             </g>
             <g class="circuit-node output-node" transform="translate(716 110)">
@@ -105,7 +105,7 @@
           </svg>
           <div class="circuit-legend"><span><i class="legend-dot signal"></i> Sensor signal</span><span><i class="legend-dot output"></i> Output command</span><span><i class="legend-dot fault"></i> Fault input</span><span><i class="legend-dot mode"></i> Mode input</span></div>
         </div>
-        <div class="panel-foot"><span><b>Shared controller logic</b> · Physical and emulator pin maps are separate.</span><a href="https://github.com/PSP-YN/PondIQ/tree/feature/complete-operations-platform/src" target="_blank" rel="noopener">Inspect firmware ↗</a></div>
+        <div class="panel-foot"><span><b>Shared controller logic</b> · Physical and emulator pin maps are separate.</span><a href="https://github.com/PSP-YN/PondIQ/tree/main/src" target="_blank" rel="noopener">Inspect firmware ↗</a></div>
       </article>
 
       <aside class="panel controls-panel">
@@ -130,6 +130,33 @@
         <div class="control-actions"><button id="fault-button" class="btn btn-danger-soft" type="button">Inject sensor fault</button><button id="reset-button" class="btn btn-quiet" type="button">Reset demo</button></div>
         <p class="control-disclaimer">Demo-only signal. No physical aerator or relay is connected.</p>
       </aside>
+    </section>
+
+
+    <section class="tinkercad-section" aria-labelledby="tinkercad-title">
+      <div class="tinkercad-head">
+        <div>
+          <span class="overline">TINKERCAD · STARTER CIRCUIT</span>
+          <h2 id="tinkercad-title">The Arduino logic circuit is prepared. The Tinkercad project is not yet published.</h2>
+          <p>This is the build reference for the optional Arduino Uno logic demonstration. There is currently no saved Tinkercad circuit ID or share URL in the repository. Sign in, create the circuit from this wiring guide and sketch, then use Tinkercad's Share control to generate your own project link.</p>
+        </div>
+        <a class="btn btn-primary" href="https://www.tinkercad.com/circuits" target="_blank" rel="noopener">Open Tinkercad Circuits ↗</a>
+      </div>
+      <div class="tinkercad-grid">
+        <div class="tinkercad-figure">
+          <img src="./pondiq-tinkercad-wiring.svg" alt="PondIQ Arduino Uno Tinkercad circuit wiring reference showing the synthetic dissolved oxygen potentiometer, fault and mode buttons, and a command indicator LED." loading="lazy" />
+          <div class="tinkercad-caption"><span>REFERENCE WIRING</span><span>Arduino Uno R3 · 5 V logic</span></div>
+        </div>
+        <div class="tinkercad-steps">
+          <div class="tinkercad-step"><span>01</span><div><strong>Create the circuit</strong><p>In Tinkercad Circuits, add an Arduino Uno R3, 10 kΩ potentiometer, two pushbuttons, green LED and 220 Ω resistor.</p></div></div>
+          <div class="tinkercad-step"><span>02</span><div><strong>Wire the inputs</strong><p>Pot: 5V / GND / A0. Fault button: D2 to GND. AUTO/MANUAL button: D3 to GND. Buttons use INPUT_PULLUP.</p></div></div>
+          <div class="tinkercad-step"><span>03</span><div><strong>Wire the indicator</strong><p>D9 → 220 Ω resistor → LED anode; LED cathode → GND. The LED is a command indicator, not an aerator output.</p></div></div>
+          <div class="tinkercad-step"><span>04</span><div><strong>Load the sketch</strong><p>Choose Code → Text and paste <code>hardware/tinkercad/pond_logic_demo.ino</code>. Start simulation and open Serial Monitor.</p></div></div>
+          <div class="tinkercad-step"><span>05</span><div><strong>Run the four checks</strong><p>Move the potentiometer through low, hold and recovery; inject a sensor fault; switch AUTO/MANUAL; confirm the serial decision trace.</p></div></div>
+          <div class="tinkercad-links"><a href="https://github.com/PSP-YN/PondIQ/blob/main/hardware/tinkercad/pond_logic_demo.ino" target="_blank" rel="noopener">Arduino sketch ↗</a><a href="https://github.com/PSP-YN/PondIQ/blob/main/hardware/tinkercad/README.md" target="_blank" rel="noopener">Build instructions ↗</a></div>
+        </div>
+      </div>
+      <div class="tinkercad-boundary"><strong>Do not confuse the two simulators.</strong> Tinkercad's optional circuit is an Arduino Uno logic demo, not ESP32 firmware. The actual compiled ESP32-S3 proof-of-concept uses the root <code>diagram.json</code> and <code>wokwi.toml</code> with Wokwi or the local Espressif emulator. Neither simulator contains a real dissolved-oxygen probe, relay, motor or live aerator.</div>
     </section>
 
     <section class="panel" id="pondiq-stream-panel" style="margin:0 0 22px;padding:22px;border-radius:14px;">
@@ -163,7 +190,7 @@
       </div>
       <div class="compatibility-note"><strong>Compatibility note</strong><p>Espressif esp-emu v1.3.0 does not model the original ESP32 SAR ADC. The emulator profile uses an ESP32-S3 ADC pin map with shared controller logic. The physical ESP32 reference profile retains its own GPIO map.</p></div>
     </section>
-    <footer class="lab-footer"><span>PONDPROOF · BY PONDIQ · HARDWARE LAB</span><span>ESPRESSIF ESP-EMU v1.3.0 · APACHE-2.0</span><a href="https://github.com/PSP-YN/PondIQ" target="_blank" rel="noopener">SOURCE REPOSITORY ↗</a></footer>
+    <footer class="lab-footer"><span>PONDIQ · BY PONDIQ · HARDWARE LAB</span><span>ESPRESSIF ESP-EMU v1.3.0 · APACHE-2.0</span><a href="https://github.com/PSP-YN/PondIQ" target="_blank" rel="noopener">SOURCE REPOSITORY ↗</a></footer>
   </main>
   <script src="../assets/config.js"></script>
   <script src="../assets/shared.js"></script>

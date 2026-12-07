@@ -1,55 +1,107 @@
-# PondProof — Mysuru Hackathon Pitch Speaker Notes
+# PondIQ — Mysuru Hackathon Pitch Notes
 
-**Deck:** PondIQ-Mysuru-Hackathon-Pitch.pptx (17 slides)
-**Walkthrough:** PondIQ-Mysuru-Visual-Walkthrough.mp4 (34 seconds, silent, 1080p)
-**Suggested spoken pitch:** 6–7 minutes
+**Presentation:** PondIQ-Mysuru-Hackathon-Pitch.pptx
+**Length:** 16 slides · 16:9
+**Suggested delivery:** 7–8 minutes, followed by a live simulator walkthrough
+
+## Core one-line proposition
+
+PondIQ is a read-only operations layer for freshwater hatcheries. It connects dissolved-oxygen observations to data-quality checks, human acknowledgement, recorded response, recovery verification and shift handover — around the instruments farms already use.
 
 ## Slide-by-slide narration
 
-1. **Cover — 15 sec.** PondProof by PondIQ is a read-only operations layer for dissolved-oxygen observation and accountable response. This is an engineering prototype, not a field-proven aquaculture controller.
+### 1. PondIQ — from pond reading to accountable response (20 sec)
 
-2. **Problem — 25 sec.** A water-quality reading is useful only when its method, timestamp, quality, response owner and later recovery evidence are preserved. These are discovery hypotheses; do not present them as verified local customer quotes.
+“PondIQ is focused on a practical operational question: when a pond reading needs attention, can the team tell whether that reading is trustworthy, who owns the response, what was actually done and whether recovery was later verified? We have built a software prototype to demonstrate that workflow. We are not presenting a field-proven sensor or an autonomous aerator controller.”
 
-3. **Mysuru evidence — 30 sec.** NABARD’s Mysuru District Potential Linked Credit Plan 2026–27 reports 229 fish ponds over 77 hectares. It also lists 7,047 fisheries families—3,997 full-time and 3,050 part-time—plus two fish-seed hatchery units, three seed-production farms and six rearing centres. For FY2024–25 it reports 129 lakh fingerlings locally produced and supplied. The family count includes the wider fisheries sector; it is not 7,047 pond-farming customers. The figures are a discovery baseline, not a current customer census.
+### 2. A reading is not a completed response (30 sec)
 
-4. **Customer — 20 sec.** The pond operator is the daily user; a farm or hatchery owner, FPO board or institutional programme may own the budget. Interviews must identify who actually approves purchases.
+“Monitoring is one part of the job. A number by itself does not capture its source, method, freshness, calibration context, responsible operator or follow-up. The issue we want to validate is whether current records, separate dashboards and shift communication make this chain difficult to reconstruct. This is a problem hypothesis; we have not completed farmer interviews or collected customer quotes.”
 
-5. **Workflow — 20 sec.** Observe, validate, prioritise, acknowledge, respond, verify and hand over. The current release is read-only. A software command is never proof that an aerator physically ran.
+### 3. Mysuru has a real aquaculture ecosystem (25 sec)
 
-6. **Website — 20 sec.** The landing page now states the actual scope, shows Mysuru context and includes an opt-in pilot enquiry. It asks for explicit contact consent and returns a one-time deletion token. The authorised admin inbox is behind role checks.
+“NABARD’s Mysuru District Potential Credit Plan 2026–27 reports 229 fish ponds across 77 hectares. It lists two fish-seed hatchery units, three seed-production farms and six rearing centres. The report also records 7,047 families engaged in the wider fisheries sector. That last number is not a count of pond operators or software buyers. These statistics give us a local discovery starting point, not a total addressable market and not evidence of demand.”
 
-7. **Manual reading — 20 sec.** Operators can record a reading from their existing handheld DO meter, test kit or laboratory report. It is saved as LIVE_UNVERIFIED with calibration UNKNOWN unless calibration evidence exists. This is not a live probe sample and cannot change equipment state.
+### 4. PondIQ sits around existing instruments (25 sec)
 
-8. **Simulator — 25 sec.** The five-pond browser simulator lets judges exercise overfeed, aerator failure, stale telemetry and sensor drift without physical hardware. All values are synthetic.
+“We are not trying to replace a farm’s existing meter, probe or aerator controller. The first release is read-only. It brings observations from an operator, a compatible read-only source or a synthetic simulator into one workflow. It checks data quality and freshness, prioritises pond risk and records what the human team did next. The command state and actual equipment feedback remain separate.”
 
-9. **Hardware emulator — 30 sec.** Compiled ESP32-S3 firmware runs in Espressif’s emulator. The potentiometer is a synthetic DO input; at low simulated DO the GPIO command LED turns ON, a simulated sensor fault holds the previous command, and recovery turns the LED OFF. No calibrated probe, relay, mains circuit, motor or pond aerator is connected.
+### 5. Seven steps turn an observation into an incident record (30 sec)
 
-10. **Architecture — 20 sec.** Manual observations, approved vendor readings and emulator data are separate origins. Tenant and role checks, quality validation and audit history protect the workflow. Emulator data is rejected by the production API.
+“The sequence is observe, validate, prioritise, acknowledge, respond, verify and hand over. The difference is that response is not considered complete merely because an alert was generated or a software command was requested. We want a named owner, a recorded corrective action, a later verification and a useful handover to the next shift.”
 
-11. **Alternatives — 20 sec.** Handheld meters, existing aquaculture automation vendors and spreadsheets already serve the market. PondIQ should not claim to be first. The proposed wedge is an incident-response and handover layer around the equipment a farm already has.
+### 6. Public product experience (20 sec)
 
-12. **Hardware economics — 30 sec.** The DFRobot SEN0237-A is a galvanic probe kit, not an optical sensor; DigiKey India listed it around ₹16,148. The kit requires filling solution and membrane maintenance, plus calibration and temperature compensation. Cole-Parmer India lists a 1 m YSI ODO/T probe around ₹2.56 lakh and a 1 m YSI ODO/CT probe around ₹4.17 lakh. These are product listing prices, not installed-system BOMs. Enclosure, electrical isolation, controller, cable, calibration consumables, installation and service add cost.
+“The public website explains the scope first and shows a five-pond synthetic fixture. The simulator can be opened without a login. The Operations App is a protected workspace and requires an assigned account; it is not the primary public judge flow. We have also provided a Kannada field guide for the operator-facing workflow.”
 
-13. **Business model — 25 sec.** ₹299 per pond per month is a pricing hypothesis to test, not a published price or proven willingness to pay. FPO group plans and integration services are possible later models.
+### 7. Repeatable simulator scenarios (35 sec)
 
-14. **Go-to-market — 25 sec.** First, conduct 15–20 operator and buyer interviews. Next, shadow 1–2 sites using their existing instrument data. Then test ₹199, ₹299 and ₹499 per pond per month and decide based on adoption, support load and a written continuation signal.
+“The simulator allows the judge to select a pond and trigger low oxygen, threshold boundaries, sensor failure, stale telemetry, drift, recovery, overfeeding or aerator-unavailable scenarios. You can observe the changed risk state and controller explanation, then export the incident evidence. All values on this page are synthetic. They are not connected to a real pond, probe or aerator.”
 
-15. **Impact — 20 sec.** SDG 2, 8, 9, 12 and 14 are intended alignment, not measured outcomes. Track sample provenance, acknowledgement time, documented actions, recovery evidence, handover completion, operator effort and renewal intent before claiming impact.
+**Suggested live sequence:** Open https://pondiq.vercel.app/simulator/; pause the model; select P-03; choose Low DO; inspect the decision and trend; inject Sensor Failure or Stale Telemetry; restore the sensor; apply High DO Recovery; download the JSON evidence. Do not sign in to the hosted Operations App with local demo credentials.
 
-16. **Why no physical unit — 25 sec.** A low-cost MCU is not a calibrated water-quality system. A dependable installation needs a chosen probe, correct preparation, temperature compensation, calibration, maintenance, an outdoor enclosure, electrical protection, qualified commissioning and supervised site validation. The no-hardware simulator proves workflow and firmware logic only.
+### 8. Incident evidence export (25 sec)
 
-17. **Ask — 15 sec.** We need two design-partner sites or hatchery teams, 15–20 operator and buyer interviews, access to readings from existing instruments, and a fisheries/aquaculture mentor. The next milestone is a measured, read-only pilot—not autonomous aerator control.
+“The exported JSON contains the schema version, synthetic provenance, scenario inputs, thresholds, validation flags, recent samples and decision/event trace. It also includes a SHA-256 checksum computed over the payload before the integrity object is added. That digest is unsigned and recomputable. It is not a digital signature, proof of origin or a tamper-proof ledger.”
 
-## Verified research sources
+### 9. Technical architecture (30 sec)
 
-- **Mysuru district fisheries context:** NABARD, Mysuru District Potential Linked Credit Plan 2026–27, §2.1.9, printed pages 77–78. The report states 229 fish ponds / 77 ha; 7,047 fisheries families (DAG 2023–24); two fish-seed hatchery units; three fish-seed production farms; six fish-rearing centres; and 129 lakh fingerlings locally produced and supplied in FY2024–25. [Official NABARD PDF](https://www.nabard.org/auth/writereaddata/tender/pub_0601260543582028.pdf).
-- **Official Mysuru Fisheries Department contact route:** the district site lists the Senior Assistant Director, Department of Fisheries, K.R. Vanam, Mysuru, phone 0821-2483533. This is an introduction route, not a pilot endorsement. [District Fisheries Department](https://mysore.nic.in/en/fisheries/).
-- **Fish FPO candidates:** the Karnataka government Mysuru FPO list rows 26–28 list Sri Mathsya Siri Fish FPCL (T. Narasipura), Mysore Fish FPCL (Mysore) and Matsyagiri FPCL (H.D. Kote) under Fisheries / AMRITH FPOs. Current activity, membership and willingness must be confirmed directly. [Government FPO PDF](https://watershed.karnataka.gov.in/storage/pdf-files/Mysuru_FPOList.pdf).
-- **DFRobot galvanic DO probe kit:** [manufacturer product page](https://www.dfrobot.com/product-1628.html), [calibration reference](https://wiki.dfrobot.com/sen0237-a/), [two-point calibration guide](https://wiki.dfrobot.com/sen0237-a/docs/22521), and [DigiKey India SEN0237-A listing](https://www.digikey.in/en/products/detail/dfrobot/SEN0237-A/7897977).
-- **YSI ODO/T 1 m product family:** [Cole-Parmer India listing](https://www.coleparmer.in/p/ysi-odo-t-optical-dissolved-oxygen-probe-and-cable-assemblies/73031).
-- **YSI ODO/CT with conductivity, 1 m:** [Cole-Parmer India exact product](https://www.coleparmer.in/i/ysi-odo-ct-optical-dissolved-oxygen-probe-and-cable-assembly-with-conductivity-sensor-1-m-cable/5935378).
-- **Privacy regulatory context:** Digital Personal Data Protection Rules, 2025, including phased commencement. [Official Gazette PDF](https://egazette.gov.in/WriteReadData/2025/267650.pdf).
+“The system separates three origins. Manual readings are explicitly marked unverified unless supporting calibration evidence exists. One YSI ODO/T RTU read-only gateway profile is implemented in the codebase, but it has not been commissioned against a physical probe in this project. Simulator and emulator inputs remain synthetic and are restricted from production physical telemetry. Observations pass identity, tenant, freshness and quality checks before being stored and used in the role-scoped operator workflow.”
 
-## Evidence boundaries
+### 10. Hardware proof-of-concept (40 sec)
 
-No customer interviews, signed pilots, payments, measured cost savings, fish-survival improvement, sensor accuracy, independent actuator feedback or physical aerator control have been verified. Do not claim them. The presentation screenshots show the software demo, while emulator values are clearly synthetic.
+“The ESP32-S3 proof-of-concept exercises compiled firmware using a potentiometer as a synthetic dissolved-oxygen input. GPIO 17 injects a sensor fault, GPIO 16 selects operating mode and GPIO 18 drives a green command LED. The LED represents a software output only; no relay, motor, mains circuit or physical aerator is attached.
+
+“There are two different simulator tracks. The actual ESP32-S3 firmware is exercised through Wokwi and the Espressif emulator. Tinkercad Circuits is prepared as a separate Arduino Uno R3 logic-only demonstration with A0, D2, D3 and D9. The sketch and wiring reference are in the repository, but a saved/published Tinkercad project URL has not yet been created. We will not label that Arduino Uno sketch as an ESP32 simulation.”
+
+### 11. Positioning in an established category (25 sec)
+
+“DO monitoring and aeration automation already exist commercially. AIOTA, BudMore and Eruvaka are examples in this category. PondIQ should not claim that sensing, pond dashboards or alerts are new. Our hypothesis is that some farms may value a consistent incident and handover record around their existing equipment. Whether that is differentiated enough to matter commercially must be tested against current products and customer workflows.”
+
+### 12. Business model hypothesis (25 sec)
+
+“The model to test is per-pond software for individual farms, group agreements for FPOs and cooperatives, and onboarding or integration support where authorised instruments expose compatible data. ₹199, ₹299 and ₹499 per pond per month are price-test points, not established prices. The example annualised revenue arithmetic on the slide is illustrative only; we have no paying customers or validated willingness to pay.”
+
+### 13. Ninety-day validation plan (30 sec)
+
+“In the first 30 days, speak with 15 to 20 operators and buyers across two or three organisations and map how readings and handovers currently work. In days 31 to 60, run a supervised shadow workflow at one or two partner sites using existing instrument data. In days 61 to 90, evaluate data provenance, freshness, acknowledgement time, corrective-action records, recovery evidence, operator effort, support burden and price acceptance. Then make a written go/no-go decision.”
+
+### 14. Current evidence maturity (30 sec)
+
+“The software workflows and repeatable simulator are implemented. The compiled ESP32-S3 demonstration is emulated. These results do not establish physical sensor accuracy, probe calibration, independent actuator feedback, electrical safety, pilot adoption, energy savings, survival improvements or revenue. Production actuation is disabled by default. We are deliberately separating what the code demonstrates from what a field deployment must still prove.”
+
+### 15. The ask (20 sec)
+
+“We are asking for two design-partner sites or hatchery teams, 15 to 20 operator and buyer conversations, permission to compare existing instrument readings with the PondIQ record, and an aquaculture mentor to review the thresholds and pilot protocol. The next proof point is a supervised read-only pilot. We are not asking to control farm aerators.”
+
+### 16. Sources and disclosure (10 sec)
+
+“Our local context is from NABARD’s Mysuru district plan. Competitor references are public product descriptions. The implementation evidence is in the source repository and its release-gates register. PondIQ remains an engineering prototype at pre-pilot stage.”
+
+## Judge demo route
+
+1. Open https://pondiq.vercel.app/.
+2. Open https://pondiq.vercel.app/simulator/.
+3. Show low DO, fault/stale telemetry and recovery scenarios.
+4. Export the incident evidence JSON and explain the unsigned checksum.
+5. Open https://pondiq.vercel.app/hardware/ only if there is time; distinguish the ESP32-S3 emulator from the Arduino Uno Tinkercad starter.
+6. Use https://pondiq.vercel.app/kannada-field-guide/ to show operator-facing localisation.
+7. Do not promise a judge that the protected Operations App can be entered without an assigned account.
+
+## Sources
+
+- **Mysuru fisheries context:** NABARD, Mysuru District Potential Linked Credit Plan 2026–27, Fisheries section, printed pages 77–78. Official PDF: https://www.nabard.org/auth/writereaddata/tender/pub_0601260543582028.pdf
+- **Existing market categories:** AIOTA Fish Pond Monitoring: https://www.aiota.tech/solutions/fish-pond-monitoring-system ; BudMore Water Quality Monitor: https://budmore.com/water-quality-monitor-am-wq100/ ; Eruvaka: https://eruvaka.com/
+- **Tinkercad scope:** https://www.tinkercad.com/circuits . This pitch uses the Arduino Uno logic-reference track only.
+- **ESP32-S3 emulation:** https://wokwi.com/ and https://github.com/espressif/esp-emulator
+
+## Evidence boundaries — never overclaim
+
+- No completed farmer discovery or customer interviews.
+- No signed design partners, paying customers, revenue or validated pricing.
+- No physical dissolved-oxygen probe commissioned by this project.
+- No independent aerator feedback, relay, motor, mains control or field safety validation.
+- No measured survival improvement, mortality reduction, energy savings or financial ROI.
+- The YSI ODO/T RTU profile is read-only software integration work; physical hardware compatibility is not established.
+- Simulator thresholds (4.0 mg/L ON and 5.2 mg/L OFF) are illustrative demo setpoints, not universal farm recommendations.
+- The SHA-256 incident digest is unsigned and does not establish authenticity or immutability.

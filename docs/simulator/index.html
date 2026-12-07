@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PondProof Simulator — Multi-Pond Oxygen &amp; ESP32 Edge Twin</title>
+  <title>PondIQ Simulator — Multi-Pond Oxygen &amp; ESP32 Firmware Demo</title>
   <link rel="stylesheet" href="../assets/styles.css" />
   <style>
     .sim-layout {
@@ -113,10 +113,10 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a href="../" class="brand">
-        <span class="brand-mark">PP</span>
+        <span class="brand-mark">PI</span>
         <span>
-          PondProof Simulator
-          <span class="brand-sub">Aquaculture Incident Assurance · by PondIQ</span>
+          PondIQ Simulator
+          <span class="brand-sub">Aquaculture Operations &amp; Response Assurance</span>
         </span>
       </a>
       <nav class="nav-links">
@@ -128,7 +128,7 @@
       <div class="nav-actions">
         <span id="sync-badge" class="badge badge-neutral">Standalone Browser Engine</span>
         <button id="theme-toggle" class="btn btn-sm" type="button">Daylight Mode</button>
-        <a href="../app/" class="btn btn-primary btn-sm">Open Operations App</a>
+        <a href="../app/" class="btn btn-primary btn-sm">Open Operations Workspace</a>
       </div>
     </div>
   </header>
@@ -637,7 +637,7 @@
           return;
         }
         if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
-        if (!silent) showToast(`Pushed synthetic ${pond.code} telemetry packet to the PondProof demo API (PondIQ backend).`);
+        if (!silent) showToast(`Pushed synthetic ${pond.code} telemetry packet to the PondIQ demo API (PondIQ backend).`);
       } catch (e) {
         if (!silent) showToast(e.message || "Failed to reach backend API.", "error");
       }
@@ -900,7 +900,7 @@
       const evidence = {
         schema: "pondiq.incident-evidence.v1",
         generated_at: new Date().toISOString(),
-        source: "PondProof browser simulator",
+        source: "PondIQ browser simulator",
         provenance: "SYNTHETIC — generated in the browser; not a field observation. Pond, species, batch and biomass metadata are fictional demo fixtures.",
         scenario: state.lastScenario || "baseline",
         simulation_clock: formatClock(state.minutesOfDay),
@@ -1011,7 +1011,7 @@
 
     document.getElementById("btn-sync-toggle").addEventListener("click", () => {
       if (!state.backendOnline) {
-        showToast("Start the PondProof API to stream synthetic telemetry.", "warning");
+        showToast("Start the PondIQ API to stream synthetic telemetry.", "warning");
         return;
       }
       if (!state.apiToken) {

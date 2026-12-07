@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PondProof — Aquaculture Incident Assurance | by PondIQ</title>
+  <title>PondIQ — Aquaculture Operations &amp; Response Assurance</title>
   <link rel="stylesheet" href="./assets/styles.css" />
   <style>
     .hero {
@@ -68,23 +68,18 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a href="./" class="brand">
-        <span class="brand-mark">PP</span>
+        <span class="brand-mark">PI</span>
         <span>
-          PondProof
-          <span class="brand-sub">Aquaculture Incident Assurance · by PondIQ</span>
+          PondIQ
+          <span class="brand-sub">Aquaculture Operations &amp; Response Assurance</span>
         </span>
       </a>
-      <nav class="nav-links">
-        <a href="./" class="nav-link active">Overview</a>
-        <a href="#workflow" class="nav-link">Workflow</a>
-        <a href="#architecture" class="nav-link">Architecture</a>
-        <a href="#mysuru" class="nav-link">Mysuru Context</a>
-        <a href="#pilot" class="nav-link">Pilot Enquiry</a>
-        <a href="./kannada-field-guide/" class="nav-link">ಕನ್ನಡ ಮಾರ್ಗದರ್ಶಿ</a>
-        <a href="./handbook/" class="nav-link">Documentation</a>
-        <a href="./simulator/" class="nav-link">Simulator</a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="./" class="nav-link active" aria-current="page">Overview</a>
+        <a href="./simulator/" class="nav-link">Pond Simulator</a>
         <a href="./hardware/" class="nav-link">Hardware Lab</a>
         <a href="./app/" class="nav-link">Operations App</a>
+        <a href="./kannada-field-guide/" class="nav-link">ಕನ್ನಡ Guide</a>
       </nav>
       <div class="nav-actions">
         <button id="theme-toggle" class="btn btn-sm" type="button">Daylight Mode</button>
@@ -97,16 +92,14 @@
   <section class="hero">
     <div class="container hero-grid">
       <div>
-        <span class="eyebrow">Mysuru · Read-only DO-first operations prototype</span>
-        <h1 class="mt-2">Know the reading. Understand the risk. Trace the response.</h1>
+        <span class="eyebrow">Mysuru · ENGINEERING PROTOTYPE · READ-ONLY MVP</span>
+        <h1 class="mt-2">From pond reading to accountable response.</h1>
         <p class="lead mt-2">
-          PondProof helps freshwater pond teams validate dissolved-oxygen observations, prioritise alerts,
-          record operator actions, verify recovery from later readings, and complete shift handovers.
-          It works as an operations layer around existing farm equipment; it does not autonomously switch aerators.
+          PondIQ is a read-only operations layer for freshwater hatcheries. It connects dissolved-oxygen observations to data-quality checks, accountable response records and verified recovery — around the instruments farms already use. It does not autonomously switch aerators.
         </p>
         <div class="flex flex-wrap gap-2 mt-3">
-          <a href="./simulator/" class="btn btn-primary">Try the Interactive Simulator</a>
-          <a href="./app/" class="btn">Operations App (Sign-in Required)</a>
+          <a href="./simulator/" class="btn btn-primary">Explore the Pond Simulator</a>
+          <a href="./app/" class="btn">Operations workspace · sign-in required</a>
           <a href="#architecture" class="btn">Inspect Architecture</a>
         </div>
         <div class="flex flex-wrap gap-2 mt-3 xs muted">
@@ -340,9 +333,9 @@
 
         <div>
           <span class="eyebrow">Market Landscape</span>
-          <h2 class="mt-2">How PondProof fits alongside existing aquaculture tools</h2>
+          <h2 class="mt-2">Fits alongside the instruments and platforms farms already use</h2>
           <p class="small muted mb-2">
-            DO monitoring and automatic aeration already exist (e.g., AIOTA, BudMore, Eruvaka). PondProof explores a vendor-neutral-in-design workflow and verification layer; only one concrete YSI gateway profile is currently implemented.
+            DO monitoring and automatic aeration already exist (e.g., AIOTA, BudMore, Eruvaka). PondIQ explores a vendor-neutral-in-design workflow and verification layer; only one concrete YSI gateway profile is currently implemented.
           </p>
           <div class="table-wrap">
             <table>
@@ -350,7 +343,7 @@
                 <tr>
                   <th>Capability</th>
                   <th>Existing products (publicly described)</th>
-                  <th>PondProof — current evidence</th>
+                  <th>PondIQ — current evidence</th>
                 </tr>
               </thead>
               <tbody>
@@ -382,7 +375,7 @@
               </tbody>
             </table>
           </div>
-          <p class="xs muted mt-2">This is a desk-research comparison, not a full product teardown. PondProof's proposed differentiation and operator value still require field validation. See <a href="hackathons/COMPETITIVE-RESEARCH.md">sources, scope and feasibility notes</a>.</p>
+          <p class="xs muted mt-2">This is a desk-research comparison, not a full product teardown. PondIQ's proposed differentiation and operator value still require field validation. See <a href="hackathons/COMPETITIVE-RESEARCH.md">sources, scope and feasibility notes</a>.</p>
         </div>
       </div>
     </div>
@@ -472,12 +465,12 @@
   <footer class="footer">
     <div class="container flex flex-wrap items-center justify-between gap-2">
       <div>
-        <strong>PondProof</strong> · Aquaculture Incident Assurance <span class="muted">by PondIQ</span>
+        <strong>PondIQ</strong> · Aquaculture Incident Assurance <span class="muted">by PondIQ</span>
         <div class="xs dim">Note: Demonstration thresholds (4.0–5.2 mg/L) and simulated physics are illustrative and require site-specific engineering validation before live farm deployment.</div>
       </div>
       <div class="flex gap-2">
         <a href="./simulator/" class="btn btn-sm">Open Simulator</a>
-        <a href="./app/" class="btn btn-sm">Operations App (Sign-in Required)</a>
+        <a href="./app/" class="btn btn-sm">Operations workspace · sign-in required</a>
       </div>
     </div>
   </footer>

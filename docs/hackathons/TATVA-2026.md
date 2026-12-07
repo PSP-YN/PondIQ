@@ -1,27 +1,26 @@
 # TATVA – National Hackathon 2026 Submission
 
 ## Project
-**PondProof — Sensor Trust & Incident Response for Aquaculture**
-
-*The TATVA-facing product name is PondProof. The public source repository and hosted service retain the PondIQ identifier because they contain the pre-existing engineering codebase.*
+**PondIQ — Aquaculture Operations & Response Assurance**
 
 **Category:** Software Development · Open Problem Statement · Individual
 
 - **Official event:** https://unstop.com/p/tatva-hackathon-2026-devharbour-1787978
-- **Live demo:** https://pondproof-tatva-2026.vercel.app (legacy PondIQ alias retained)
-- **Simulator:** https://pondproof-tatva-2026.vercel.app/simulator/
-- **Protected operations app (account required):** https://pondproof-tatva-2026.vercel.app/app/
+- **Live demo:** https://pondiq.vercel.app (PondIQ primary deployment)
+- **Simulator:** https://pondiq.vercel.app/simulator/
+- **Protected operations app (account required):** https://pondiq.vercel.app/app/
 - **Source code (pre-existing PondIQ codebase):** https://github.com/PSP-YN/PondIQ-TATVA-2026
-- **Demo video:** [Silent simulator walkthrough](../demo/pondproof-tatva-demo.mp4)
+- **Pitch deck:** [16-slide PowerPoint](../demo/PondIQ-Mysuru-Hackathon-Pitch.pptx) · [PDF](../demo/PondIQ-Mysuru-Hackathon-Pitch.pdf)
 - **Judge pitch:** [60-second walkthrough script](../demo/tatva-judge-pitch.md)
-- **Demo screenshot:** [Simulator capture](../demo/pondproof-tatva-simulator.png)
+- **Speaker notes:** [Slide-by-slide pitch notes](../demo/PondIQ-Mysuru-Pitch-Speaker-Notes.md)
+- **Demo screenshots:** [Simulator](../demo/presentation-assets/simulator-pondiq.png) · [Hardware lab](../demo/presentation-assets/hardware-pondiq.png)
 - **API readiness:** https://pondiq-api-gg5w.onrender.com/api/health/ready
 
 ## Submission description
 
-PondProof is a software operations layer for freshwater aquaculture teams. It explores how to connect water-quality observation validation with pond prioritisation, human acknowledgement, response records, recovery verification and shift handover. Its deterministic control logic distinguishes low readings from stale or invalid measurements. The backend implements a canonical sensor-observation contract and one read-only YSI ODO/T RTU gateway profile; integrations with additional commercial vendors are not yet validated. The browser simulator demonstrates five synthetic ponds and repeatable low-oxygen, stale-telemetry, sensor-failure, drift and equipment-unavailable scenarios. A versioned JSON export packages the selected synthetic scenario, thresholds, quality flags, decision reason and event trace with an unsigned SHA-256 checksum. The checksum is not a digital signature or proof of origin. No physical probe or aerator is connected, and no field outcomes or savings are claimed.
+PondIQ is a software operations layer for freshwater aquaculture teams. It explores how to connect water-quality observation validation with pond prioritisation, human acknowledgement, response records, recovery verification and shift handover. Its deterministic control logic distinguishes low readings from stale or invalid measurements. The backend implements a canonical sensor-observation contract and one read-only YSI ODO/T RTU gateway profile; integrations with additional commercial vendors are not yet validated. The browser simulator demonstrates five synthetic ponds and repeatable low-oxygen, stale-telemetry, sensor-failure, drift and equipment-unavailable scenarios. A versioned JSON export packages the selected synthetic scenario, thresholds, quality flags, decision reason and event trace with an unsigned SHA-256 checksum. The checksum is not a digital signature or proof of origin. No physical probe or aerator is connected, and no field outcomes or savings are claimed.
 
-**Development tools:** Python, FastAPI, SQLite/PostgreSQL, Redis, HTML/CSS/JavaScript, ESP32/Wokwi, Playwright, Git/GitHub, Vercel and Render. The controller is deterministic and rule-based; PondProof does not claim to use an AI/ML prediction model. ChatGPT was used for planning, code assistance and documentation; implementation and test results were checked locally.
+**Development tools:** Python, FastAPI, SQLite/PostgreSQL, Redis, HTML/CSS/JavaScript, ESP32/Wokwi, Playwright, Git/GitHub, Vercel and Render. The controller is deterministic and rule-based; PondIQ does not claim to use an AI/ML prediction model. ChatGPT was used for planning, code assistance and documentation; implementation and test results were checked locally.
 
 ## Open problem statement
 
@@ -31,7 +30,7 @@ PondProof is a software operations layer for freshwater aquaculture teams. It ex
 
 ## Proposed solution
 
-PondProof is designed as a vendor-neutral-in-design software layer that connects water-quality observations to a traceable pond-response workflow:
+PondIQ is designed as a vendor-neutral-in-design software layer that connects water-quality observations to a traceable pond-response workflow:
 
 **Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover**
 
@@ -45,7 +44,7 @@ The first release is dissolved-oxygen-first. It combines a multi-pond simulator,
 4. **Operational workflow:** role-based access, pond priority queue, alert acknowledgement, response records, recovery verification, shift handover and audit history.
 5. **Device and calibration records:** registered device identity, device-scoped credentials, calibration metadata and explicit unverified status.
 6. **Evidence export (TATVA-specific improvement, 6 Dec 2026):** download a versioned JSON incident bundle for the selected simulator pond. It contains synthetic-data provenance, scenario, thresholds, modelled and reported DO, quality flags, decision reason, recent samples, event trace, fleet snapshot and an optional SHA-256 checksum. The checksum is unsigned and does not establish authenticity or immutability.
-7. **Hardware demonstration:** ESP32 firmware and Wokwi circuit are optional simulation artefacts; no physical aerator is connected.
+7. **Hardware demonstration:** compiled ESP32-S3 firmware is exercised through Wokwi / Espressif emulation. A separate Arduino Uno R3 Tinkercad starter sketch and wiring reference are supplied, but no saved Tinkercad circuit or share URL has been published. Neither simulation has a physical DO probe, relay, motor or aerator connected. See [Tinkercad build guide](../../hardware/tinkercad/README.md) and [wiring reference](../hardware/pondiq-tinkercad-wiring.svg).
 
 ## Technical implementation
 
@@ -59,7 +58,7 @@ The first release is dissolved-oxygen-first. It combines a multi-pond simulator,
 
 NABARD's Mysuru District Potential Linked Credit Plan 2026–27 reports 229 fish ponds across 77 hectares, 7,047 fisheries families, 2 fish-seed hatchery units, 3 fish-seed production farms and 6 fish-rearing centres. These figures establish local fisheries context; they do not establish PondIQ's addressable market or willingness to pay.
 
-Existing products already provide DO sensing, pond dashboards, alerting and automated aeration. AIOTA, BudMore and Eruvaka are examples. PondProof should therefore be evaluated as an operational workflow layer around existing equipment, not as a novel DO monitor. Its canonical observation contract and one read-only YSI ODO/T RTU gateway profile are implemented; multi-vendor interoperability is not yet proven.
+Existing products already provide DO sensing, pond dashboards, alerting and automated aeration. AIOTA, BudMore and Eruvaka are examples. PondIQ should therefore be evaluated as an operational workflow layer around existing equipment, not as a novel DO monitor. Its canonical observation contract and one read-only YSI ODO/T RTU gateway profile are implemented; multi-vendor interoperability is not yet proven.
 
 Desk research, competitor links, feasibility risks and threshold references: [Competitive and feasibility research](COMPETITIVE-RESEARCH.md).
 
@@ -119,7 +118,7 @@ Simulator state ----------------> Incident evidence JSON export
 
 ## Existing-work disclosure
 
-PondProof is the TATVA-facing product identity for the pre-existing PondIQ engineering prototype developed before TATVA. The source repository, internal package names and backend service retain the PondIQ identifier. The TATVA Unstop listing text supplied for this entry explicitly permits pre-built projects when prior work is disclosed and meaningful improvements are demonstrated. Existing work includes the simulator, operations application, API, persistence layer, security controls, control logic, YSI gateway prototype and ESP32/Wokwi proof-of-concept. The TATVA-specific changes are the versioned simulator incident export, a recomputable unsigned checksum, explicit synthetic-data boundaries, deterministic guided-scenario recovery fixes with regression tests, and judge-facing competitive/feasibility research. The entry does not claim the entire platform was created during this event.
+PondIQ is the product name used for this submission. The project includes software and engineering work developed before TATVA; the team discloses that prior work and separately describes the event-specific improvements. The TATVA Unstop listing text supplied for this entry explicitly permits pre-built projects when prior work is disclosed and meaningful improvements are demonstrated. Existing work includes the simulator, operations application, API, persistence layer, security controls, control logic, YSI gateway prototype and ESP32/Wokwi proof-of-concept. The TATVA-specific changes are the versioned simulator incident export, a recomputable unsigned checksum, explicit synthetic-data boundaries, deterministic guided-scenario recovery fixes with regression tests, and judge-facing competitive/feasibility research. The entry does not claim the entire platform was created during this event.
 
 **Eligibility evidence:** the expanded TATVA Unstop listing explicitly states: “Pre-built projects are allowed, provided participants disclose existing work and demonstrate meaningful improvements or additions.” A screenshot of the expanded event-specific rule is preserved at [TATVA Unstop eligibility evidence](tatva-unstop-page-expanded.png). The organiser homepage's embedded general terms contain a broad originality clause with an exception where event-specific guidelines state otherwise; the TATVA-specific listing is the relevant exception. If the organiser interprets the rules differently, request written clarification before final adjudication.
 

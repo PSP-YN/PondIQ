@@ -1,4 +1,4 @@
-# PondProof — 60-second TATVA judge pitch
+# PondIQ — 60-second TATVA judge pitch
 
 ## 0–10 seconds: problem
 
@@ -6,7 +6,7 @@
 
 ## 10–20 seconds: solution
 
-“PondProof is an operations layer that connects observation validation, pond prioritisation, human acknowledgement, response records, recovery verification and shift handover. It is designed to work around existing equipment rather than replace every probe or controller.”
+“PondIQ is an operations layer that connects observation validation, pond prioritisation, human acknowledgement, response records, recovery verification and shift handover. It is designed to work around existing equipment rather than replace every probe or controller.”
 
 ## 20–42 seconds: live demonstration
 

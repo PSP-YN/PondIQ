@@ -17,3 +17,32 @@ html[data-theme=light]{--lab-bg:#edf4ef;--lab-panel:#fff;--lab-panel-2:#f4f8f4;-
 @media(max-width:760px){.lab-shell{padding-top:18px}.lab-intro{grid-template-columns:1fr;padding-top:15px;gap:22px}.lab-intro h1{font-size:clamp(2.6rem,12vw,4rem)}.connection-card{max-width:none}.intro-meta{gap:10px 14px}.metrics-strip{grid-template-columns:1fr 1fr;gap:8px}.metric-tile{padding:13px;min-height:105px}.metric-value strong{font-size:25px}.workspace-grid,.lower-grid{grid-template-columns:1fr}.controls-panel{display:block}.controls-panel>.panel-heading{grid-column:auto}.circuit-stage{margin:0 8px;overflow-x:auto}.circuit-svg{min-width:620px}.circuit-legend{gap:10px}.panel-heading{padding:17px 16px 13px}.panel-foot{padding:12px 15px}.scenario-section,.control-section,.mode-row{padding-left:16px;padding-right:16px}.control-actions{padding-left:16px;padding-right:16px}.control-disclaimer{padding-left:16px}.validation-grid{grid-template-columns:1fr}.validation-heading{align-items:flex-start;flex-direction:column}.judge-strip{align-items:flex-start;flex-wrap:wrap}.judge-strip>a{margin-left:50px}.lab-footer{flex-wrap:wrap}.lab-version{display:none}}
 @media(max-width:390px){.metric-label{font-size:8px}.scenario-button{gap:6px;padding:8px 7px}.scenario-button small{font-size:7px}.scenario-button kbd{display:none}.threshold-legend{gap:7px;font-size:7px}.control-actions{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+
+/* Tinkercad / Wokwi comparison and build guide */
+.tinkercad-section {
+  margin: 2rem 0;
+  padding: clamp(1.2rem, 2.5vw, 2rem);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-sm);
+}
+.tinkercad-head { display:flex; align-items:flex-end; justify-content:space-between; gap:1.4rem; margin-bottom:1.35rem; }
+.tinkercad-head h2 { max-width:780px; margin:.55rem 0; font-size:clamp(1.4rem,2.4vw,2rem); line-height:1.18; letter-spacing:-.035em; }
+.tinkercad-head p { max-width:880px; margin:0; color:var(--text-muted); line-height:1.6; }
+.tinkercad-grid { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(340px,.95fr); gap:1.3rem; align-items:start; }
+.tinkercad-figure { padding:.7rem; background:var(--bg-card); border:1px solid var(--border); border-radius:15px; }
+.tinkercad-figure img { display:block; width:100%; height:auto; border-radius:10px; }
+.tinkercad-caption { display:flex; justify-content:space-between; gap:1rem; padding:.7rem .25rem .1rem; color:var(--text-muted); font-size:.72rem; }
+.tinkercad-caption span:first-child { font-weight:800; letter-spacing:.1em; color:var(--accent); }
+.tinkercad-steps { display:grid; gap:.5rem; }
+.tinkercad-step { display:grid; grid-template-columns:34px 1fr; gap:.75rem; padding:.75rem; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); }
+.tinkercad-step > span { display:grid; place-items:center; width:30px; height:30px; border-radius:9px; background:var(--accent-soft); color:var(--accent-bright); font-size:.73rem; font-weight:850; }
+.tinkercad-step strong { display:block; margin-bottom:.15rem; font-size:.86rem; }
+.tinkercad-step p { margin:0; color:var(--text-muted); font-size:.78rem; line-height:1.5; }
+.tinkercad-links { display:flex; flex-wrap:wrap; gap:1rem; padding:.5rem .2rem; font-weight:750; font-size:.82rem; }
+.tinkercad-boundary { margin-top:1.1rem; padding:.9rem 1rem; border-left:4px solid var(--warning); border-radius:9px; background:var(--warning-soft); color:var(--text-muted); font-size:.82rem; line-height:1.55; }
+.tinkercad-boundary strong { color:var(--text); }
+@media(max-width:900px) { .tinkercad-grid { grid-template-columns:1fr; } }
+@media(max-width:620px) { .tinkercad-head { flex-direction:column; align-items:flex-start; } .tinkercad-head .btn { width:100%; } .tinkercad-caption { flex-direction:column; gap:.2rem; } }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PondProof Operations — Multi-Pond Hatchery Response &amp; Audit</title>
+  <title>PondIQ Operations — Multi-Pond Hatchery Workflow</title>
   <link rel="stylesheet" href="../assets/styles.css" />
   <style>
     .app-shell {
@@ -179,10 +179,10 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a href="../" class="brand">
-        <span class="brand-mark">PP</span>
+        <span class="brand-mark">PI</span>
         <span>
-          PondProof Operations
-          <span class="brand-sub" id="farm-subtitle">by PondIQ · Kabini demo environment</span>
+          PondIQ Operations
+          <span class="brand-sub" id="farm-subtitle">by Aquaculture Operations · Demo Environment</span>
         </span>
       </a>
       <nav class="nav-links">
@@ -202,7 +202,7 @@
   <main class="container">
     <div id="offline-banner" class="card mb-2" style="display:none;border-color:var(--warning);background:var(--warning-soft);">
       <strong>API connection unavailable:</strong>
-      PondProof cannot reach its configured backend. Check the API service and network connection. For local development, start <code>python -m backend.server --port 8080</code> and open <code>http://127.0.0.1:8080/app/</code>.
+      PondIQ cannot reach its configured backend. Check the API service and network connection. For local development, start <code>python -m backend.server --port 8080</code> and open <code>http://127.0.0.1:8080/app/</code>.
     </div>
 
     <!-- Top KPI Strip -->
@@ -213,7 +213,7 @@
       <aside class="sidebar">
         <div class="card">
           <span class="eyebrow">Secure Access</span>
-          <h3 class="mt-1 mb-1">Sign in to PondProof</h3>
+          <h3 class="mt-1 mb-1">Sign in to PondIQ</h3>
           <p class="xs muted mb-2">Use your assigned account. Selecting a role below only fills the username; it does not authenticate you.</p>
           <form id="login-form" class="grid" style="gap:0.65rem;">
             <div>
@@ -764,7 +764,7 @@
                 <button id="cmd-manual-off" class="btn btn-danger btn-sm" ${canCmd ? "" : "disabled"} type="button">MANUAL OFF</button>
               </div>
               ${appState.overview.capabilities?.actuation_enabled === false
-                ? `<div class="xs muted">PondProof records observations and response workflows only. Aerator operation remains with the farm's existing equipment and procedures.</div>`
+                ? `<div class="xs muted">PondIQ records observations and response workflows only. Aerator operation remains with the farm's existing equipment and procedures.</div>`
                 : (!canCmd ? `<div class="xs muted">Switch to <strong>Pond Operator</strong> or <strong>Hatchery Manager</strong> to issue aerator commands.</div>` : "")}
 
               <div class="mt-2 pt-2" style="border-top:1px solid var(--border);padding-top:0.75rem;">
@@ -1176,7 +1176,7 @@
           </div>
         </div>
 
-        <p class="xs muted mb-1">Device health is based on the latest reported heartbeat. Calibration timestamps below show the latest matching record in the recent calibration history; PondProof does not invent a due date. Follow the probe manufacturer's calibration interval and the hatchery's approved SOP.</p>
+        <p class="xs muted mb-1">Device health is based on the latest reported heartbeat. Calibration timestamps below show the latest matching record in the recent calibration history; PondIQ does not invent a due date. Follow the probe manufacturer's calibration interval and the hatchery's approved SOP.</p>
         <div class="table-wrap mb-2">
           <table>
             <thead>

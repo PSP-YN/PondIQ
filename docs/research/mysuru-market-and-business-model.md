@@ -1,4 +1,4 @@
-# PondIQ / PondProof — Mysuru market and business model
+# PondIQ / PondIQ — Mysuru market and business model
 
 **Evidence cut-off:** 7 December 2026
 **Status:** desk research and commercial hypotheses; no customer interviews, paid deployments or field outcomes have yet been verified.

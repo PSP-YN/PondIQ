@@ -1,33 +1,60 @@
-# Tinkercad companion assets
+# PondIQ — Tinkercad Arduino Uno starter
 
-PondIQ uses Tinkercad for the physical appearance and a limited Arduino logic demonstration. The ESP32-S3 firmware simulation remains in Wokwi.
+## Status
 
-## Assets
+The repository contains a Tinkercad-ready **Arduino Uno R3 logic demonstration** (pond_logic_demo.ino) and a wiring reference (pond_logic_wiring.svg). It does **not** contain a saved Tinkercad circuit ID or share URL yet. Tinkercad circuits are created and saved in a signed-in Tinkercad account; build the circuit from this guide, then create a share link from Tinkercad.
 
-- pond_logic_demo.ino: Arduino Uno R3 logic-only sketch for Tinkercad Circuits.
-- ../cad/pondiq_controller_enclosure.scad: parametric enclosure and internal layout reference. Export its base and lid separately to STL from OpenSCAD, then import them into Tinkercad 3D Design.\n- ../cad/pondiq_pond_installation.scad: editable full scene in OpenSCAD.\n- ../cad/pondiq_tinkercad_import.scad: compact source used to export the ready-to-import STL kit (whole scene, enclosure base, and lid).
+This starter is **not** the ESP32-S3 firmware simulator. The compiled ESP32-S3 proof-of-concept uses the root diagram.json / wokwi.toml in Wokwi and the separate Espressif emulator profile.
 
-## Create the Tinkercad Circuits demo
+## Open the simulator
 
-1. Open https://www.tinkercad.com/circuits and create a new circuit.
-2. Add Arduino Uno R3, breadboard, 10 kΩ potentiometer, two pushbuttons, green LED, and 220 Ω resistor.
-3. Wire the parts exactly as shown in docs/hardware/tinkercad-and-physical-design.md.
-4. Open the code editor, choose Text, replace the example with pond_logic_demo.ino, and start simulation.
-5. Open Serial Monitor. Turn the potentiometer to test the synthetic DO value, then press the fault and mode buttons.
+Go to https://www.tinkercad.com/circuits, sign in and select **Create new Circuit**.
 
-## Create the 3D product model
+## Components
 
-1. Open ../cad/pondiq_controller_enclosure.scad in OpenSCAD.
-2. Set PART = "base", render with F6, export STL as pondiq-base.stl.
-3. Set PART = "lid", render with F6, export STL as pondiq-lid.stl.
-4. Import both STL files into a new Tinkercad 3D Design. Align the lid above the base for an exploded view, or lower it onto the base for the closed enclosure.
-5. For a complete installation model, also open ../cad/pondiq_pond_installation.scad in OpenSCAD, render with F6, export as pondiq-pond-installation.stl, and import it into Tinkercad. This is a reduced-scale presentation model.\n6. Add Tinkercad labels and annotations to identify the DO, temperature, pH and EC/TDS probes, enclosure, ESP32 controller, power/sensor interface, isolated switching stage, and aerator. Add generic PCB/module blocks inside the open enclosure to illustrate the internal component layout.
+- Arduino Uno R3
+- 10 kΩ potentiometer
+- 2 pushbuttons
+- 1 green LED
+- 1 × 220 Ω resistor
+- Breadboard and jumper wires
 
-The model dimensions and board blocks are illustrative. They are not checked against a selected manufacturer's mechanical drawings.
+## Wiring
 
-## Truthful demonstration labels
+| Component | Connection |
+|---|---|
+| Potentiometer outer pin 1 | 5V |
+| Potentiometer outer pin 2 | GND |
+| Potentiometer middle pin (wiper) | A0 |
+| Fault pushbutton | D2 to GND; sketch uses INPUT_PULLUP |
+| AUTO / MANUAL pushbutton | D3 to GND; sketch uses INPUT_PULLUP |
+| Green LED | D9 → 220 Ω resistor → LED anode; cathode → GND |
 
-- Tinkercad Circuits: **Arduino logic demonstration (not ESP32 firmware)**.
-- Tinkercad 3D Design: **PondIQ physical enclosure concept (not a certified IP-rated design)**.
-- Wokwi: **ESP32-S3 firmware simulation**.
-- Physical pond hardware: **not yet built or field-validated**.
+Use the labelled reference diagram in pond_logic_wiring.svg.
+
+## Load the sketch
+
+In Tinkercad, open **Code → Text**, replace the example content with pond_logic_demo.ino, and start the simulation. Open Serial Monitor to read the rule-engine trace.
+
+## Demonstration sequence
+
+1. Move the potentiometer slowly through the synthetic 0–9 mg/L range.
+2. Below the illustrative 4.0 mg/L threshold, observe the command LED request state.
+3. Between 4.0 and 5.2 mg/L, observe the hysteresis hold.
+4. Above 5.2 mg/L, observe the recovery/off decision.
+5. Press the fault button and confirm the fault interlock behavior.
+6. Press the mode button to switch AUTO / MANUAL and inspect the serial trace.
+
+These are software logic demonstrations only. The potentiometer is not a dissolved-oxygen probe; the LED is not a relay; the model has no connection to a pond or aerator.
+
+## Generate the Tinkercad share URL
+
+After constructing and naming the circuit in your signed-in account, use Tinkercad's **Share** action and select the access setting appropriate for your presentation. Copy the generated URL into the project README and judge notes only after testing that it opens for a viewer. Do not invent a share URL from the source files.
+
+## Physical ESP32-S3 path
+
+For the actual compiled ESP32-S3 firmware profile, use the repo root diagram.json and wokwi.toml in Wokwi. The local firmware build command is:
+
+    pio run -e esp32s3_emu
+
+The project-specific pin map used by this simulation is documented in docs/hardware/README.md and the hardware lab page. No physical probe, relay, motor or mains equipment is connected.

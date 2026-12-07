@@ -1,8 +1,8 @@
-# PondProof — Aquaculture Incident Assurance (PondIQ codebase)
+# PondIQ — Aquaculture Operations & Response Assurance
 
-> **Know the pond. Understand the risk. Trace the response.**
+> **From pond reading to accountable response.**
 
-PondProof is the TATVA-facing product identity for the pre-existing PondIQ engineering codebase. It is a prototype of a vendor-neutral-in-design monitoring and operations layer for freshwater hatcheries. The current hardware integration is one read-only YSI ODO/T RTU gateway profile; additional vendor adapters and field compatibility remain unvalidated. The first product focuses on trustworthy dissolved-oxygen (DO) observations and accountable pond-response workflows: Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover. The current release remains an engineering prototype; the commercial MVP is read-only.
+PondIQ is an engineering prototype of a vendor-neutral-in-design monitoring and operations layer for freshwater hatcheries. The current hardware integration is one read-only YSI ODO/T RTU gateway profile; additional vendor adapters and field compatibility remain unvalidated. The first product focuses on trustworthy dissolved-oxygen (DO) observations and accountable pond-response workflows: Observe → Validate → Prioritise → Acknowledge → Respond → Verify → Handover. The current release remains an engineering prototype; the commercial MVP is read-only.
 
 1. **Layer 1 — Water-Quality Sensing**: Multi-pond telemetry for Dissolved Oxygen (`mg/L`), Temperature (`°C`), pH, and TDS/EC (`ppm` / `µS/cm`), with synthetic diurnal patterns in the interactive simulator.
 2. **Layer 2 — Edge Controller**: ESP32 proof-of-concept firmware (`src/main.cpp`) with two explicit pin maps: the physical ESP32 Dev Module profile and an ESP32-S3 simulation profile. The Wokwi circuit (`diagram.json`) runs the compiled `esp32s3_emu` firmware with GPIO 4 DO potentiometer, GPIO 18 aerator LED, GPIO 17 fault button, and GPIO 16 mode button.
@@ -53,7 +53,7 @@ All demo accounts use password `pondiq123` (role shortcuts only prefill the user
 ## Hosted evaluation deployment
 
 - Frontend: https://pondiq.vercel.app
-- PondProof TATVA demo: https://pondproof-tatva-2026.vercel.app (legacy PondIQ alias retained)
+- Legacy TATVA deployment alias: https://pondproof-tatva-2026.vercel.app (hostname only; product identity remains PondIQ)
 - TATVA public source (PondIQ codebase): https://github.com/PSP-YN/PondIQ-TATVA-2026
 - TATVA competitive research: [competitor comparison, Mysuru context and feasibility boundaries](docs/hackathons/COMPETITIVE-RESEARCH.md)
 - TATVA judge pitch: [60-second live demo script](docs/demo/tatva-judge-pitch.md)
@@ -70,7 +70,7 @@ The older standalone page under the repository's top-level demo directory is a h
 
 ## No-hardware demo guide
 
-Follow the [Mysuru market and business model](docs/research/mysuru-market-and-business-model.md), [90-day pilot validation plan](docs/business/mysuru-pilot-validation-plan.md), and [Kannada operator field guide](docs/kannada-field-guide/index.html). The public landing page now includes a consent-based pilot enquiry form; its global prospect inbox is restricted to the designated platform admin. Production must configure `PONDIQ_PILOT_ADMIN_USER_IDS`; without it the inbox fails closed. Manual field observations are operator-labelled and the emulator can stream clearly labelled synthetic samples to a selected test pond. The 17-slide [Mysuru hackathon pitch](docs/demo/PondIQ-Mysuru-Hackathon-Pitch.pptx), 1080p [visual walkthrough](docs/demo/PondIQ-Mysuru-Visual-Walkthrough.mp4), and [slide-by-slide speaker notes](docs/demo/PondIQ-Mysuru-Pitch-Speaker-Notes.md) are in `docs/demo/`.
+Follow the [Mysuru market and business model](docs/research/mysuru-market-and-business-model.md), [90-day pilot validation plan](docs/business/mysuru-pilot-validation-plan.md), and [Kannada operator field guide](docs/kannada-field-guide/index.html). The public landing page now includes a consent-based pilot enquiry form; its global prospect inbox is restricted to the designated platform admin. Production must configure `PONDIQ_PILOT_ADMIN_USER_IDS`; without it the inbox fails closed. Manual field observations are operator-labelled and the emulator can stream clearly labelled synthetic samples to a selected test pond. The new 16-slide [Mysuru hackathon pitch](docs/demo/PondIQ-Mysuru-Hackathon-Pitch.pptx), [PDF version](docs/demo/PondIQ-Mysuru-Hackathon-Pitch.pdf), and [slide-by-slide speaker notes](docs/demo/PondIQ-Mysuru-Pitch-Speaker-Notes.md) are in docs/demo/. Current screenshots: [landing page](docs/demo/presentation-assets/landing-pondiq.png), [interactive simulator](docs/demo/presentation-assets/simulator-pondiq.png), and [hardware lab with wiring reference](docs/demo/presentation-assets/hardware-pondiq.png).
 
 Follow the [software-only MVP demo runbook](docs/demo/no-hardware-mvp-runbook.md) for the repeatable low-oxygen, threshold-boundary, sensor-fault, recovery, alert, and audit walkthrough plus its acceptance checklist. For a presentation-ready local full-stack server and live compiled ESP32-S3 emulator, run `./tools/start_hardware_lab.sh` and use the [presentation pack](docs/demo/one-hour-presentation-pack.md). See the [browser E2E test guide](docs/testing/browser-e2e.md) for automated Chromium coverage. The Wokwi circuit is optional and virtual only. To run it in the actual electronics simulator, follow [the Wokwi Hardware Simulation guide](docs/hardware/README.md).
 
@@ -84,11 +84,11 @@ See [Production Readiness, Safety Boundaries & Field Validation](docs/production
 
 ## TATVA – National Hackathon 2026
 
-PondProof (built on the pre-existing PondIQ codebase) is submitted as an open-problem solution for explainable pond oxygen-risk monitoring and accountable response workflows. The TATVA-specific improvement adds a versioned JSON incident-evidence export to the simulator, including synthetic-data provenance, validation flags, controller decision trace, recent samples and an unsigned, recomputable SHA-256 checksum.
+PondIQ is submitted as an open-problem solution for explainable pond oxygen-risk monitoring and accountable response workflows. The TATVA-specific improvement adds a versioned JSON incident-evidence export to the simulator, including synthetic-data provenance, validation flags, controller decision trace, recent samples and an unsigned, recomputable SHA-256 checksum.
 
 See [TATVA submission brief, architecture, demo path and pre-existing-work disclosure](docs/hackathons/TATVA-2026.md). See the [TATVA competitive and feasibility research](docs/hackathons/COMPETITIVE-RESEARCH.md) for competitor evidence, local market context and explicit feasibility boundaries.
 
-[Watch the silent simulator walkthrough](docs/demo/pondproof-tatva-demo.mp4) · [Open the simulator screenshot](docs/demo/pondproof-tatva-simulator.png) · [Open the live hardware-lab screenshot](docs/demo/hardware-lab-live.png).
+[Open the current PondIQ simulator screenshot](docs/demo/presentation-assets/simulator-pondiq.png) · [Open the current PondIQ hardware-lab screenshot](docs/demo/presentation-assets/hardware-pondiq.png). The older pre-redesign recordings are retained under docs/demo/archive/ and are not the current pitch assets.
 
 ## Documentation and startup plan
 
@@ -102,4 +102,4 @@ The structured documentation hub is at [PondIQ Handbook](docs/handbook/index.md)
 
 ## Physical hardware concept
 
-The future enclosure, pond installation concept, Tinkercad 3D workflow, and optional Arduino logic demonstration are documented in [Tinkercad physical design and hardware reference](docs/hardware/tinkercad-and-physical-design.md). This is a design target, not a built or field-validated system.
+The Tinkercad starter circuit is an Arduino Uno logic-only reference. No Tinkercad project has been published yet; create it in a signed-in Tinkercad account using [the wiring reference](docs/hardware/pondiq-tinkercad-wiring.svg), [Arduino sketch](hardware/tinkercad/pond_logic_demo.ino), and [build guide](hardware/tinkercad/README.md). The actual ESP32-S3 firmware simulation is Wokwi / Espressif esp-emu. The 3D enclosure remains a CAD concept, not a fabricated or certified system.
