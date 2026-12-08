@@ -8,6 +8,32 @@ from redis import Redis
 from backend.server import LoginRateLimiter, PondIQApp, RateLimitUnavailable
 
 
+class TestLoginRateLimiterReadiness(unittest.TestCase):
+    def test_ping_only_backend_is_not_ready_when_lua_scripts_are_denied(self):
+        class PingOnlyRedis:
+            def __init__(self):
+                self.deleted_keys = ()
+
+            def ping(self):
+                return True
+
+            def eval(self, *_args):
+                raise PermissionError("NOPERM EVAL is not permitted")
+
+            def delete(self, *keys):
+                self.deleted_keys = keys
+                return 0
+
+        redis = PingOnlyRedis()
+        limiter = LoginRateLimiter(redis_client=redis)
+
+        with self.assertRaises(RateLimitUnavailable):
+            limiter.ready()
+
+        self.assertEqual(len(redis.deleted_keys), 2)
+        self.assertTrue(all(key.startswith("pondiq:login:") for key in redis.deleted_keys))
+
+
 class TestRedisLoginRateLimiter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -30,6 +56,14 @@ class TestRedisLoginRateLimiter(unittest.TestCase):
             identity_limit=1,
             redis_client=self.redis,
         )
+
+    def test_readiness_executes_atomic_reserve_and_clear_scripts_without_leaving_keys(self):
+        self.assertEqual(self.redis.dbsize(), 0)
+        limiter = LoginRateLimiter(redis_client=self.redis)
+
+        self.assertTrue(limiter.ready())
+
+        self.assertEqual(self.redis.dbsize(), 0)
 
     def test_failed_login_state_is_shared_across_limiter_instances(self):
         allowed, retry, reservation = self.limiter.check("198.51.100.10", "operator")

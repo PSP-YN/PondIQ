@@ -255,7 +255,31 @@ class LoginRateLimiter:
     def ready(self) -> bool:
         if self.redis is None:
             return True
-        return bool(self._redis_call(self.redis.ping))
+        if not self._redis_call(self.redis.ping):
+            raise RateLimitUnavailable("Shared login rate-limit backend is unavailable")
+
+        # PING alone is insufficient: production login depends on both Lua
+        # reservation and release scripts. Use unique, short-lived test keys so
+        # readiness proves those exact commands without touching live buckets.
+        probe_ip = f"198.18.{secrets.randbelow(256)}.{secrets.randbelow(256)}"
+        probe_username = f"readiness-{secrets.token_hex(16)}"
+        probe_keys = self._redis_keys(probe_ip, probe_username)
+        probe_limiter = LoginRateLimiter(
+            window_seconds=1,
+            ip_limit=1,
+            identity_limit=1,
+            redis_client=self.redis,
+        )
+        try:
+            allowed, _retry_after, reservation = probe_limiter.check(probe_ip, probe_username)
+            if not allowed or not reservation:
+                raise RateLimitUnavailable("Shared login rate-limit script probe was rejected")
+            probe_limiter.clear_identity(probe_ip, probe_username, reservation)
+            return True
+        finally:
+            # The unique keys are safe to delete; the one-second expiry is a
+            # fallback if cleanup itself fails.
+            self._redis_call(lambda: self.redis.delete(*probe_keys))
 
     def _redis_call(self, operation):
         try:

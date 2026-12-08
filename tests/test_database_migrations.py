@@ -13,6 +13,148 @@ class TestDatabaseSchemaVersioning(unittest.TestCase):
         versions = [version for version, _description, _apply in database.MIGRATIONS]
         self.assertEqual(versions, list(range(1, SCHEMA_VERSION + 1)))
 
+    def test_pre_versioned_legacy_fixture_upgrades_through_entire_registry_without_data_loss(self):
+        fixture = Path(__file__).parent / "fixtures" / "migrations" / "v0_pre_versioned.sql"
+        self.assertTrue(fixture.is_file(), f"Missing frozen historical fixture: {fixture}")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pre-versioned.db"
+            legacy = sqlite3.connect(path)
+            try:
+                legacy.executescript(fixture.read_text())
+                self.assertEqual(legacy.execute("PRAGMA user_version").fetchone()[0], 0)
+                self.assertIsNone(
+                    legacy.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+                    ).fetchone()
+                )
+                self.assertNotIn("expires_at", {
+                    row[1] for row in legacy.execute("PRAGMA table_info(sessions)").fetchall()
+                })
+                self.assertNotIn("farm_id", {
+                    row[1] for row in legacy.execute("PRAGMA table_info(audit_logs)").fetchall()
+                })
+            finally:
+                legacy.close()
+
+            upgraded = init_db(path, seed=False)
+            try:
+                self.assertEqual(
+                    upgraded.execute("PRAGMA user_version").fetchone()[0],
+                    SCHEMA_VERSION,
+                )
+                history = upgraded.execute(
+                    "SELECT version, description FROM schema_migrations ORDER BY version"
+                ).fetchall()
+                self.assertEqual(
+                    [row["version"] for row in history],
+                    list(range(1, SCHEMA_VERSION + 1)),
+                )
+                self.assertEqual(
+                    history[-1]["description"],
+                    database.MIGRATIONS[-1][1],
+                )
+
+                membership = upgraded.execute(
+                    "SELECT user_id, farm_id, role FROM farm_memberships"
+                ).fetchone()
+                self.assertEqual(
+                    (membership["user_id"], membership["farm_id"], membership["role"]),
+                    ("usr-legacy-fixture", "farm-mysuru-01", "admin"),
+                )
+
+                session = upgraded.execute(
+                    "SELECT expires_at FROM sessions WHERE user_id = ?",
+                    ("usr-legacy-fixture",),
+                ).fetchone()
+                self.assertIsNotNone(session["expires_at"])
+                self.assertLess(session["expires_at"], database.utc_now_iso())
+
+                device = upgraded.execute(
+                    "SELECT api_key, api_key_hash, sensor_vendor FROM devices WHERE id = ?",
+                    ("dev-esp32-01",),
+                ).fetchone()
+                self.assertEqual(device["api_key"], "")
+                self.assertEqual(
+                    device["api_key_hash"],
+                    database.hash_device_api_key("fixture-only-legacy-device-key"),
+                )
+                self.assertIsNone(device["sensor_vendor"])
+
+                pond = upgraded.execute(
+                    "SELECT aerator_feedback FROM ponds WHERE id = ?",
+                    ("pond-legacy-fixture",),
+                ).fetchone()
+                self.assertEqual(pond["aerator_feedback"], "UNVERIFIED")
+
+                reading = upgraded.execute(
+                    """SELECT do_mg_l, aerator_feedback, observed_at, received_at,
+                              observed_at_source, measurement_unit, quality_status,
+                              calibration_status, salinity_ppt, measurement_method,
+                              recorded_by_user_id
+                       FROM readings WHERE pond_id = ?""",
+                    ("pond-legacy-fixture",),
+                ).fetchone()
+                self.assertEqual(reading["do_mg_l"], 3.2)
+                self.assertEqual(reading["aerator_feedback"], "UNVERIFIED")
+                self.assertEqual(reading["observed_at"], "2026-12-01T00:00:00Z")
+                self.assertEqual(reading["received_at"], "2026-12-01T00:00:00Z")
+                self.assertEqual(reading["observed_at_source"], "LEGACY_RECEIVED_TIME")
+                self.assertEqual(reading["measurement_unit"], "mg/L")
+                self.assertEqual(reading["quality_status"], "SYNTHETIC")
+                self.assertEqual(reading["calibration_status"], "SYNTHETIC")
+                self.assertIsNone(reading["salinity_ppt"])
+                self.assertEqual(reading["measurement_method"], "UNSPECIFIED")
+                self.assertIsNone(reading["recorded_by_user_id"])
+
+                calibration = upgraded.execute(
+                    """SELECT verification_status, sensor_vendor, sensor_model
+                       FROM calibrations c JOIN devices d ON d.id = c.device_id
+                       WHERE c.device_id = ?""",
+                    ("dev-esp32-01",),
+                ).fetchone()
+                self.assertEqual(calibration["verification_status"], "SYNTHETIC")
+                self.assertIsNone(calibration["sensor_vendor"])
+                self.assertIsNone(calibration["sensor_model"])
+
+                command = upgraded.execute(
+                    "SELECT feedback_state, confirmed_at FROM commands WHERE pond_id = ?",
+                    ("pond-legacy-fixture",),
+                ).fetchone()
+                self.assertEqual(command["feedback_state"], "UNVERIFIED")
+                self.assertIsNone(command["confirmed_at"])
+
+                audit = upgraded.execute(
+                    """SELECT farm_id, actor_user_id, actor_device_id
+                       FROM audit_logs WHERE event_type = 'LEGACY_FIXTURE_EVENT'"""
+                ).fetchone()
+                self.assertEqual(audit["farm_id"], "farm-mysuru-01")
+                self.assertIsNone(audit["actor_user_id"])
+                self.assertIsNone(audit["actor_device_id"])
+
+                self.assertEqual(
+                    upgraded.execute("SELECT COUNT(*) FROM user_mfa").fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    upgraded.execute("SELECT COUNT(*) FROM auth_challenges").fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    upgraded.execute("SELECT COUNT(*) FROM mfa_recovery_codes").fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    upgraded.execute("SELECT COUNT(*) FROM pilot_enquiries").fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    upgraded.execute("PRAGMA foreign_key_check").fetchall(),
+                    [],
+                )
+            finally:
+                upgraded.close()
+
     def test_user_version_without_matching_history_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "inconsistent.db"
