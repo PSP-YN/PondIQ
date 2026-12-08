@@ -6,9 +6,11 @@ access conventions until the query layer is fully normalized.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Iterator, Mapping
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 
 class HybridRow(Mapping[str, Any]):
@@ -127,8 +129,35 @@ class PostgresConnection:
         return False
 
 
+def postgres_sslmode(database_url: str) -> str:
+    """Require encrypted transport for remote PostgreSQL endpoints.
+
+    Loopback connections retain libpq's local-development flexibility. Remote
+    endpoints must explicitly use TLS; ``prefer`` is rejected because it can
+    silently fall back to plaintext.
+    """
+    parsed = urlsplit(database_url)
+    if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
+        raise ValueError("DATABASE_URL must identify a PostgreSQL host")
+    configured = parse_qs(parsed.query, keep_blank_values=True).get("sslmode", [])
+    if len(configured) > 1:
+        raise ValueError("DATABASE_URL must contain at most one sslmode")
+    hostname = parsed.hostname.lower().rstrip(".")
+    try:
+        loopback = ipaddress.ip_address(hostname.split("%", 1)[0]).is_loopback
+    except ValueError:
+        loopback = hostname == "localhost" or hostname.endswith(".localhost")
+    mode = (configured[0].lower() if configured else ("prefer" if loopback else "require"))
+    supported = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+    if mode not in supported:
+        raise ValueError("DATABASE_URL contains an unsupported PostgreSQL sslmode")
+    if not loopback and mode not in {"require", "verify-ca", "verify-full"}:
+        raise ValueError("Remote PostgreSQL connections must use TLS (sslmode=require or stronger)")
+    return mode
+
+
 def connect(database_url: str) -> PostgresConnection:
-    """Open a TLS-capable PostgreSQL connection from DATABASE_URL."""
+    """Open a PostgreSQL connection with mandatory TLS for remote hosts."""
     if not database_url.startswith(("postgres://", "postgresql://")):
         raise ValueError("DATABASE_URL must use postgres:// or postgresql://")
     try:
@@ -138,6 +167,7 @@ def connect(database_url: str) -> PostgresConnection:
 
     connection = psycopg.connect(
         database_url,
+        sslmode=postgres_sslmode(database_url),
         connect_timeout=8,
         application_name="PondIQ",
     )

@@ -8,6 +8,7 @@ arguments. libpq receives credentials through a short-lived mode-0600 pgpass fil
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import os
 import shutil
 import stat
@@ -30,17 +31,30 @@ def parse_database_url(database_url: str) -> dict[str, str]:
     if "-pooler." in parsed.hostname:
         raise ValueError("Use a direct PostgreSQL connection URL, not a pooled Neon URL")
 
-    query = parse_qs(parsed.query)
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    configured_ssl_modes = query.get("sslmode", [])
+    if len(configured_ssl_modes) > 1:
+        raise ValueError("Database URL must contain at most one sslmode")
+    hostname = parsed.hostname.lower().rstrip(".")
+    try:
+        loopback = ipaddress.ip_address(hostname.split("%", 1)[0]).is_loopback
+    except ValueError:
+        loopback = hostname == "localhost" or hostname.endswith(".localhost")
+    sslmode = configured_ssl_modes[0].lower() if configured_ssl_modes else (
+        "prefer" if loopback else "require"
+    )
+    if sslmode not in {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}:
+        raise ValueError("Database URL contains an unsupported PostgreSQL sslmode")
+    if not loopback and sslmode not in {"require", "verify-ca", "verify-full"}:
+        raise ValueError("Remote PostgreSQL backup connections must use TLS (sslmode=require or stronger)")
+
     return {
         "host": parsed.hostname,
         "port": str(parsed.port or 5432),
         "user": unquote(parsed.username),
         "password": unquote(parsed.password or ""),
         "database": unquote(parsed.path.lstrip("/").split("/", 1)[0]),
-        "sslmode": query.get(
-            "sslmode",
-            ["require" if parsed.hostname.endswith(".neon.tech") else "prefer"],
-        )[0],
+        "sslmode": sslmode,
         "channel_binding": query.get("channel_binding", [""])[0],
     }
 

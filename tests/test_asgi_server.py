@@ -47,6 +47,45 @@ class TestPondIQAsgiApplication(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["token"]
 
+    def test_access_log_has_request_correlation_duration_and_no_auth_secrets(self):
+        supplied_password = "pondiq123"
+        with self.assertLogs("pondiq.access", level="INFO") as captured:
+            response = self._request(
+                "POST", "/api/auth/login",
+                json={"username": "operator", "password": supplied_password},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        request_id = response.headers["X-Request-ID"]
+        entries = [json.loads(record.getMessage()) for record in captured.records]
+        entry = next(item for item in entries if item.get("event") == "http_request")
+        self.assertEqual(entry["request_id"], request_id)
+        self.assertEqual(entry["path"], "/api/auth/login")
+        self.assertEqual(entry["status"], 200)
+        self.assertIsInstance(entry["duration_ms"], (int, float))
+        self.assertGreaterEqual(entry["duration_ms"], 0)
+        combined = "\n".join(record.getMessage() for record in captured.records)
+        self.assertNotIn(supplied_password, combined)
+        self.assertNotIn(response.json()["token"], combined)
+        self.assertNotIn("Authorization", combined)
+
+    def test_access_log_uses_route_template_not_sensitive_resource_id_or_headers(self):
+        enquiry_id = "private-enquiry-id-7f17b7b9"
+        deletion_token = "private-deletion-token-4cf1d59b"
+        with self.assertLogs("pondiq.access", level="WARNING") as captured:
+            response = self._request(
+                "DELETE",
+                f"/api/pilot-interest/{enquiry_id}",
+                headers={"X-Deletion-Token": deletion_token},
+            )
+        self.assertEqual(response.status_code, 404)
+        entries = [json.loads(record.getMessage()) for record in captured.records]
+        entry = next(item for item in entries if item.get("event") == "http_request")
+        self.assertEqual(entry["path"], "/api/pilot-interest/{enquiry_id}")
+        combined = "\n".join(record.getMessage() for record in captured.records)
+        self.assertNotIn(enquiry_id, combined)
+        self.assertNotIn(deletion_token, combined)
+        self.assertNotIn("X-Deletion-Token", combined)
+
     def test_login_overview_and_request_security_headers(self):
         token = self._login("manager")
         response = self._request(

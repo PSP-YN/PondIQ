@@ -14,6 +14,7 @@ from unittest.mock import patch
 import psycopg
 
 from backend.database import SCHEMA_VERSION, get_connection, init_db
+from backend.postgres import postgres_sslmode
 from tools.postgres_backup import _pgpass_escape, backup_database, parse_database_url, restore_database
 
 
@@ -38,6 +39,54 @@ class TestPostgresBackupHelpers(unittest.TestCase):
             parse_database_url(
                 "postgresql://pond:secret@ep-example-pooler.ap-southeast-1.aws.neon.tech/pondiq"
             )
+
+    def test_remote_backup_urls_default_to_tls_required(self):
+        details = parse_database_url("postgresql://pond:secret@db.example.net/pondiq")
+        self.assertEqual(details["sslmode"], "require")
+        self.assertEqual(
+            parse_database_url("postgresql://pond:secret@ep-example.neon.tech/pondiq")["sslmode"],
+            "require",
+        )
+
+    def test_remote_backup_urls_reject_plaintext_or_downgrade_modes(self):
+        for mode in ("disable", "allow", "prefer"):
+            with self.subTest(sslmode=mode):
+                with self.assertRaisesRegex(ValueError, "must use TLS"):
+                    parse_database_url(
+                        f"postgresql://pond:secret@db.example.net/pondiq?sslmode={mode}"
+                    )
+
+    def test_remote_backup_urls_accept_tls_modes(self):
+        for mode in ("require", "verify-ca", "verify-full"):
+            with self.subTest(sslmode=mode):
+                self.assertEqual(
+                    parse_database_url(
+                        f"postgresql://pond:secret@db.example.net/pondiq?sslmode={mode}"
+                    )["sslmode"],
+                    mode,
+                )
+
+    def test_local_backup_url_retains_local_development_mode(self):
+        self.assertEqual(
+            parse_database_url("postgresql://pond:secret@127.0.0.1:5432/pondiq")["sslmode"],
+            "prefer",
+        )
+        self.assertEqual(
+            parse_database_url("postgresql://pond:secret@localhost/pondiq?sslmode=disable")["sslmode"],
+            "disable",
+        )
+
+    def test_duplicate_sslmode_parameters_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "at most one sslmode"):
+            parse_database_url(
+                "postgresql://pond:secret@db.example.net/pondiq?sslmode=require&sslmode=disable"
+            )
+
+    def test_application_connection_uses_same_remote_tls_policy(self):
+        self.assertEqual(postgres_sslmode("postgresql://pond:secret@db.example.net/pondiq"), "require")
+        with self.assertRaisesRegex(ValueError, "must use TLS"):
+            postgres_sslmode("postgresql://pond:secret@db.example.net/pondiq?sslmode=prefer")
+        self.assertEqual(postgres_sslmode("postgresql://pond:secret@127.0.0.1/pondiq"), "prefer")
 
     def test_pgpass_escaping(self):
         self.assertEqual(_pgpass_escape(r"pass:word\value"), r"pass\:word\\value")

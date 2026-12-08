@@ -496,29 +496,15 @@ class PondIQApp:
             return dict(migrated) if migrated else None
 
     def login(self, username: str, password: str) -> Optional[dict[str, Any]]:
-        with self.lock:
+        """Create a hashed bearer session and tenant-scoped audit events atomically."""
+        with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT * FROM users WHERE username = ? AND active = 1",
                 (username.strip().lower(),),
             ).fetchone()
-            if not row:
+            if not row or not verify_password(password, row["password_hash"]):
                 return None
-            if not verify_password(password, row["password_hash"]):
-                return None
-            # An account without any active farm membership must not obtain a session.
-            if not self.farm_ids_for_user(row["id"]):
-                return None
-            if not row["password_hash"].startswith("pbkdf2_sha256$"):
-                self.conn.execute(
-                    "UPDATE users SET password_hash = ? WHERE id = ?",
-                    (hash_password(password), row["id"]),
-                )
-            token = secrets.token_urlsafe(24)
-            self.conn.execute(
-                "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-                (hashlib.sha256(token.encode("utf-8")).hexdigest(), row["id"], utc_now_iso(), utc_now_iso(720)),
-            )
-            self.conn.commit()
+
             memberships = self.conn.execute(
                 """
                 SELECT fm.farm_id, fm.role, f.name AS farm_name, f.district
@@ -527,6 +513,36 @@ class PondIQApp:
                 """,
                 (row["id"],),
             ).fetchall()
+            # An account without an active farm membership must not obtain a session.
+            if not memberships:
+                return None
+
+            if not row["password_hash"].startswith("pbkdf2_sha256$"):
+                self.conn.execute(
+                    "UPDATE users SET password_hash = ? WHERE id = ?",
+                    (hash_password(password), row["id"]),
+                )
+
+            created_at = utc_now_iso()
+            expires_at = utc_now_iso(720)
+            token = secrets.token_urlsafe(24)
+            self.conn.execute(
+                "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                (hashlib.sha256(token.encode("utf-8")).hexdigest(), row["id"], created_at, expires_at),
+            )
+            for membership in memberships:
+                append_audit(
+                    self.conn,
+                    "ACCOUNT_SESSION_CREATED",
+                    actor_name=row["display_name"],
+                    actor_role=membership["role"],
+                    summary="Authenticated session created",
+                    details={"session_expires_at": expires_at},
+                    farm_id=membership["farm_id"],
+                    actor_user_id=row["id"],
+                    created_at=created_at,
+                )
+
             farm_roles = [
                 {"farm_id": m["farm_id"], "farm_name": m["farm_name"], "district": m["district"], "role": m["role"]}
                 for m in memberships
@@ -544,12 +560,40 @@ class PondIQApp:
             return {"token": token, "user": user}
 
     def logout(self, token: Optional[str]) -> bool:
+        """Revoke a bearer session and audit it atomically in each tenant."""
         if not token:
             return False
-        with self.lock:
-            cursor = self.conn.execute("DELETE FROM sessions WHERE token = ?", (hashlib.sha256(token.encode("utf-8")).hexdigest(),))
-            self.conn.commit()
-            return cursor.rowcount > 0
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self.lock, self.conn:
+            session = self.conn.execute(
+                """SELECT u.id, u.display_name
+                   FROM sessions s JOIN users u ON u.id = s.user_id
+                   WHERE s.token = ?""",
+                (token_hash,),
+            ).fetchone()
+            if not session:
+                return False
+            memberships = self.conn.execute(
+                "SELECT farm_id, role FROM farm_memberships WHERE user_id = ? ORDER BY farm_id",
+                (session["id"],),
+            ).fetchall()
+            cursor = self.conn.execute("DELETE FROM sessions WHERE token = ?", (token_hash,))
+            if cursor.rowcount != 1:
+                return False
+            revoked_at = utc_now_iso()
+            for membership in memberships:
+                append_audit(
+                    self.conn,
+                    "ACCOUNT_SESSION_REVOKED",
+                    actor_name=session["display_name"],
+                    actor_role=membership["role"],
+                    summary="Authenticated session revoked by logout",
+                    details={"reason": "logout"},
+                    farm_id=membership["farm_id"],
+                    actor_user_id=session["id"],
+                    created_at=revoked_at,
+                )
+            return True
 
     def change_own_password(
         self, user: dict[str, Any], current_password: str, new_password: str, current_token: str

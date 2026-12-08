@@ -13,6 +13,7 @@ import logging
 import mimetypes
 import os
 import secrets
+from time import perf_counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
@@ -87,6 +88,13 @@ class APIError(Exception):
     def __init__(self, status_code: int, payload: dict[str, Any]) -> None:
         self.status_code = status_code
         self.payload = payload
+
+
+def _safe_request_path(request: Request) -> str:
+    """Return a route template, never caller-controlled resource identifiers."""
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", None)
+    return route_path if isinstance(route_path, str) else "<unmatched>"
 
 
 def _client_ip(request: Request, pond_app: PondIQApp) -> str:
@@ -256,6 +264,7 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
 
     @api.middleware("http")
     async def request_security_and_access_log(request: Request, call_next):
+        started_at = perf_counter()
         request_id = secrets.token_hex(16)
         request.state.request_id = request_id
 
@@ -276,6 +285,21 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
                 response.headers["X-Frame-Options"] = "DENY"
                 response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
                 response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
+                pond_app_for_log = api.state.pond_app
+                remote_ip = _client_ip(request, pond_app_for_log) if pond_app_for_log else (
+                    request.client.host if request.client else "unknown"
+                )
+                logger.warning(json.dumps({
+                    "event": "http_request",
+                    "request_id": request_id,
+                    "method": request.method,
+                    "path": _safe_request_path(request),
+                    "status": 413,
+                    "response_bytes": response.headers.get("content-length", "-"),
+                    "request_body_bytes": body_size,
+                    "client_ip": remote_ip,
+                    "duration_ms": round((perf_counter() - started_at) * 1000, 3),
+                }, separators=(",", ":")))
                 return response
             chunks.append(chunk)
 
@@ -287,13 +311,26 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         request._receive = replay_body
         try:
             response = await call_next(request)
-        except Exception:
+        except Exception as exc:
             pond_app_for_transaction = api.state.pond_app
             if pond_app_for_transaction is not None and getattr(
                 pond_app_for_transaction.conn, "is_postgres", False
             ):
                 with pond_app_for_transaction.lock:
                     pond_app_for_transaction.conn.rollback()
+            pond_app_for_log = api.state.pond_app
+            remote_ip = _client_ip(request, pond_app_for_log) if pond_app_for_log else (
+                request.client.host if request.client else "unknown"
+            )
+            logger.error(json.dumps({
+                "event": "http_request_exception",
+                "request_id": request_id,
+                "method": request.method,
+                "path": _safe_request_path(request),
+                "exception_type": type(exc).__name__,
+                "client_ip": remote_ip,
+                "duration_ms": round((perf_counter() - started_at) * 1000, 3),
+            }, separators=(",", ":")))
             raise
 
         pond_app_for_transaction = api.state.pond_app
@@ -321,14 +358,19 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         remote_ip = _client_ip(request, pond_app_for_log) if pond_app_for_log else (
             request.client.host if request.client else "unknown"
         )
-        logger.info(json.dumps({
+        log_level = (
+            logging.ERROR if response.status_code >= 500
+            else (logging.WARNING if response.status_code >= 400 else logging.INFO)
+        )
+        logger.log(log_level, json.dumps({
             "event": "http_request",
             "request_id": request_id,
             "method": request.method,
-            "path": request.url.path,
+            "path": _safe_request_path(request),
             "status": response.status_code,
             "response_bytes": response.headers.get("content-length", "-"),
             "client_ip": remote_ip,
+            "duration_ms": round((perf_counter() - started_at) * 1000, 3),
         }, separators=(",", ":")))
         return response
 
