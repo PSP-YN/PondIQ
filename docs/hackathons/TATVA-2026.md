@@ -10,7 +10,7 @@
 - **Simulator:** https://pondiq.vercel.app/simulator/
 - **Protected operations app (account required):** https://pondiq.vercel.app/app/
 - **Source code (pre-existing PondIQ codebase):** https://github.com/PSP-YN/PondIQ-TATVA-2026
-- **Pitch deck:** [16-slide PowerPoint](../demo/PondIQ-Mysuru-Hackathon-Pitch.pptx) · [PDF](../demo/PondIQ-Mysuru-Hackathon-Pitch.pdf)
+- **Pitch deck:** [17-slide PowerPoint](../demo/PondIQ-Mysuru-Hackathon-Pitch.pptx) · [PDF](../demo/PondIQ-Mysuru-Hackathon-Pitch.pdf)
 - **Judge pitch:** [60-second walkthrough script](../demo/tatva-judge-pitch.md)
 - **Speaker notes:** [Slide-by-slide pitch notes](../demo/PondIQ-Mysuru-Pitch-Speaker-Notes.md)
 - **Demo screenshots:** [Simulator](../demo/presentation-assets/simulator-pondiq.png) · [Hardware lab](../demo/presentation-assets/hardware-pondiq.png)
@@ -44,7 +44,7 @@ The first release is dissolved-oxygen-first. It combines a multi-pond simulator,
 4. **Operational workflow:** role-based access, pond priority queue, alert acknowledgement, response records, recovery verification, shift handover and audit history.
 5. **Device and calibration records:** registered device identity, device-scoped credentials, calibration metadata and explicit unverified status.
 6. **Evidence export (TATVA-specific improvement, 6 Dec 2026):** download a versioned JSON incident bundle for the selected simulator pond. It contains synthetic-data provenance, scenario, thresholds, modelled and reported DO, quality flags, decision reason, recent samples, event trace, fleet snapshot and an optional SHA-256 checksum. The checksum is unsigned and does not establish authenticity or immutability.
-7. **Hardware demonstration:** compiled ESP32-S3 firmware is exercised through Wokwi / Espressif emulation. A separate Arduino Uno R3 Tinkercad starter sketch and wiring reference are supplied, but no saved Tinkercad circuit or share URL has been published. Neither simulation has a physical DO probe, relay, motor or aerator connected. See [Tinkercad build guide](../../hardware/tinkercad/README.md) and [wiring reference](../hardware/pondiq-tinkercad-wiring.svg).
+7. **Hardware demonstration:** compiled ESP32-S3 firmware is exercised through Wokwi / Espressif emulation. A separate Arduino Uno R3 Tinkercad starter sketch and wiring reference are supplied, and a user-supplied Tinkercad project URL is available, but its editor contents and simulation are not yet verified. Neither simulation has a physical DO probe, relay, motor or aerator connected. See [Tinkercad build guide](../../hardware/tinkercad/README.md) and [wiring reference](../hardware/pondiq-tinkercad-wiring.svg).
 
 ## Technical implementation
 

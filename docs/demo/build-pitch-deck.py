@@ -408,7 +408,7 @@ rect(sl,8.14,5.13,4.34,1.43,C["white"],C["line"])
 image_fit(sl, ASSETS/"tinkercad-wiring-pondiq.png", 8.27, 5.36, 1.54, 0.82, False)
 txt(sl,"TINKERCAD UNO LOGIC DEMO",9.96,5.31,2.25,0.23,8.5,C["amber"],True)
 txt(sl,"Arduino Uno R3 · A0 / D2 / D3 / D9. Wiring + sketch are prepared in the repo.",9.96,5.63,2.25,0.48,7.4,C["muted"])
-txt(sl,"No saved Tinkercad share project yet.",9.96,6.17,2.25,0.20,7.2,C["red"],True)
+txt(sl,"Project URL supplied; editor contents pending inspection.",9.96,6.17,2.25,0.26,7.0,C["amber"],True)
 txt(sl,"No calibrated probe · no relay · no motor · no mains · no live aerator.",0.93,6.76,11.2,0.2,8.6,C["red"],True)
 
 # 11 — Competition / positioning
@@ -496,7 +496,7 @@ cols=[
         "ESP32-S3 compiled firmware profile",
         "Potentiometer as synthetic DO input",
         "GPIO LED as a command indicator",
-        "Tinkercad Uno logic reference only"
+        "Tinkercad Uno logic reference (project URL supplied)"
     ],C["amber"],C["amberbg"]),
     ("NOT VERIFIED","Required before deployment",[
         "Physical probe accuracy / calibration",
@@ -548,7 +548,7 @@ sl = slide_base("APPENDIX  /  SOURCES & DISCLOSURE",
 sources=[
     ("LOCAL FISHERIES CONTEXT","NABARD · Mysuru District Potential Linked Credit Plan 2026–27 · Fisheries pp. 77–78","https://www.nabard.org/auth/writereaddata/tender/pub_0601260543582028.pdf"),
     ("COMPETITIVE CATEGORY","AIOTA · Fish Pond Monitoring System  |  BudMore · Water Quality Monitor  |  Eruvaka · PondGuard","aiota.tech  ·  budmore.com  ·  eruvaka.com"),
-    ("HARDWARE SIMULATORS","Wokwi · ESP32-S3 firmware circuit  |  Tinkercad Circuits · Arduino Uno logic reference","wokwi.com  ·  tinkercad.com/circuits"),
+    ("HARDWARE SIMULATORS","Wokwi · ESP32-S3 firmware circuit  |  Tinkercad Circuits · Arduino Uno logic reference","wokwi.com  ·  tinkercad.com/things/bd10jqiOdhh"),
     ("PROJECT EVIDENCE","PondIQ source, test suite, release-gates register and reproducible synthetic demo","github.com/PSP-YN/PondIQ  ·  docs/product/release-gates.md")
 ]
 for i,(tag,desc,link) in enumerate(sources):
@@ -560,11 +560,42 @@ rect(sl,0.91,6.18,11.48,0.58,C["amberbg"],"E8D8B2")
 txt(sl,"Disclosure",1.11,6.37,1.1,0.18,8,C["amber"],True)
 txt(sl,"PondIQ is an engineering prototype / pre-pilot. Synthetic values and emulated GPIO behavior are demonstrations, not field measurements.",2.36,6.30,9.65,0.32,8.4,C["ink"],True)
 
+
+# 17 — Demo access / clickable project links
+sl = prs.slides.add_slide(blank)
+sl.background.fill.solid(); sl.background.fill.fore_color.rgb = rgb(C["dark"])
+rect(sl,0,0,0.075,H,C["amber"],radius=0)
+pill(sl,"LIVE DEMO  /  PROJECT ACCESS",0.84,0.62,2.85,C["dark2"],C["mint"])
+txt(sl,"Inspect the product,\nnot just the slides.",0.86,1.16,7.8,1.12,29,C["softwhite"],True)
+txt(sl,"All links open the corresponding public demo or the Tinkercad project URL supplied for this presentation.",0.9,2.48,10.9,0.32,10,"B8CABE")
+links = [
+    ("01","PONDIQ WEBSITE","Product scope, workflow and project overview.","https://pondiq.vercel.app/",C["green"]),
+    ("02","INTERACTIVE SIMULATOR","Run synthetic pond scenarios and inspect risk decisions.","https://pondiq.vercel.app/simulator/",C["teal"]),
+    ("03","HARDWARE LAB","Inspect ESP32-S3 emulator controls and wiring notes.","https://pondiq.vercel.app/hardware/",C["amber"]),
+    ("04","TINKERCAD CIRCUIT","User-provided Arduino Uno logic project. Editor contents not independently verified in this session.","https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard",C["red"])
+]
+for i,(num,title,body,url,ac) in enumerate(links):
+    x=0.88+(i%2)*6.12; y=3.12+(i//2)*1.48
+    rect(sl,x,y,5.62,1.18,C["dark2"],"315C45")
+    circle(sl,x+0.22,y+0.24,0.42,fill=ac)
+    txt(sl,num,x+0.22,y+0.36,0.42,0.14,7.5,C["white"],True,align=PP_ALIGN.CENTER)
+    txt(sl,title,x+0.82,y+0.18,4.35,0.22,9.5,C["mint"],True)
+    txt(sl,body,x+0.82,y+0.48,4.35,0.32,8.0,"D4E0D6")
+    linkshape=txt(sl,"OPEN LINK  ↗",x+0.82,y+0.86,2.1,0.18,7.6,C["amber"],True)
+    try:
+        linkshape.click_action.hyperlink.address=url
+        run=linkshape.text_frame.paragraphs[0].runs[0]
+        run.font.color.rgb=rgb(C["amber"])
+        run.font.underline=False
+        run.font.bold=True
+    except Exception: pass
+add_footer(sl,17,dark=True,label="PONDIQ  /  DEMO ACCESS")
+
 # Set document metadata.
 prs.core_properties.title = "PondIQ — Aquaculture Operations & Response Assurance | Mysuru Hackathon"
 prs.core_properties.subject = "Evidence-led product, software demo, hardware simulation boundaries and 90-day validation plan"
 prs.core_properties.author = "PondIQ"
 prs.core_properties.keywords = "PondIQ, aquaculture, dissolved oxygen, hatchery, Mysuru, read-only pilot"
-prs.core_properties.comments = "All simulator readings are synthetic. No physical DO probe, relay, motor or aerator is connected. Tinkercad reference is Arduino Uno logic only; ESP32-S3 firmware uses Wokwi / Espressif emulator."
+prs.core_properties.comments = "User supplied Tinkercad project URL; editor contents not independently inspected. Synthetic demos only; no physical probe, relay, motor or aerator is connected."
 prs.save(OUT)
 print(f"Created {OUT} | slides={len(prs.slides)} | size={OUT.stat().st_size:,} bytes")

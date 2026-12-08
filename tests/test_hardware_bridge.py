@@ -46,6 +46,17 @@ class HardwareBridgeProtocolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.emulator_command("part do_sensor state\npart aerator_led state")
 
+    def test_fault_action_waits_for_firmware_sample_before_returning_status(self):
+        with patch.object(bridge, "emulator_command", return_value="ok") as command, \
+             patch.object(bridge.time, "sleep") as sleep, \
+             patch.object(bridge, "status", return_value={"connected": True}) as status:
+            result = bridge.act({"action": "fault"})
+
+        self.assertEqual(command.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.4, 1.2])
+        self.assertEqual(result["status"], {"connected": True})
+        status.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

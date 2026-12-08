@@ -1,7 +1,7 @@
 # PondIQ — Mysuru Hackathon Pitch Notes
 
 **Presentation:** PondIQ-Mysuru-Hackathon-Pitch.pptx
-**Length:** 16 slides · 16:9
+**Length:** 17 slides · 16:9
 **Suggested delivery:** 7–8 minutes, followed by a live simulator walkthrough
 
 ## Core one-line proposition
@@ -78,6 +78,10 @@ PondIQ is a read-only operations layer for freshwater hatcheries. It connects di
 
 “Our local context is from NABARD’s Mysuru district plan. Competitor references are public product descriptions. The implementation evidence is in the source repository and its release-gates register. PondIQ remains an engineering prototype at pre-pilot stage.”
 
+### 17. Live demo links (10 sec)
+
+“Use the links on this slide to inspect the public PondIQ website, interactive simulator and hardware lab. The Tinkercad URL was supplied for the Arduino Uno logic reference; its editor contents and simulation still need verification before we call that circuit complete.”
+
 ## Judge demo route
 
 1. Open https://pondiq.vercel.app/.
@@ -92,7 +96,7 @@ PondIQ is a read-only operations layer for freshwater hatcheries. It connects di
 
 - **Mysuru fisheries context:** NABARD, Mysuru District Potential Linked Credit Plan 2026–27, Fisheries section, printed pages 77–78. Official PDF: https://www.nabard.org/auth/writereaddata/tender/pub_0601260543582028.pdf
 - **Existing market categories:** AIOTA Fish Pond Monitoring: https://www.aiota.tech/solutions/fish-pond-monitoring-system ; BudMore Water Quality Monitor: https://budmore.com/water-quality-monitor-am-wq100/ ; Eruvaka: https://eruvaka.com/
-- **Tinkercad scope:** https://www.tinkercad.com/circuits . This pitch uses the Arduino Uno logic-reference track only.
+- **Tinkercad project URL (user supplied; editor not yet verified):** https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard . This pitch uses the Arduino Uno logic-reference track only.
 - **ESP32-S3 emulation:** https://wokwi.com/ and https://github.com/espressif/esp-emulator
 
 ## Evidence boundaries — never overclaim

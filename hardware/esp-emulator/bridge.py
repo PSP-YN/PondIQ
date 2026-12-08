@@ -146,7 +146,11 @@ def act(payload: dict) -> dict:
         result = emulator_command(f"part {part} input release")
     else:
         raise ValueError("Unsupported action")
-    time.sleep(1.2 if action == "mode" else 2.2 if action == "set_do" else 0.12)
+    # Firmware control decisions are emitted on a 1 s sample cadence. A fault
+    # toggle can change the fault flag immediately, but its returned command
+    # state is not current until the next sample has evaluated the new state.
+    settle_seconds = 2.2 if action == "set_do" else 1.2
+    time.sleep(settle_seconds)
     return {"ok": True, "result": result, "status": status()}
 
 

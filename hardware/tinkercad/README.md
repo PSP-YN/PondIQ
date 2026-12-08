@@ -66,3 +66,30 @@ pio run -e esp32s3_emu
 ```
 
 That path remains separate from this Arduino Uno Tinkercad demonstration.
+
+
+## Live Tinkercad revalidation — 2026-12-08
+
+The owner/editor circuit was opened in the authenticated Tinkercad session and revalidated against the checked-in sketch. The stored editor program had been the default LED blink example; it was replaced with `pond_logic_demo.ino` using Tinkercad Text mode. The editor's shared code document and Code property were checked against the sketch, and Tinkercad compiled and ran it successfully. The editor reported no unsaved changes after the update.
+
+Live Serial Monitor checks:
+
+| Test | Observed result |
+|---|---|
+| Initial high input, 8.46 mg/L | AUTO, command OFF |
+| Low input, 2.16 mg/L | `COMMAND ON` |
+| Hysteresis band, 4.50–5.04 mg/L after ON | Command remained ON |
+| Recovery above 5.2 mg/L | `COMMAND OFF` |
+| Fault injected while command ON, then input raised to 5.94 mg/L | Fault YES; command remained ON; samples ignored |
+| Fault cleared at 5.94 mg/L | AUTO resumed and command switched OFF |
+| MANUAL entered while command ON, then input raised to 5.94 mg/L | MANUAL held command ON |
+| Return to AUTO at 5.94 mg/L | Command switched OFF |
+
+Final live editor state during evidence capture: simulation running; DO 5.94 mg/L; AUTO; fault NO; command OFF.
+
+Evidence images:
+- `../../docs/hardware/pondiq-tinkercad-simulation-verified.png` — full circuit while simulation is running.
+- `../../docs/hardware/pondiq-tinkercad-serial-monitor-verified.png` — Text-mode sketch and live Serial Monitor output.
+- `../../docs/hardware/pondiq-tinkercad-led-on-verified.png` — low-DO state with the green command LED visibly ON and Serial Monitor reporting `command=ON`.
+
+To demo: open the owner/editor URL above, click **Start Simulation** if stopped, open **Code**, choose **Text** if needed, and open **Serial Monitor**. Turn the potentiometer to vary the synthetic DO input; press the first pushbutton to inject/clear a sensor fault; press the second to switch AUTO/MANUAL. The potentiometer is not a physical DO probe and the LED is not an aerator driver. This remains an Arduino Uno logic demonstration, not ESP32 firmware execution.
