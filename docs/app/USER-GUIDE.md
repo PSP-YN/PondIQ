@@ -1,77 +1,147 @@
-# PondIQ Farmer and Farm Administrator Guide
+# PondIQ — User Guide
 
-## 1. Create a farm account
+This guide explains what each person does in the live Operations App. It describes the current prototype, not features that are planned but unavailable.
 
-1. Open the PondIQ Operations App.
+**Open the app:** https://pondiq.vercel.app/app/
+
+## 1. First-time farm owner: create the farm
+
+1. Open the Operations App.
 2. Select **New to PondIQ? Create a farm account**.
-3. Enter your full name.
-4. Choose a username that is not already registered.
-5. Create a password with at least 12 characters and confirm it.
-6. Enter the farm or hatchery name, village/location, district and farm type.
-7. Select **Create account and farm**.
+3. Enter your name, a unique username, a password of at least 12 characters, and confirm the password.
+4. Enter the farm/hatchery name, village or location, district and farm type.
+5. Select **Create account and farm**.
 
-PondIQ creates a separate farm, the first farm-owner administrator account and its farm membership. The application signs the new user in after registration.
+PondIQ creates your user account and a separate farm, gives you the farm administrator role, and signs you in. You do not need a pre-existing username or shared password.
 
-The username is globally unique in the current account model. Passwords are stored as password hashes; the original password is not stored in plaintext.
+**Important:** Self-service sign-up creates a new farm. It does not join an existing farm. Existing-farm staff accounts are created by that farm's administrator in **Farm Access**.
 
-## 2. Register the first pond
+## 2. Set up the first pond
 
-A new farm starts with no ponds. The first signed-in farm administrator is prompted to add one.
+After your first sign-in, the app opens **Ponds & Control** and displays the first-pond setup form.
 
 Enter:
-- Pond code, such as P-01
+- Pond code, e.g. P-01
 - Pond name
 - Fish species
 - Seed batch code, if known
-- Current stocking count
-- Current biomass in kilograms
-- Water volume in cubic metres
-- Aerator rated power in kilowatts, if known
+- Stocking count
+- Current biomass in kg
+- Water volume in m³
+- Aerator rated power in kW, if known
 
-Use actual farm information. Do not enter simulated or estimated dissolved-oxygen readings as if they were field measurements. Pond creation sets the initial monitoring state; it does not prove that a sensor or aerator is physically connected.
+Select **Save first pond**. The app saves the pond and takes you to **Devices & Calibration** next.
 
-## 3. Connect monitoring equipment
+Use actual farm details. Do not enter simulated dissolved-oxygen readings as field measurements.
 
-1. Open **Devices & Calibration**.
-2. Register a device against the correct pond.
-3. Configure the device with the generated device credential and the documented telemetry endpoint.
-4. Send a test telemetry packet.
-5. Confirm the device appears against the intended pond and that readings show their source, quality and calibration status.
+## 3. Connect a monitoring device
 
-If physical equipment is not installed, use the simulator and keep the data clearly identified as simulated. A simulator is not a field measurement.
+In **Devices & Calibration**:
 
-## 4. Operate the farm
+1. Under **Register Authorised Edge Device**, select the target pond.
+2. Enter a unique hardware ID, protocol and firmware version.
+3. Select **Register Device & Issue API Key**.
+4. Copy the generated key immediately. It is shown once.
+5. Store it in the device's protected configuration. Do not put it in source code, screenshots, chat messages or logs.
+6. Configure the gateway to send telemetry to the PondIQ API using the X-Device-Key header.
 
-- **Ponds & Control:** review pond status and current accepted readings.
-- **Alerts & Verification:** acknowledge alerts, record corrective actions and verify recovery.
-- **Shift Handover:** document unresolved issues for the next operator.
-- **Devices & Calibration:** inspect device health and calibration evidence.
-- **Reports & Audit:** review history and export reports.
-- **Farm Access:** create staff accounts and assign farm-level roles.
+The telemetry endpoint and payload format are documented in docs/engineering/api-reference.md, under **Telemetry ingestion**. A device must send a reading before PondIQ can display live measurements. A registered device is not automatically a connected or healthy device.
 
-Aerator command state is software state. It must not be described as confirmed physical operation unless independent hardware feedback verifies it.
+After a reading arrives, return to **Ponds & Control** and confirm the reading is attached to the correct pond and has a recent timestamp.
 
-## 5. Farm roles
+If a key is exposed, use **Rotate key**. The old key stops working. Use **Revoke** if the device should no longer send data.
 
-- **Farm Owner / Admin (farm_admin):** manages farm users, devices, ponds and farm operations.
-- **Hatchery Manager (manager):** manages day-to-day pond operations, readings, alerts and reports.
-- **Pond Operator (operator):** records readings, acknowledges alerts and completes handovers.
-- **Technician (technician):** handles device checks, calibration and fault records.
-- **Equipment Integrator (integrator):** sends device telemetry and manages device credentials.
-- **Farm Owner (owner):** reviews farm status and reports.
-- **System Admin (admin):** elevated administrative role for platform operations.
+## 4. Add staff to an existing farm
 
-Access is enforced against the active farm membership. A user's access to one farm must not grant access to another farm's records.
+The farm administrator opens **Farm Access**:
 
-## 6. Sign-in and demo accounts
+1. Enter the staff member's username and display name.
+2. Set a temporary password of at least 12 characters.
+3. Choose the farm role.
+4. Select **Create user & grant access**.
+5. Give the staff member their username and temporary password securely.
 
-For a newly registered farm, sign in with the username and password chosen during signup. There is no universal password for real farmer accounts.
+The staff member then opens the Operations App and signs in. Their access is limited to the farm membership and role assigned by the administrator.
 
-Seeded development/demo databases contain sample accounts. In that demo environment only, the sample password is pondiq123; the demo usernames include farm_admin, manager, operator, owner, technician, admin and integrator. Do not use demo credentials for real farm data.
+Available staff roles:
+- **Manager** — day-to-day operations, alerts, handovers, device visibility and reports.
+- **Operator** — pond monitoring, readings, alert response and shift handovers.
+- **Technician** — device health and calibration work.
+- **Integrator** — equipment telemetry and the Edge API workflow.
+- **Owner** — read-only farm status and reports.
+- **Admin** — elevated platform administration; do not assign this to ordinary farm staff.
 
-## 7. Current account limitations
+The farm creator has the separate **Farm Owner / Admin** (farm_admin) role. That role manages the farm, ponds, devices and staff.
 
-- Email or phone verification is not yet part of self-service registration.
-- Self-service password reset is not yet available. Keep the account password safe.
-- Farm registration and first-pond creation are supported; a farm administrator must still configure devices and verify that live telemetry is reaching the correct pond.
-- Do not use the simulator as evidence of live farm conditions.
+## 5. Daily workflow by role
+
+### Farm Owner / Admin
+- Check the pond dashboard and critical alerts.
+- Register ponds and monitoring devices.
+- Create staff accounts and assign farm roles in **Farm Access**.
+- Review reports and audit history.
+- Rotate or revoke device credentials when required.
+
+### Hatchery Manager
+- Review all pond statuses at the start of the shift.
+- Open **Alerts & Verification** and prioritise critical issues.
+- Acknowledge an alert so responsibility is recorded.
+- Record the corrective action taken.
+- Verify recovery only after a suitable new measurement confirms it.
+- Review **Shift Handover** and export reports when needed.
+
+### Pond Operator
+- Open **Ponds & Control** and select the pond being checked.
+- Record manual field readings when authorised.
+- Review new alerts and acknowledge the ones assigned to you.
+- Record the action taken and add notes.
+- Check follow-up measurements and complete recovery verification when the condition is back within the accepted range.
+- Submit a **Shift Handover** with unresolved issues and priority ponds before leaving.
+
+### Technician
+- Open **Devices & Calibration**.
+- Check device status, last heartbeat and sensor identity.
+- Record calibration evidence using a reference instrument and method.
+- Treat a record marked RECORDED_UNVERIFIED as unverified; it is not proof of a completed or independently approved calibration.
+- Escalate devices with stale heartbeats, faults or questionable measurements.
+
+### Equipment Integrator
+- Register or receive the device identity and one-time device key from the farm administrator.
+- Configure the gateway to send the documented telemetry payload with X-Device-Key.
+- Confirm the API accepts the reading and binds it to the registered pond.
+- Use **Edge API Sandbox** for authorised integration testing, not as a substitute for a physical sensor.
+
+### Farm Owner (read-only)
+- Review **Ponds & Control** for farm status.
+- Use **Reports & Audit** to inspect historical activity and export available data.
+- Ask the administrator to make operational changes; this role is read-only.
+
+## 6. How an alert should be handled
+
+Use the same sequence for every incident:
+
+1. **Detect:** PondIQ shows a warning, critical condition or device fault.
+2. **Acknowledge:** An authorised operator or manager accepts responsibility.
+3. **Respond:** Carry out the appropriate farm procedure and record the action in the app.
+4. **Re-measure:** Wait for a valid follow-up reading from the field device or enter an authorised manual measurement.
+5. **Verify:** Confirm the reading shows recovery before closing the incident.
+6. **Handover:** If the issue remains open, include it in the next shift handover.
+
+Do not mark an incident recovered just because an aerator command was sent.
+
+## 7. What the status indicators mean
+
+- **Normal / Warning / Critical / Fault** describe the current software assessment of the accepted data.
+- **Device Online** depends on a recent device heartbeat; it does not certify sensor accuracy.
+- **Calibration recorded** is not the same as independently verified calibration.
+- **Aerator command ON** is a software command state. It is not proof that the physical motor or relay operated.
+- **Simulator** readings are synthetic and must remain labelled as simulated.
+
+## 8. Account and security notes
+
+- Use a unique password of at least 12 characters.
+- Email/mobile verification and self-service password recovery are not implemented yet.
+- Do not share one login between staff; create an individual account for each person.
+- Do not use demo accounts for real farm information.
+- Keep device keys private. Rotate a key immediately if it may have been exposed.
+- Sign out on shared devices.

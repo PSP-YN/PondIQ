@@ -355,13 +355,24 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.page.locator("#login-form").wait_for()
         self.assertTrue(self.page.locator("#login-username").is_visible())
         self.assertTrue(self.page.locator("#login-password").is_visible())
-        self.assertTrue(self.page.locator("#btn-logout").is_visible())
+        self.assertFalse(self.page.locator("#btn-logout").is_visible())
+        self.assertFalse(self.page.locator("#signed-in-panel").is_visible())
+        self.assertFalse(self.page.locator("#signup-form").is_visible())
         self.assertNotIn("pondiq123", self.page.locator("body").inner_text().lower())
+        self.page.locator("#btn-show-signup").click()
+        self.assertTrue(self.page.locator("#signup-form").is_visible())
+        self.assertFalse(self.page.locator("#login-form").is_visible())
+        self.assertFalse(self.page.locator("#demo-role-shortcuts").is_visible())
+        self.assertTrue(self.page.locator("#signup-name").is_visible())
+        self.assertTrue(self.page.locator("#signup-farm").is_visible())
+        self.page.locator("#btn-show-login").click()
+        self.assertTrue(self.page.locator("#login-form").is_visible())
+        self.assertFalse(self.page.locator("#signup-form").is_visible())
         self.page.set_viewport_size({"width": 390, "height": 844})
         app_columns = self.page.locator(".app-shell").evaluate(
             "(element) => getComputedStyle(element).gridTemplateColumns"
         )
-        self.assertEqual(len(app_columns.split()), 1, f"Expected one operations column on mobile, got {app_columns}")
+        self.assertNotIn("260px", app_columns, f"Expected the desktop sidebar column to collapse on mobile, got {app_columns}")
         app_dimensions = self.page.evaluate(
             "() => ({viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth})"
         )
@@ -370,6 +381,38 @@ class TestSimulatorBrowser(unittest.TestCase):
             app_dimensions["viewport"] + 2,
             f"Unexpected operations-app horizontal overflow: {app_dimensions}",
         )
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
+    def test_farm_admin_login_shows_account_panel_and_guided_first_pond_flow(self):
+        farm = {"farm_id": "farm-test", "farm_name": "Demo Aquaculture Farm", "role": "farm_admin"}
+        permissions = ["manage_ponds", "manage_devices", "view_devices", "manage_users", "view_reports", "create_handover"]
+        user = {"id": "user-test", "username": "farm_admin", "display_name": "Demo Farm Admin", "role": "farm_admin", "farm_roles": [farm], "permissions": permissions}
+        overview = {
+            "farm": {"name": "Demo Aquaculture Farm", "district": "Mysuru"},
+            "ponds": [], "alerts": [], "devices": [], "calibrations": [], "handovers": [],
+            "summary": {"total_ponds": 0, "risk_counts": {}, "active_aerators": 0, "open_alerts": 0,
+                        "acknowledged_alerts": 0, "total_energy_kwh": 0, "total_biomass_kg": 0},
+        }
+        self.page.route("**/api/health/ready", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"status": "ready"})))
+        self.page.route("**/api/auth/login", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"token": "test-session", "user": user})))
+        self.page.route("**/api/auth/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"user": user})))
+        self.page.route("**/api/overview", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(overview)))
+        self.page.route("**/api/users", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"users": []})))
+        self.page.route("**/api/auth/logout", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True})))
+        self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
+        self.page.locator("#login-username").fill("farm_admin")
+        self.page.locator("#login-password").fill("not-a-real-password")
+        self.page.locator("#btn-login").click()
+        self.page.locator("#first-pond-form").wait_for()
+        self.assertFalse(self.page.locator("#login-form").is_visible())
+        self.assertFalse(self.page.locator("#signup-form").is_visible())
+        self.assertTrue(self.page.locator("#signed-in-panel").is_visible())
+        self.assertTrue(self.page.locator("#btn-logout").is_visible())
+        self.assertIn("Demo Farm Admin", self.page.locator("#signed-in-panel").inner_text())
+        self.assertIn("Demo Aquaculture Farm", self.page.locator("#signed-in-panel").inner_text())
+        tabs = self.page.locator("#tab-bar .tab-btn").all_text_contents()
+        self.assertEqual(tabs, ["Ponds & Control", "Alerts & Verification", "Shift Handover", "Devices & Calibration", "Reports & Audit", "Farm Access"])
+        self.assertIn("Connect a monitoring device", self.page.locator("#tab-content").inner_text())
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
     def test_mobile_layout_uses_single_column_without_page_overflow(self):

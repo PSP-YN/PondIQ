@@ -25,7 +25,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-BYXksWQy8wN6kW8wW5eriZVW/10UuOas5nJFEl7qOno=' 'sha256-Yq5j2VPoj/bbJ/9GnCpZZDXWwexFHS5lo0IsN1zSlyE=' 'sha256-u3tKxgmq0Wy/63+OTOtVqgIoJepBqCOgjaKkuf27oxQ='; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://pondiq-api-gg5w.onrender.com http://127.0.0.1:8766; media-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; frame-src 'none'; manifest-src 'self'"
+          "value": "default-src 'self'; script-src 'self' 'sha256-BYXksWQy8wN6kW8wW5eriZVW/10UuOas5nJFEl7qOno=' 'sha256-Yq5j2VPoj/bbJ/9GnCpZZDXWwexFHS5lo0IsN1zSlyE=' 'sha256-u3tKxgmq0Wy/63+OTOtVqgIoJepBqCOgjaKkuf27oxQ=' 'sha256-9Xq5yISQmIQFenJdXw0I8IBaiWWeJd9nVLCGMJoCLwA='; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://pondiq-api-gg5w.onrender.com http://127.0.0.1:8766; media-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; frame-src 'none'; manifest-src 'self'"
         }
       ]
     },

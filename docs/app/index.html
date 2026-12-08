@@ -173,6 +173,30 @@
         transition-duration: 0.01ms !important;
       }
     }
+    /* Hidden must win over the shared .grid display rule. */
+    [hidden] { display: none !important; }
+    #kpi-strip:empty { display: none; }
+    .app-shell:not(.authenticated) { display:block; width:min(100%,780px); margin:1.5rem auto 3rem; }
+    .app-shell:not(.authenticated) > .sidebar { display:block; position:static; width:100%; }
+    .app-shell:not(.authenticated) > .sidebar > .card:first-child { width:100%; padding:clamp(1.1rem,3vw,2rem); border-top:3px solid var(--accent); box-shadow:var(--shadow-sm); }
+    .app-shell:not(.authenticated) > .sidebar > .card:nth-child(2) { display:none; }
+    .app-shell:not(.authenticated) .tab-bar { display:none; }
+    .app-shell:not(.authenticated) > section { display:block; width:100%; margin-top:1rem; }
+    .auth-screen #kpi-strip { display:none; }
+    #login-form { max-width:460px; }
+    #signup-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:.85rem; }
+    #signup-form > p, #signup-form > hr, #signup-form > strong, #signup-form > button, #signup-form > [name="website"], #signup-form > #signup-status { grid-column:1/-1; }
+    #signup-form > hr { width:100%; border:0; border-top:1px solid var(--border); margin:.15rem 0; }
+    .demo-access { margin-top:1rem; padding-top:.85rem; border-top:1px solid var(--border); }
+    .demo-access summary { cursor:pointer; color:var(--text-muted); font-size:.82rem; font-weight:700; }
+    .demo-access[open] summary { margin-bottom:.6rem; }
+    .setup-checklist { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem; list-style:none; padding:0; margin:1rem 0; }
+    .setup-checklist li { display:grid; align-content:start; gap:.2rem; padding:.7rem; border:1px solid var(--border); border-radius:10px; background:var(--bg-input); }
+    .setup-checklist li.current { border-color:var(--accent); background:var(--accent-soft); }
+    .setup-checklist strong { font-size:.78rem; }
+    .setup-checklist span { color:var(--text-muted); font-size:.72rem; line-height:1.4; }
+    @media (max-width:640px) { .setup-checklist { grid-template-columns:minmax(0,1fr); } }
+    @media (max-width:640px) { .app-shell:not(.authenticated){margin-top:.75rem;} #signup-form{grid-template-columns:minmax(0,1fr);} #signup-form > *{grid-column:1/-1;} }
   </style>
 </head>
 <body>
@@ -182,7 +206,7 @@
         <span class="brand-mark">PI</span>
         <span>
           PondIQ Operations
-          <span class="brand-sub" id="farm-subtitle">by Aquaculture Operations · Demo Environment</span>
+          <span class="brand-sub" id="farm-subtitle">Your farm workspace · Aquaculture Operations</span>
         </span>
       </a>
       <nav class="nav-links" aria-label="Main navigation">
@@ -210,7 +234,7 @@
     <!-- Top KPI Strip -->
     <section class="grid grid-5 mb-2" id="kpi-strip"></section>
 
-    <div class="app-shell">
+    <div class="app-shell" id="app-shell">
       <!-- Left Role Switcher & Active Actor Card -->
       <aside class="sidebar">
         <div class="card">
@@ -227,16 +251,12 @@
               <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="200" />
             </div>
             <button class="btn w-full" type="submit" id="btn-login">Sign in</button>
-            <button class="btn btn-sm w-full" type="button" id="btn-logout">Sign out</button>
             <button class="btn btn-sm w-full" type="button" id="btn-show-signup">New to PondIQ? Create a farm account</button>
             <p id="auth-status" class="xs muted" role="status" aria-live="polite">Not signed in</p>
-            <div id="farm-switcher" class="grid" style="gap:0.35rem;" hidden>
-              <label for="active-farm-select">Active hatchery</label>
-              <select id="active-farm-select" aria-label="Active hatchery"></select>
-            </div>
           </form>
           <form id="signup-form" class="grid" style="gap:0.65rem;" hidden>
-            <p class="xs muted">Create your account and register your farm. Your farm data is private to your account and invited members.</p>
+            <p class="xs muted">Create your login and register your farm in one step. You can add ponds, devices and staff after setup. Farm data is visible only to your account and the members you add.</p>
+            <strong class="small">Your account</strong>
             <div><label for="signup-name">Your full name</label><input id="signup-name" name="display_name" autocomplete="name" required minlength="2" maxlength="120" /></div>
             <div><label for="signup-username">Choose a username</label><input id="signup-username" name="username" autocomplete="username" required minlength="3" maxlength="80" pattern="[A-Za-z0-9_-]+" /><small class="xs muted">3–80 letters, numbers, hyphens or underscores</small></div>
             <div><label for="signup-password">Create password</label><input id="signup-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="200" /><small class="xs muted">Use at least 12 characters.</small></div>
@@ -252,14 +272,27 @@
             <button class="btn btn-sm w-full" type="button" id="btn-show-login">Already registered? Sign in</button>
             <p id="signup-status" class="xs muted" role="status" aria-live="polite"></p>
           </form>
-          <div id="demo-role-shortcuts">
-            <div class="xs muted mt-2 mb-1">Demo accounts (selecting a role only fills the username; it does not authenticate you)</div>
-            <div class="grid" style="gap: 0.45rem;" id="role-list"></div>
+          <div id="signed-in-panel" class="signed-in-panel" hidden>
+            <div class="flex items-center justify-between gap-1">
+              <div><span class="eyebrow">Signed in</span><strong id="signed-in-name" class="block mt-1">Farm user</strong></div>
+              <span id="signed-in-role" class="badge badge-accent">role</span>
+            </div>
+            <p id="signed-in-farm" class="xs muted mt-1 mb-2">Your farm workspace</p>
+            <div id="farm-switcher" class="grid mb-2" style="gap:0.35rem;" hidden>
+              <label for="active-farm-select">Switch farm</label>
+              <select id="active-farm-select" aria-label="Active farm"></select>
+            </div>
+            <button class="btn btn-sm w-full" type="button" id="btn-logout">Sign out</button>
+            <details id="actor-permissions" class="mt-2 xs muted" style="border-top:1px solid var(--border);padding-top:0.65rem;" hidden></details>
           </div>
-          <div id="actor-permissions" class="mt-2 xs muted" style="border-top:1px solid var(--border);padding-top:0.65rem;"></div>
+          <details id="demo-role-shortcuts" class="demo-access">
+            <summary>Try a demo account</summary>
+            <p class="xs muted">For demonstration only. Selecting a role only fills the username; it does not sign you in. Use the demo password provided with your demonstration environment. Never use demo accounts for real farm data.</p>
+            <div class="grid" style="gap: 0.45rem;" id="role-list"></div>
+          </details>
         </div>
 
-        <div class="card">
+        <div class="card" id="quick-actions-card">
           <div class="flex items-center justify-between mb-1">
             <strong class="small">Quick Actions</strong>
             <span id="role-badge" class="badge badge-accent">operator</span>
@@ -303,6 +336,15 @@
       { id: "access", label: "Farm Access" },
       { id: "pilot", label: "Pilot Enquiries" },
     ];
+    const ROLE_TABS = {
+      operator: ["ponds", "alerts", "handovers"],
+      manager: ["ponds", "alerts", "handovers", "devices", "reports"],
+      farm_admin: ["ponds", "alerts", "handovers", "devices", "reports", "access"],
+      owner: ["ponds", "alerts", "reports"],
+      technician: ["ponds", "alerts", "devices"],
+      integrator: ["ponds", "integrator"],
+      admin: TABS.map((tab) => tab.id),
+    };
 
     let appState = {
       online: false,
@@ -315,6 +357,7 @@
       overview: null,
       users: [],
       authMessage: "Not signed in",
+      authMode: "login",
       deviceKeyOnce: null,
     };
 
@@ -330,6 +373,7 @@
       appState.users = [];
       appState.deviceKeyOnce = null;
       appState.authMessage = message || "Not signed in";
+      appState.authMode = "login";
       const farmSubtitle = document.getElementById("farm-subtitle");
       if (farmSubtitle) farmSubtitle.textContent = "Sign in to view farm data";
       renderKPIs();
@@ -409,6 +453,7 @@
       renderSidebar();
       renderTabs();
       renderContent();
+      return Boolean(appState.user && appState.token);
     }
 
     async function logoutUser() {
@@ -530,9 +575,17 @@
           document.getElementById("login-password").focus();
         });
       });
-      document.getElementById("auth-status").textContent = appState.user
-        ? `Signed in as ${appState.user.display_name}`
-        : appState.authMessage;
+      const signedIn = Boolean(appState.user && appState.token);
+      document.getElementById("login-form").hidden = signedIn || appState.authMode === "signup";
+      document.getElementById("signup-form").hidden = signedIn || appState.authMode !== "signup";
+      document.getElementById("signed-in-panel").hidden = !signedIn;
+      document.getElementById("btn-logout").hidden = !signedIn;
+      document.getElementById("demo-role-shortcuts").hidden = signedIn || appState.authMode === "signup";
+      document.getElementById("auth-status").textContent = appState.authMessage;
+      document.getElementById("signed-in-name").textContent = appState.user?.display_name || "Farm user";
+      document.getElementById("signed-in-role").textContent = appState.role.replaceAll("_", " ");
+      const activeMembership = appState.user?.farm_roles?.find((m) => m.farm_id === appState.activeFarmId);
+      document.getElementById("signed-in-farm").textContent = activeMembership?.farm_name || appState.user?.farm_name || "Your farm workspace";
       const farmSwitcher = document.getElementById("farm-switcher");
       const farmSelect = document.getElementById("active-farm-select");
       if (farmSwitcher && farmSelect) {
@@ -562,9 +615,15 @@
       const permissions = appState.user?.permissions || [];
       document.getElementById("btn-reset-demo").hidden = !permissions.includes("manage_users");
       const perms = appState.user ? appState.user.permissions.join(", ") : "—";
-      document.getElementById("actor-permissions").innerHTML = `<strong>Signed in:</strong> ${
+      document.getElementById("actor-permissions").hidden = !appState.user;
+      document.getElementById("actor-permissions").innerHTML = `<summary>Technical access details</summary><div class="mt-1"><strong>Signed in:</strong> ${
         escapeHtml(appState.user ? appState.user.display_name : "—")
-      }<br/><strong>Permissions:</strong> <span class="mono">${escapeHtml(perms)}</span>`;
+      }<br/><strong>Permissions:</strong> <span class="mono">${escapeHtml(perms)}</span></div>`;
+      document.getElementById("auth-heading").textContent = appState.user ? "Your account" : "Sign in to PondIQ";
+      document.getElementById("auth-description").textContent = appState.user
+        ? "Your farm workspace is ready. Use the operations tabs to manage daily work."
+        : "Sign in to manage your farm, ponds, monitoring devices and alerts.";
+      document.getElementById("quick-actions-card").hidden = !appState.user;
     }
 
     function renderTabs() {
@@ -577,8 +636,9 @@
         access: "manage_users",
         pilot: "manage_users",
       };
+      const allowedForRole = ROLE_TABS[appState.role] || ROLE_TABS.operator;
       const visibleTabs = appState.user
-        ? TABS.filter((t) => !tabPermissions[t.id] || hasPerm(tabPermissions[t.id]))
+        ? TABS.filter((t) => allowedForRole.includes(t.id) && (!tabPermissions[t.id] || hasPerm(tabPermissions[t.id])))
         : [];
       if (!visibleTabs.some((t) => t.id === appState.activeTab)) appState.activeTab = "ponds";
       bar.innerHTML = visibleTabs.map(
@@ -614,9 +674,21 @@
     }
 
     function renderContent() {
+      const authenticated = Boolean(appState.user && appState.token);
+      document.getElementById("app-shell").classList.toggle("authenticated", authenticated);
+      document.body.classList.toggle("auth-screen", !authenticated);
       const box = document.getElementById("tab-content");
       if (!appState.overview || !appState.user) {
-        box.innerHTML = `<div class="card sign-in-required" role="status"><h3>Sign in required</h3><p class="small muted mb-0">Sign in to load your farm's operational data.</p></div>`;
+        box.innerHTML = `<div class="card sign-in-required" role="status">
+          <span class="eyebrow">Your farm workspace</span>
+          <h3 class="mt-1">One place to run your aquaculture operation</h3>
+          <p class="small muted">Sign in to continue, or create a farm account to get started. PondIQ guides you through the practical setup in order.</p>
+          <div class="grid grid-3 mt-2">
+            <div class="card" style="padding:.8rem;background:var(--bg-input);"><strong class="small">1. Register your farm</strong><p class="xs muted mb-0">Create your account and farm workspace.</p></div>
+            <div class="card" style="padding:.8rem;background:var(--bg-input);"><strong class="small">2. Add your ponds</strong><p class="xs muted mb-0">Record species, stocking and pond details.</p></div>
+            <div class="card" style="padding:.8rem;background:var(--bg-input);"><strong class="small">3. Connect devices</strong><p class="xs muted mb-0">Register sensors and verify incoming readings.</p></div>
+          </div>
+        </div>`;
         return;
       }
       if (appState.activeTab === "ponds") renderPondsTab(box);
@@ -635,7 +707,7 @@
       if (!ponds.length) {
         const canCreate = hasPerm("manage_ponds");
         box.innerHTML = canCreate
-          ? '<div class="card"><span class="eyebrow">Farm setup · Step 1 of 3</span><h3 class="mt-1">Add your first pond</h3><p class="small muted">Start with one pond. You can add monitoring devices and readings after saving it. Use actual farm measurements; do not enter estimated water-quality readings here.</p><form id="first-pond-form" class="grid grid-2" style="gap:0.75rem;"><div><label for="first-pond-code">Pond code</label><input id="first-pond-code" name="code" required maxlength="24" pattern="[A-Za-z0-9_-]+" value="P-01" /></div><div><label for="first-pond-name">Pond name</label><input id="first-pond-name" name="name" required maxlength="120" placeholder="e.g. Nursery Pond 1" /></div><div><label for="first-pond-species">Fish species</label><input id="first-pond-species" name="species" required maxlength="120" placeholder="e.g. Rohu" /></div><div><label for="first-pond-batch">Seed batch code (optional)</label><input id="first-pond-batch" name="seed_batch_code" maxlength="80" placeholder="Enter if known" /></div><div><label for="first-pond-count">Stocking count</label><input id="first-pond-count" name="stocking_count" type="number" min="0" step="1" value="0" required /></div><div><label for="first-pond-biomass">Current biomass (kg)</label><input id="first-pond-biomass" name="biomass_kg" type="number" min="0" step="0.1" value="0" required /></div><div><label for="first-pond-volume">Water volume (m³)</label><input id="first-pond-volume" name="volume_m3" type="number" min="0.1" step="0.1" required placeholder="e.g. 250" /></div><div><label for="first-pond-aerator">Aerator power (kW, if known)</label><input id="first-pond-aerator" name="aerator_kw" type="number" min="0.1" step="0.1" value="1.5" required /></div><div class="grid" style="grid-column:1/-1;gap:0.35rem;"><button class="btn btn-primary" type="submit" id="btn-create-first-pond">Save first pond</button><p id="first-pond-status" class="xs muted" role="status" aria-live="polite"></p></div></form></div>'
+          ? '<div class="card"><span class="eyebrow">Farm setup · Step 1 of 3</span><h3 class="mt-1">Add your first pond</h3><p class="small muted">Start with one pond. PondIQ will then take you to device setup, followed by your live pond dashboard. Use actual farm details; do not enter estimated water-quality readings here.</p><ol class="setup-checklist"><li class="current"><strong>1. Register this pond</strong><span>Basic pond and stock details</span></li><li><strong>2. Connect a monitoring device</strong><span>Register the device and copy its one-time key</span></li><li><strong>3. Verify the first reading</strong><span>Confirm live telemetry appears against this pond</span></li></ol><form id="first-pond-form" class="grid grid-2" style="gap:0.75rem;"><div><label for="first-pond-code">Pond code</label><input id="first-pond-code" name="code" required maxlength="24" pattern="[A-Za-z0-9_-]+" value="P-01" /></div><div><label for="first-pond-name">Pond name</label><input id="first-pond-name" name="name" required maxlength="120" placeholder="e.g. Nursery Pond 1" /></div><div><label for="first-pond-species">Fish species</label><input id="first-pond-species" name="species" required maxlength="120" placeholder="e.g. Rohu" /></div><div><label for="first-pond-batch">Seed batch code (optional)</label><input id="first-pond-batch" name="seed_batch_code" maxlength="80" placeholder="Enter if known" /></div><div><label for="first-pond-count">Stocking count</label><input id="first-pond-count" name="stocking_count" type="number" min="0" step="1" value="0" required /></div><div><label for="first-pond-biomass">Current biomass (kg)</label><input id="first-pond-biomass" name="biomass_kg" type="number" min="0" step="0.1" value="0" required /></div><div><label for="first-pond-volume">Water volume (m³)</label><input id="first-pond-volume" name="volume_m3" type="number" min="0.1" step="0.1" required placeholder="e.g. 250" /></div><div><label for="first-pond-aerator">Aerator power (kW, if known)</label><input id="first-pond-aerator" name="aerator_kw" type="number" min="0.1" step="0.1" value="1.5" required /></div><div class="grid" style="grid-column:1/-1;gap:0.35rem;"><button class="btn btn-primary" type="submit" id="btn-create-first-pond">Save first pond</button><p id="first-pond-status" class="xs muted" role="status" aria-live="polite"></p></div></form></div>'
           : '<div class="card"><h3>No ponds have been registered</h3><p class="small muted mb-0">Ask your farm owner or administrator to add the first pond.</p></div>';
         if (canCreate) {
           document.getElementById("first-pond-form").addEventListener("submit", async (event) => {
@@ -652,8 +724,13 @@
             try {
               const result = await apiFetch("/api/ponds", { method: "POST", body: JSON.stringify(values) });
               appState.selectedPondId = result.pond.id;
-              showToast(result.pond.name + " added to your farm.");
+              showToast(result.pond.name + " added. Next, connect its monitoring device.");
               await loadOverview();
+              if (hasPerm("view_devices")) {
+                appState.activeTab = "devices";
+                renderTabs();
+                renderContent();
+              }
             } catch (error) {
               status.textContent = error.message;
             } finally {
@@ -1685,14 +1762,17 @@
     }
 
     function setAuthMode(mode) {
-      const signup = mode === "signup";
-      document.getElementById("login-form").hidden = signup;
-      document.getElementById("signup-form").hidden = !signup;
-      document.getElementById("demo-role-shortcuts").hidden = signup;
-      document.getElementById("auth-heading").textContent = signup ? "Create your PondIQ account" : "Sign in to PondIQ";
-      document.getElementById("auth-description").textContent = signup
-        ? "Set up your account and first farm in a few steps."
-        : "Sign in to manage your farm, ponds, monitoring devices and alerts.";
+      appState.authMode = mode === "signup" ? "signup" : "login";
+      const signup = appState.authMode === "signup";
+      const signedIn = Boolean(appState.user && appState.token);
+      document.getElementById("login-form").hidden = signup || signedIn;
+      document.getElementById("signup-form").hidden = !signup || signedIn;
+      document.getElementById("demo-role-shortcuts").hidden = signup || signedIn;
+      document.getElementById("signed-in-panel").hidden = !signedIn;
+      document.getElementById("auth-heading").textContent = signedIn ? "Your account" : (signup ? "Create your PondIQ account" : "Sign in to PondIQ");
+      document.getElementById("auth-description").textContent = signedIn
+        ? "Your farm workspace is ready. Use the operations tabs to manage daily work."
+        : (signup ? "Set up your account and first farm in a few steps." : "Sign in to manage your farm, ponds, monitoring devices and alerts.");
       document.getElementById("btn-show-signup").hidden = signup;
       document.getElementById("signup-status").textContent = "";
     }
@@ -1730,9 +1810,14 @@
         document.getElementById("login-username").value = username;
         document.getElementById("login-password").value = password;
         event.target.reset();
-        await loginUser(username, password);
+        const signedIn = await loginUser(username, password);
+        if (!signedIn) {
+          setAuthMode("login");
+          document.getElementById("auth-status").textContent = "Your farm account was created. Sign in using the username and password you just chose.";
+          return;
+        }
         setAuthMode("login");
-        document.getElementById("signup-status").textContent = "Welcome to PondIQ. " + response.farm.name + " is ready for setup.";
+        document.getElementById("auth-status").textContent = "Welcome to PondIQ. " + response.farm.name + " is ready for setup.";
       } catch (error) {
         status.textContent = error.message;
       } finally {
