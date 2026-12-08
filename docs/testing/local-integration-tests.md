@@ -41,4 +41,4 @@ The pg_dump/pg_restore wrapper uses Docker's Linux host-network mode to reach th
 
 ## Expected result
 
-At the 8 December 2026 checkpoint, the complete suite ran **272 tests, 0 skipped, 0 failed** on Python 3.15.2 with Psycopg 3.3.9 (97.498 seconds). The focused PostgreSQL password-change audit/rollback regression is also available as shown above. A successful run ends by removing both disposable service containers and the temporary test directory.
+At the 8 December 2026 checkpoint, the complete suite ran **275 tests, 0 skipped, 0 failed** on Python 3.15.2 with Psycopg 3.3.9 (80.040 seconds). It includes the frozen pre-versioned v0→v8 database upgrade fixture, password-change audit/rollback regressions and Redis Lua-readiness tests. A successful run ends by removing both disposable service containers and the temporary test directory.
