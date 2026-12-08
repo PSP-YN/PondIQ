@@ -46,6 +46,25 @@ class HardwareBridgeProtocolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.emulator_command("part do_sensor state\npart aerator_led state")
 
+    def test_fault_action_waits_for_firmware_sample_before_returning_status(self):
+        firmware_state = {"sensor_fault": True, "aerator_on": True}
+
+        def advance_firmware(seconds):
+            # The next one-second firmware sample applies the now-valid high DO
+            # reading and clears the previous ON command after the fault clears.
+            if seconds >= 1.0:
+                firmware_state.update(sensor_fault=False, aerator_on=False)
+
+        with patch.object(bridge, "emulator_command", return_value="ok") as command, \
+             patch.object(bridge.time, "sleep", side_effect=advance_firmware) as sleep, \
+             patch.object(bridge, "status", side_effect=lambda: dict(firmware_state)) as status:
+            result = bridge.act({"action": "fault"})
+
+        self.assertEqual(command.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.4, 1.2])
+        self.assertEqual(result["status"], {"sensor_fault": False, "aerator_on": False})
+        status.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()
