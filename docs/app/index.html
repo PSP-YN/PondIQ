@@ -359,6 +359,7 @@
       authMessage: "Not signed in",
       authMode: "login",
       deviceKeyOnce: null,
+      firstPondFormDirty: false,
     };
 
     function clearAuthenticatedState(message) {
@@ -508,7 +509,9 @@
         badge.className = "badge badge-normal";
         document.getElementById("farm-subtitle").textContent = `${ov.farm.name} · ${ov.farm.district}`;
         renderKPIs();
-        renderContent();
+        const firstPondForm = document.getElementById("first-pond-form");
+        // Background polling must not replace a form while the user is entering pond details.
+        if (!appState.firstPondFormDirty || !firstPondForm) renderContent();
       } catch (e) {
         if (!appState.token) {
           badge.textContent = "API Ready · Sign in";
@@ -710,7 +713,11 @@
           ? '<div class="card"><span class="eyebrow">Farm setup · Step 1 of 3</span><h3 class="mt-1">Add your first pond</h3><p class="small muted">Start with one pond. PondIQ will then take you to device setup, followed by your live pond dashboard. Use actual farm details; do not enter estimated water-quality readings here.</p><ol class="setup-checklist"><li class="current"><strong>1. Register this pond</strong><span>Basic pond and stock details</span></li><li><strong>2. Connect a monitoring device</strong><span>Register the device and copy its one-time key</span></li><li><strong>3. Verify the first reading</strong><span>Confirm live telemetry appears against this pond</span></li></ol><form id="first-pond-form" class="grid grid-2" style="gap:0.75rem;"><div><label for="first-pond-code">Pond code</label><input id="first-pond-code" name="code" required maxlength="24" pattern="[A-Za-z0-9_-]+" value="P-01" /></div><div><label for="first-pond-name">Pond name</label><input id="first-pond-name" name="name" required maxlength="120" placeholder="e.g. Nursery Pond 1" /></div><div><label for="first-pond-species">Fish species</label><input id="first-pond-species" name="species" required maxlength="120" placeholder="e.g. Rohu" /></div><div><label for="first-pond-batch">Seed batch code (optional)</label><input id="first-pond-batch" name="seed_batch_code" maxlength="80" placeholder="Enter if known" /></div><div><label for="first-pond-count">Stocking count</label><input id="first-pond-count" name="stocking_count" type="number" min="0" step="1" value="0" required /></div><div><label for="first-pond-biomass">Current biomass (kg)</label><input id="first-pond-biomass" name="biomass_kg" type="number" min="0" step="0.1" value="0" required /></div><div><label for="first-pond-volume">Water volume (m³)</label><input id="first-pond-volume" name="volume_m3" type="number" min="0.1" step="0.1" required placeholder="e.g. 250" /></div><div><label for="first-pond-aerator">Aerator power (kW, if known)</label><input id="first-pond-aerator" name="aerator_kw" type="number" min="0.1" step="0.1" value="1.5" required /></div><div class="grid" style="grid-column:1/-1;gap:0.35rem;"><button class="btn btn-primary" type="submit" id="btn-create-first-pond">Save first pond</button><p id="first-pond-status" class="xs muted" role="status" aria-live="polite"></p></div></form></div>'
           : '<div class="card"><h3>No ponds have been registered</h3><p class="small muted mb-0">Ask your farm owner or administrator to add the first pond.</p></div>';
         if (canCreate) {
-          document.getElementById("first-pond-form").addEventListener("submit", async (event) => {
+          appState.firstPondFormDirty = false;
+          const firstPondForm = document.getElementById("first-pond-form");
+          firstPondForm.addEventListener("input", () => { appState.firstPondFormDirty = true; });
+          firstPondForm.addEventListener("change", () => { appState.firstPondFormDirty = true; });
+          firstPondForm.addEventListener("submit", async (event) => {
             event.preventDefault();
             const button = document.getElementById("btn-create-first-pond");
             const status = document.getElementById("first-pond-status");
@@ -724,6 +731,7 @@
             try {
               const result = await apiFetch("/api/ponds", { method: "POST", body: JSON.stringify(values) });
               appState.selectedPondId = result.pond.id;
+              appState.firstPondFormDirty = false;
               showToast(result.pond.name + " added. Next, connect its monitoring device.");
               await loadOverview();
               if (hasPerm("view_devices")) {

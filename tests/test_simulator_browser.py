@@ -422,6 +422,39 @@ class TestSimulatorBrowser(unittest.TestCase):
         self.assertNotIn("admin", [option["value"] for option in role_options])
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
+    def test_first_pond_inputs_survive_background_overview_refresh(self):
+        farm = {"farm_id": "farm-test", "farm_name": "Demo Aquaculture Farm", "role": "farm_admin"}
+        permissions = ["manage_ponds", "manage_devices", "view_devices", "manage_users", "view_reports", "create_handover"]
+        user = {"id": "user-test", "username": "farm_admin", "display_name": "Demo Farm Admin", "role": "farm_admin", "farm_roles": [farm], "permissions": permissions}
+        overview = {
+            "farm": {"name": "Demo Aquaculture Farm", "district": "Mysuru"},
+            "ponds": [], "alerts": [], "devices": [], "calibrations": [], "handovers": [],
+            "summary": {"total_ponds": 0, "risk_counts": {}, "active_aerators": 0, "open_alerts": 0,
+                        "acknowledged_alerts": 0, "total_energy_kwh": 0, "total_biomass_kg": 0},
+        }
+        self.page.route("**/api/health/ready", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"status": "ready"})))
+        self.page.route("**/api/auth/login", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"token": "test-session", "user": user})))
+        self.page.route("**/api/auth/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"user": user})))
+        self.page.route("**/api/overview", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(overview)))
+        self.page.route("**/api/users", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"users": []})))
+        self.page.goto(f"{self.base_url}/app/", wait_until="networkidle")
+        self.page.locator("#login-username").fill("farm_admin")
+        self.page.locator("#login-password").fill("not-a-real-password")
+        self.page.locator("#btn-login").click()
+        self.page.locator("#first-pond-form").wait_for()
+
+        self.page.locator("#first-pond-name").fill("North Nursery Pond")
+        self.page.locator("#first-pond-count").fill("12500")
+        self.page.locator("#first-pond-species").fill("Rohu")
+        self.page.locator("#first-pond-volume").fill("320")
+        self.page.wait_for_timeout(6500)  # exceed the six-second production polling interval
+
+        self.assertEqual(self.page.locator("#first-pond-name").input_value(), "North Nursery Pond")
+        self.assertEqual(self.page.locator("#first-pond-count").input_value(), "12500")
+        self.assertEqual(self.page.locator("#first-pond-species").input_value(), "Rohu")
+        self.assertEqual(self.page.locator("#first-pond-volume").input_value(), "320")
+        self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
+
     def test_mobile_layout_uses_single_column_without_page_overflow(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.page.wait_for_timeout(150)
