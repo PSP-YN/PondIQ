@@ -4,9 +4,13 @@
 
 The saved Tinkercad circuit **PondIQ - Water Quality Response Logic Demo** contains an Arduino Uno R3, a 10 kΩ potentiometer used as a synthetic dissolved-oxygen input, two pushbuttons, a green command LED, a 220 Ω series resistor, and a small breadboard. The sketch in this repository matches the Tinkercad Text-mode sketch and compiles in its Arduino environment.
 
-**Project link (owner/editor):** https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard
+**Shared viewer (unlisted Share link):** https://www.tinkercad.com/things/bd10jqiOdhh-pondiq-water-quality-response-logic-demo
 
-The circuit is saved to the signed-in Tinkercad account. Public link sharing remains disabled: the Send To dialog warns that people with a shared link may be able to make changes, and no read-only viewer setting was exposed in the checked dialog. This URL should be treated as the owner's account link, not a verified public viewer link.
+**Owner/editor URL:** https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard
+
+The design's Tinkercad Properties privacy is set to **Share link**: it is not listed publicly, but anyone holding the viewer URL can open the shared viewer. The viewer page states "Design is viewable by anyone with the link" and presents a **Tinker this** action (make a copy) rather than opening the owner's editor. A signed-out HTTP check redirected to Tinkercad login, so some viewers may be prompted to sign in before they can see the circuit. The dashboard labels the design **Shared Link**, not Public.
+
+Do not distribute a URL created through **Send To → Invite people**. Tinkercad describes that separate collaboration link as allowing recipients to view and make changes to the original design. Keep the owner/editor URL for account-owner use only.
 
 This is an **Arduino Uno logic-only demo**, not the ESP32-S3 firmware simulation. The ESP32-S3 profile remains the separate Wokwi / Espressif emulator path.
 
@@ -21,6 +25,8 @@ This is an **Arduino Uno logic-only demo**, not the ESP32-S3 firmware simulation
 | Green LED | D9 → 220 Ω resistor → LED anode; LED cathode → GND |
 
 The breadboard is used for the resistor placement and routing reference. See [the wiring diagram](../../docs/hardware/pondiq-tinkercad-wiring.svg).
+
+The live [shared viewer](https://www.tinkercad.com/things/bd10jqiOdhh-pondiq-water-quality-response-logic-demo) displays the circuit preview. A captured viewer preview is stored at [pondiq-tinkercad-viewer-preview.png](../../docs/hardware/pondiq-tinkercad-viewer-preview.png). The editable vector wiring schematic remains [pondiq-tinkercad-wiring.svg](../../docs/hardware/pondiq-tinkercad-wiring.svg).
 
 ## Verified simulation scenarios
 

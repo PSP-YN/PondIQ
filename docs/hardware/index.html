@@ -141,12 +141,15 @@
           <h2 id="tinkercad-title">Arduino Uno logic demo · Tinkercad simulation verified</h2>
           <p>The saved PondIQ Tinkercad circuit has been inspected and its Arduino Uno simulation has been exercised with the Serial Monitor. Low-input activation, hysteresis hold, recovery, sensor-fault injection/clear, and AUTO/MANUAL override all produced the expected software traces. The potentiometer supplies synthetic DO values only; this is not a sensor or aerator controller.</p>
         </div>
-        <a class="btn btn-primary" href="https://www.tinkercad.com/things/bd10jqiOdhh/editel?returnTo=%2Fdashboard" target="_blank" rel="noopener noreferrer">Open Tinkercad editor (owner access) ↗</a>
+        <a class="btn btn-primary" href="https://www.tinkercad.com/things/bd10jqiOdhh-pondiq-water-quality-response-logic-demo" target="_blank" rel="noopener noreferrer">Open shared Tinkercad viewer ↗</a>
       </div>
       <div class="tinkercad-grid">
         <div class="tinkercad-figure">
-          <img src="./pondiq-tinkercad-wiring.svg" alt="PondIQ Arduino Uno Tinkercad circuit wiring reference showing the synthetic dissolved oxygen potentiometer, fault and mode buttons, and a command indicator LED." loading="lazy" />
-          <div class="tinkercad-caption"><span>WIRING REFERENCE</span><span>Arduino Uno R3 · 5 V logic</span></div>
+          <a href="./pondiq-tinkercad-viewer-preview.png" target="_blank" rel="noopener noreferrer" aria-label="Open the captured PondIQ Tinkercad shared viewer preview">
+            <img src="./pondiq-tinkercad-viewer-preview.png" alt="Actual PondIQ Tinkercad shared viewer showing the assembled Arduino Uno logic circuit with potentiometer, two pushbuttons, green LED, breadboard and jumper wires." loading="lazy" />
+          </a>
+          <div class="tinkercad-caption"><span>LIVE VIEWER PREVIEW</span><span>Arduino Uno R3 · 5 V logic</span></div>
+          <div class="tinkercad-links"><a href="./pondiq-tinkercad-wiring.svg" target="_blank" rel="noopener">Open labelled wiring schematic ↗</a></div>
         </div>
         <div class="tinkercad-steps">
           <div class="tinkercad-step"><span>01</span><div><strong>Create the circuit</strong><p>In Tinkercad Circuits, add an Arduino Uno R3, 10 kΩ potentiometer, two pushbuttons, green LED and 220 Ω resistor.</p></div></div>
@@ -157,7 +160,7 @@
           <div class="tinkercad-links"><a href="https://github.com/PSP-YN/PondIQ/blob/main/hardware/tinkercad/pond_logic_demo.ino" target="_blank" rel="noopener">Arduino sketch ↗</a><a href="https://github.com/PSP-YN/PondIQ/blob/main/hardware/tinkercad/README.md" target="_blank" rel="noopener">Build instructions ↗</a></div>
         </div>
       </div>
-      <div class="tinkercad-boundary"><strong>Simulation verified; physical hardware is not validated.</strong> This Tinkercad project link is owner/editor scoped; public sharing remains disabled because the available link-sharing dialog may grant edit access. The Arduino Uno sketch is a logic-only demonstration, not ESP32 firmware. The actual compiled ESP32-S3 proof-of-concept uses the root <code>diagram.json</code> and <code>wokwi.toml</code> with Wokwi or the local Espressif emulator. Neither simulator contains a real dissolved-oxygen probe, calibration path, relay, motor or live aerator.</div>
+      <div class="tinkercad-boundary"><strong>Shared viewer enabled; physical hardware is not validated.</strong> The Tinkercad design is set to <em>Share link</em>, not Public: it is unlisted but viewable by anyone with the viewer URL. Tinkercad may still prompt viewers to sign in. The owner uses a separate editor URL; do not share a Send To → Invite people collaboration link because it can grant edit access to the original. The Arduino Uno sketch is a logic-only demonstration, not ESP32 firmware. The actual compiled ESP32-S3 proof-of-concept uses the root <code>diagram.json</code> and <code>wokwi.toml</code> with Wokwi or the local Espressif emulator. Neither simulator contains a real dissolved-oxygen probe, calibration path, relay, motor or live aerator.</div>
     </section>
 
     <section class="panel" id="pondiq-stream-panel" style="margin:0 0 22px;padding:22px;border-radius:14px;">
