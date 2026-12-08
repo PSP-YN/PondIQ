@@ -198,4 +198,9 @@ export PATH="$RUN_TMP:$PATH"
 printf 'PostgreSQL 16 and Redis 7 are ready on localhost-only ephemeral ports.\n'
 printf '%s\n' 'Running all unit, integration, and browser tests.'
 printf '%s\n' 'Temporary database credentials are generated per run and are not printed.'
-python -m unittest discover -s tests -v
+if (($# > 0)); then
+  printf 'Running selected integration-test targets: %s\n' "$*"
+  python -m unittest "$@" -v
+else
+  python -m unittest discover -s tests -v
+fi

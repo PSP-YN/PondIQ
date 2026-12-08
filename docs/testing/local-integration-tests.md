@@ -7,6 +7,14 @@ source .venv/bin/activate
 ./tools/run_integration_tests.sh
 ```
 
+To run a focused target while retaining the same disposable PostgreSQL/Redis setup and cleanup, pass a dotted `unittest` target:
+
+```bash
+./tools/run_integration_tests.sh tests.test_postgres_backend.TestPostgresPersistence.test_postgres_password_change_audits_all_memberships_and_rolls_back_atomically
+```
+
+With no target arguments, the harness continues to run the complete test discovery suite.
+
 ## Requirements
 
 - Linux with a local Docker Engine using a Unix-socket context (for example, Fedora's `unix:///var/run/docker.sock`) and permission to use the Docker socket. Remote Docker contexts are rejected because the backup-client bind mounts and loopback ports must refer to the same local host.
@@ -33,4 +41,4 @@ The pg_dump/pg_restore wrapper uses Docker's Linux host-network mode to reach th
 
 ## Expected result
 
-At the 8 December 2026 checkpoint, the complete suite ran **258 tests, 0 skipped, 0 failed** on Python 3.15.2 with Psycopg 3.3.9. The count will grow as new tests are added. A successful run ends by removing both disposable service containers and the temporary test directory.
+At the 8 December 2026 checkpoint, the complete suite ran **272 tests, 0 skipped, 0 failed** on Python 3.15.2 with Psycopg 3.3.9 (97.498 seconds). The focused PostgreSQL password-change audit/rollback regression is also available as shown above. A successful run ends by removing both disposable service containers and the temporary test directory.

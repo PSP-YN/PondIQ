@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 import unittest
@@ -10,7 +11,15 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend.database import SCHEMA_VERSION, hash_device_api_key, init_db, migrate_device_api_keys
+from backend.database import (
+    SCHEMA_VERSION,
+    append_audit,
+    hash_device_api_key,
+    hash_password,
+    init_db,
+    migrate_device_api_keys,
+    verify_password,
+)
 from backend.server import PondIQApp
 from backend.database import utc_now_iso
 
@@ -136,6 +145,146 @@ class TestPostgresPersistence(unittest.TestCase):
                 "SELECT COUNT(*) FROM readings WHERE sequence_id = ?", (sequence_id,)
             ).fetchone()[0], 0)
         finally:
+            app.close()
+
+    def test_postgres_password_change_audits_all_memberships_and_rolls_back_atomically(self):
+        suffix = uuid.uuid4().hex
+        user_id = "pg-password-user-" + suffix
+        farm_id = "pg-password-farm-" + suffix
+        username = "pg_password_" + suffix
+        old_password = "Initial-PondIQ-Password-2026!"
+        new_password = "Updated-PondIQ-Password-2026!"
+        app = PondIQApp(db_path=DATABASE_URL, seed=False)
+        try:
+            with app.lock, app.conn:
+                app.conn.execute(
+                    """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (farm_id, "Password Audit Integration Farm", "Test", "Test District",
+                     "Freshwater", utc_now_iso()),
+                )
+                app.conn.execute(
+                    """INSERT INTO users
+                       (id, username, display_name, role, password_hash, active, created_at)
+                       VALUES (?, ?, ?, ?, ?, 1, ?)""",
+                    (user_id, username, "PostgreSQL Password Audit User", "operator",
+                     hash_password(old_password), utc_now_iso()),
+                )
+                app.conn.execute(
+                    """INSERT INTO farm_memberships (user_id, farm_id, role, created_at)
+                       VALUES (?, ?, ?, ?)""",
+                    (user_id, "farm-mysuru-01", "operator", utc_now_iso()),
+                )
+                app.conn.execute(
+                    """INSERT INTO farm_memberships (user_id, farm_id, role, created_at)
+                       VALUES (?, ?, ?, ?)""",
+                    (user_id, farm_id, "technician", utc_now_iso()),
+                )
+
+            current = app.login(username, old_password)
+            other = app.login(username, old_password)
+            self.assertIsNotNone(current)
+            self.assertIsNotNone(other)
+            current_token, other_token = current["token"], other["token"]
+            user = app.authenticate_token(current_token)
+            self.assertIsNotNone(user)
+            primary_role = next(
+                membership["role"]
+                for membership in user["farm_roles"]
+                if membership["farm_id"] == "farm-mysuru-01"
+            )
+            user.update({"farm_id": "farm-mysuru-01", "role": primary_role})
+
+            calls = 0
+
+            def insert_then_fail_on_second_tenant(*args, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise RuntimeError("second PostgreSQL tenant audit unavailable")
+                return append_audit(*args, **kwargs)
+
+            with patch(
+                "backend.server.append_audit",
+                side_effect=insert_then_fail_on_second_tenant,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "second PostgreSQL tenant audit unavailable"
+                ):
+                    app.change_own_password(user, old_password, new_password, current_token)
+
+            self.assertEqual(calls, 2)
+            self.assertTrue(verify_password(
+                old_password,
+                app.conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()["password_hash"],
+            ))
+            self.assertFalse(verify_password(
+                new_password,
+                app.conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()["password_hash"],
+            ))
+            session_hashes = {
+                row["token"] for row in app.conn.execute(
+                    "SELECT token FROM sessions WHERE user_id = ?", (user_id,)
+                ).fetchall()
+            }
+            self.assertEqual(
+                session_hashes,
+                {
+                    hashlib.sha256(current_token.encode()).hexdigest(),
+                    hashlib.sha256(other_token.encode()).hexdigest(),
+                },
+            )
+            rolled_back_events = app.conn.execute(
+                """SELECT COUNT(*) FROM audit_logs
+                   WHERE actor_user_id = ? AND event_type = 'ACCOUNT_PASSWORD_CHANGED'""",
+                (user_id,),
+            ).fetchone()[0]
+            self.assertEqual(rolled_back_events, 0)
+
+            refreshed = app.authenticate_token(current_token)
+            refreshed.update({"farm_id": "farm-mysuru-01", "role": primary_role})
+            status, result = app.change_own_password(
+                refreshed, old_password, new_password, current_token
+            )
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["revoked_other_sessions"], 1)
+
+            events = app.conn.execute(
+                """SELECT farm_id, actor_role, details_json FROM audit_logs
+                   WHERE actor_user_id = ? AND event_type = 'ACCOUNT_PASSWORD_CHANGED'
+                   ORDER BY farm_id""",
+                (user_id,),
+            ).fetchall()
+            self.assertEqual(
+                [(event["farm_id"], event["actor_role"]) for event in events],
+                [("farm-mysuru-01", "operator"), (farm_id, "technician")],
+            )
+            for event in events:
+                details = json.loads(event["details_json"])
+                self.assertEqual(details["revoked_other_sessions"], 1)
+                self.assertNotIn(old_password, event["details_json"])
+                self.assertNotIn(new_password, event["details_json"])
+                self.assertNotIn(current_token, event["details_json"])
+                self.assertNotIn(other_token, event["details_json"])
+
+            remaining = app.conn.execute(
+                "SELECT token FROM sessions WHERE user_id = ?", (user_id,)
+            ).fetchall()
+            self.assertEqual(
+                [row["token"] for row in remaining],
+                [hashlib.sha256(current_token.encode()).hexdigest()],
+            )
+            stored_hash = app.conn.execute(
+                "SELECT password_hash FROM users WHERE id = ?", (user_id,)
+            ).fetchone()["password_hash"]
+            self.assertTrue(verify_password(new_password, stored_hash))
+        finally:
+            with app.lock, app.conn:
+                app.conn.execute("DELETE FROM audit_logs WHERE actor_user_id = ?", (user_id,))
+                app.conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+                app.conn.execute("DELETE FROM farm_memberships WHERE user_id = ?", (user_id,))
+                app.conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+                app.conn.execute("DELETE FROM farms WHERE id = ?", (farm_id,))
             app.close()
 
     def test_postgres_rejects_sequence_reuse_with_different_payload(self):

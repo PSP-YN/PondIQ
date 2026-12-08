@@ -612,6 +612,14 @@ class PondIQApp:
             ).fetchone()
             if not row or not row["active"] or not verify_password(current_password, row["password_hash"]):
                 return 403, {"error": "Current password is incorrect"}
+            memberships = self.conn.execute(
+                "SELECT farm_id, role FROM farm_memberships WHERE user_id = ? ORDER BY farm_id",
+                (user["id"],),
+            ).fetchall()
+            active_farm_id = user.get("farm_id")
+            if not memberships or not any(item["farm_id"] == active_farm_id for item in memberships):
+                return 403, {"error": "An active farm membership is required to change this password"}
+
             now = utc_now_iso()
             self.conn.execute(
                 "UPDATE users SET password_hash = ? WHERE id = ?",
@@ -621,16 +629,20 @@ class PondIQApp:
                 "DELETE FROM sessions WHERE user_id = ? AND token != ?",
                 (user["id"], token_hash),
             ).rowcount
-            append_audit(
-                self.conn,
-                "ACCOUNT_PASSWORD_CHANGED",
-                actor_name=user["display_name"],
-                actor_role=user["role"],
-                summary=f"Password changed for account {user['username']}; other active sessions revoked",
-                details={"revoked_other_sessions": int(revoked)},
-                farm_id=user["farm_id"],
-                actor_user_id=user["id"],
-            )
+            # Passwords belong to accounts, not selected tenants. Record this
+            # global credential change in every farm whose access is affected.
+            for membership in memberships:
+                append_audit(
+                    self.conn,
+                    "ACCOUNT_PASSWORD_CHANGED",
+                    actor_name=user["display_name"],
+                    actor_role=membership["role"],
+                    summary=f"Password changed for account {user['username']}; other active sessions revoked",
+                    details={"revoked_other_sessions": int(revoked)},
+                    farm_id=membership["farm_id"],
+                    actor_user_id=user["id"],
+                    created_at=now,
+                )
             return 200, {"ok": True, "revoked_other_sessions": int(revoked), "changed_at": now}
 
     def list_users(self, farm_id: str) -> list[dict[str, Any]]:
