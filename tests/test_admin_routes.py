@@ -367,6 +367,54 @@ class TestProtectedAdministrationRoutes(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsNone(self.app.login("new-tech", "StrongPassphrase2026!"))
 
+    def test_farm_admin_cannot_grant_system_admin_and_last_farm_admin_is_protected(self):
+        status, registration = self.app.register_farm_account(
+            "pond-owner", "Pond Owner", "StrongFarmPassphrase2026!",
+            "New Mysuru Farm", "Hunsur Road", "Mysuru", "Freshwater",
+        )
+        self.assertEqual(status, 201)
+        farm_id = registration["farm"]["id"]
+        owner_id = registration["user"]["id"]
+        owner = self.app.login("pond-owner", "StrongFarmPassphrase2026!")
+        self.assertIsNotNone(owner)
+
+        status, data = self.request_json(
+            "/api/users", method="POST", token=owner["token"], farm_id=farm_id,
+            payload={"username":"sys-admin-attempt","display_name":"Escalation Attempt",
+                     "password":"StrongTemporaryPassphrase2026!","role":"admin"},
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("system administrator", data["error"].lower())
+
+        status, coadmin_data = self.request_json(
+            "/api/users", method="POST", token=owner["token"], farm_id=farm_id,
+            payload={"username":"farm-coadmin","display_name":"Farm Co Admin",
+                     "password":"StrongCoAdminPassphrase2026!","role":"farm_admin"},
+        )
+        self.assertEqual(status, 201)
+        coadmin_id = coadmin_data["user"]["id"]
+
+        status, data = self.request_json(
+            "/api/memberships", method="POST", token=owner["token"], farm_id=farm_id,
+            payload={"user_id":coadmin_id,"role":"admin"},
+        )
+        self.assertEqual(status, 403)
+
+        coadmin = self.app.login("farm-coadmin", "StrongCoAdminPassphrase2026!")
+        self.assertIsNotNone(coadmin)
+        status, _ = self.request_json(
+            "/api/memberships", method="POST", token=owner["token"], farm_id=farm_id,
+            payload={"user_id":owner_id,"role":"operator"},
+        )
+        self.assertEqual(status, 200, "A farm can transfer admin responsibility when another farm admin remains")
+
+        status, data = self.request_json(
+            "/api/memberships", method="POST", token=coadmin["token"], farm_id=farm_id,
+            payload={"user_id":coadmin_id,"role":"operator"},
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("last farm administrator", data["error"].lower())
+
     def test_farm_role_isolated_between_tenants(self):
         admin = self.app.login("admin", "pondiq123")
         self.app.conn.execute(

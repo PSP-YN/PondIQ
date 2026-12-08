@@ -69,9 +69,10 @@ Available staff roles:
 - **Technician** — device health and calibration work.
 - **Integrator** — equipment telemetry and the Edge API workflow.
 - **Owner** — read-only farm status and reports.
-- **Admin** — elevated platform administration; do not assign this to ordinary farm staff.
+- **Farm Owner / Admin** — co-administrator for this farm; can manage the farm, ponds, devices and staff.
+- **System Admin** — elevated platform administration; only an existing system administrator can grant this role. Do not assign it to ordinary farm staff.
 
-The farm creator has the separate **Farm Owner / Admin** (farm_admin) role. That role manages the farm, ponds, devices and staff.
+The farm creator starts with the **Farm Owner / Admin** (farm_admin) role. Farm administrators can create additional farm administrators, but cannot grant System Admin privileges.
 
 ## 5. Daily workflow by role
 

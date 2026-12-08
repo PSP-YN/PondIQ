@@ -413,6 +413,13 @@ class TestSimulatorBrowser(unittest.TestCase):
         tabs = self.page.locator("#tab-bar .tab-btn").all_text_contents()
         self.assertEqual(tabs, ["Ponds & Control", "Alerts & Verification", "Shift Handover", "Devices & Calibration", "Reports & Audit", "Farm Access"])
         self.assertIn("Connect a monitoring device", self.page.locator("#tab-content").inner_text())
+        self.page.locator('#tab-bar .tab-btn', has_text="Farm Access").click()
+        self.page.locator('#farm-user-form').wait_for()
+        role_options = self.page.locator('#farm-user-form select[name="role"] option').evaluate_all(
+            "items => items.map(option => ({value:option.value,label:option.textContent.trim()}))"
+        )
+        self.assertIn({"value":"farm_admin","label":"Farm Owner / Admin"}, role_options)
+        self.assertNotIn("admin", [option["value"] for option in role_options])
         self.assertEqual(self.page_errors, [], f"Browser errors: {self.page_errors}")
 
     def test_mobile_layout_uses_single_column_without_page_overflow(self):

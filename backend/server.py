@@ -620,6 +620,10 @@ class PondIQApp:
             return 400, {"error": "Password must be at least 12 characters"}
         if role not in ROLE_PERMISSIONS:
             return 400, {"error": "Unsupported farm role"}
+        if role == "admin" and actor.get("role") != "admin":
+            return 403, {"error": "Only a system administrator can grant the System Admin role"}
+        if role == "farm_admin" and actor.get("role") not in {"admin", "farm_admin"}:
+            return 403, {"error": "Only a farm administrator can grant Farm Owner / Admin access"}
         with self.lock, self.conn:
             if not self.conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone():
                 return 404, {"error": "Farm not found"}
@@ -709,6 +713,10 @@ class PondIQApp:
     ) -> tuple[int, dict[str, Any]]:
         if role not in ROLE_PERMISSIONS:
             return 400, {"error": "Unsupported farm role"}
+        if role == "admin" and actor.get("role") != "admin":
+            return 403, {"error": "Only a system administrator can grant the System Admin role"}
+        if role == "farm_admin" and actor.get("role") not in {"admin", "farm_admin"}:
+            return 403, {"error": "Only a farm administrator can grant Farm Owner / Admin access"}
         with self.lock, self.conn:
             row = self.conn.execute(
                 "SELECT role FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
@@ -716,13 +724,14 @@ class PondIQApp:
             ).fetchone()
             if not row:
                 return 404, {"error": "Farm membership not found"}
-            if row["role"] == "admin" and role != "admin":
+            if row["role"] in {"admin", "farm_admin"} and role != row["role"]:
                 admins = self.conn.execute(
-                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = 'admin'",
-                    (farm_id,),
+                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = ?",
+                    (farm_id, row["role"]),
                 ).fetchone()[0]
                 if admins <= 1:
-                    return 409, {"error": "The last farm administrator cannot be demoted"}
+                    label = "system administrator" if row["role"] == "admin" else "farm administrator"
+                    return 409, {"error": f"The last {label} cannot be demoted"}
             self.conn.execute(
                 "UPDATE farm_memberships SET role = ? WHERE farm_id = ? AND user_id = ?",
                 (role, farm_id, user_id),
@@ -750,13 +759,14 @@ class PondIQApp:
             ).fetchone()
             if not row:
                 return 404, {"error": "Farm membership not found"}
-            if row["role"] == "admin":
+            if row["role"] in {"admin", "farm_admin"}:
                 admins = self.conn.execute(
-                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = 'admin'",
-                    (farm_id,),
+                    "SELECT COUNT(*) FROM farm_memberships WHERE farm_id = ? AND role = ?",
+                    (farm_id, row["role"]),
                 ).fetchone()[0]
                 if admins <= 1:
-                    return 409, {"error": "The last farm administrator cannot be removed"}
+                    label = "system administrator" if row["role"] == "admin" else "farm administrator"
+                    return 409, {"error": f"The last {label} cannot be removed"}
             self.conn.execute(
                 "DELETE FROM farm_memberships WHERE farm_id = ? AND user_id = ?",
                 (farm_id, user_id),

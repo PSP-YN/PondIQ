@@ -1570,7 +1570,17 @@
 
     function renderAccessTab(box) {
       const users = appState.users || [];
-      const roles = ["owner", "manager", "operator", "technician", "admin", "integrator"];
+      const roles = ["operator", "manager", "technician", "owner", "integrator", "farm_admin"];
+      if (appState.role === "admin") roles.push("admin");
+      const roleLabels = {
+        farm_admin: "Farm Owner / Admin",
+        owner: "Farm Owner (read-only)",
+        manager: "Hatchery Manager",
+        operator: "Pond Operator",
+        technician: "Technician",
+        admin: "System Admin",
+        integrator: "Equipment Integrator",
+      };
       box.innerHTML = `
         <div class="split-2">
           <div class="card">
@@ -1580,7 +1590,7 @@
               <div><label>Username</label><input name="username" minlength="3" maxlength="80" required autocomplete="off" /></div>
               <div><label>Display name</label><input name="display_name" minlength="2" maxlength="120" required /></div>
               <div><label>Temporary password</label><input name="password" type="password" minlength="12" maxlength="200" required autocomplete="new-password" /></div>
-              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("")}</select></div>
+              <div><label>Farm role</label><select name="role">${roles.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(roleLabels[r] || r)}</option>`).join("")}</select></div>
               <button class="btn btn-primary btn-sm" type="submit">Create user &amp; grant access</button>
             </form>
           </div>
@@ -1598,7 +1608,7 @@
               ${users.map((u) => `<tr>
                 <td><strong>${escapeHtml(u.display_name)}</strong></td>
                 <td class="mono">${escapeHtml(u.username)}</td>
-                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${escapeHtml(r)}" ${u.role === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></td>
+                <td><select data-member-role="${escapeHtml(u.id)}" aria-label="Role for ${escapeHtml(u.username)}">${roles.map((r) => `<option value="${escapeHtml(r)}" ${u.role === r ? "selected" : ""}>${escapeHtml(roleLabels[r] || r)}</option>`).join("")}</select></td>
                 <td><span class="badge ${u.active ? "badge-normal" : "badge-warning"}">${u.active ? "Active" : "Disabled"}</span></td>
                 <td><button class="btn btn-danger btn-sm" type="button" data-member-remove="${escapeHtml(u.id)}" ${u.id === appState.user.id ? "disabled" : ""}>Remove access</button></td>
               </tr>`).join("")}
