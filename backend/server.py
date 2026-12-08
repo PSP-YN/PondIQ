@@ -651,6 +651,59 @@ class PondIQApp:
             self.conn.commit()
             return 201, {"user": {"id": user_id, "username": username, "display_name": display_name, "role": role, "active": 1}}
 
+    def register_farm_account(
+        self, username: str, display_name: str, password: str,
+        farm_name: str, location: str, district: str, hatchery_type: str,
+    ) -> tuple[int, dict[str, Any]]:
+        """Create a new isolated farm and its first manager account."""
+        username = username.strip().lower()
+        display_name = display_name.strip()
+        farm_name, location, district, hatchery_type = (
+            value.strip() for value in (farm_name, location, district, hatchery_type)
+        )
+        if len(username) < 3 or len(username) > 80 or not username.replace("_", "").replace("-", "").isalnum():
+            return 400, {"error": "Username must be 3–80 characters using letters, numbers, hyphens, or underscores"}
+        if len(display_name) < 2 or len(display_name) > 120:
+            return 400, {"error": "Full name must be 2–120 characters"}
+        if len(password) < 12 or len(password) > 200:
+            return 400, {"error": "Password must be at least 12 characters"}
+        for label, value in (("Farm name", farm_name), ("Village or location", location),
+                             ("District", district), ("Farm type", hatchery_type)):
+            if not value or len(value) > 160:
+                return 400, {"error": f"{label} must be non-empty and at most 160 characters"}
+
+        with self.lock, self.conn:
+            if self.conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                return 409, {"error": "This username is already registered. Choose another username or sign in."}
+            farm_id = "farm-" + secrets.token_hex(12)
+            user_id = "usr-" + secrets.token_hex(12)
+            now = utc_now_iso()
+            self.conn.execute(
+                """INSERT INTO farms (id, name, location, district, hatchery_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (farm_id, farm_name, location, district, hatchery_type, now),
+            )
+            self.conn.execute(
+                """INSERT INTO users (id, username, display_name, role, password_hash, active, created_at)
+                   VALUES (?, ?, ?, 'farm_admin', ?, 1, ?)""",
+                (user_id, username, display_name, hash_password(password), now),
+            )
+            self.conn.execute(
+                "INSERT INTO farm_memberships (user_id, farm_id, role, created_at) VALUES (?, ?, 'farm_admin', ?)",
+                (user_id, farm_id, now),
+            )
+            append_audit(
+                self.conn, "FARM_SELF_REGISTRATION", actor_name=display_name, actor_role="farm_admin",
+                summary=f"Created farm account for {farm_name}",
+                details={"user_id": user_id, "farm_id": farm_id, "registration": "self_service"},
+                farm_id=farm_id, actor_user_id=user_id,
+            )
+        return 201, {
+            "ok": True,
+            "farm": {"id": farm_id, "name": farm_name, "location": location, "district": district},
+            "user": {"id": user_id, "username": username, "display_name": display_name, "role": "farm_admin"},
+        }
+
     def update_farm_membership(
         self, farm_id: str, user_id: str, role: str, actor: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
@@ -1388,6 +1441,86 @@ class PondIQApp:
                 "out_of_order": out_of_order,
                 "alert_created_id": created_alert,
             }
+
+    def create_pond(
+        self, payload: dict[str, Any], user: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        """Create a pond inside the authenticated user's active farm."""
+        code = str(payload.get("code") or "").strip().upper()
+        name = str(payload.get("name") or "").strip()
+        species = str(payload.get("species") or "").strip()
+        seed_batch_code = str(payload.get("seed_batch_code") or "NOT-RECORDED").strip()
+        if not re.fullmatch(r"[A-Z0-9_-]{1,24}", code):
+            return 400, {"error": "Pond code must contain 1–24 letters, numbers, hyphens or underscores"}
+        if not name or len(name) > 120:
+            return 400, {"error": "Pond name is required and must be at most 120 characters"}
+        if not species or len(species) > 120:
+            return 400, {"error": "Fish species is required and must be at most 120 characters"}
+        if not seed_batch_code or len(seed_batch_code) > 80:
+            return 400, {"error": "Seed batch code must be at most 80 characters"}
+        try:
+            stocking_count = int(payload.get("stocking_count", 0))
+            biomass_kg = float(payload.get("biomass_kg", 0))
+            volume_m3 = float(payload.get("volume_m3", 0))
+            on_threshold = float(payload.get("on_threshold", 4.0))
+            off_threshold = float(payload.get("off_threshold", 5.2))
+            aerator_kw = float(payload.get("aerator_kw", 1.5))
+        except (TypeError, ValueError, OverflowError):
+            return 400, {"error": "Stocking, biomass, volume and control settings must be valid numbers"}
+        numeric_values = (biomass_kg, volume_m3, on_threshold, off_threshold, aerator_kw)
+        if not all(math.isfinite(value) for value in numeric_values):
+            return 400, {"error": "Numeric pond settings must be finite values"}
+        if stocking_count < 0 or stocking_count > 100_000_000:
+            return 400, {"error": "Stocking count must be between 0 and 100,000,000"}
+        if biomass_kg < 0 or biomass_kg > 100_000_000:
+            return 400, {"error": "Biomass must be between 0 and 100,000,000 kg"}
+        if volume_m3 <= 0 or volume_m3 > 100_000_000:
+            return 400, {"error": "Water volume must be greater than 0 and at most 100,000,000 m³"}
+        if not (0 < on_threshold < off_threshold <= 20):
+            return 400, {"error": "Dissolved oxygen thresholds must satisfy 0 < ON threshold < OFF threshold ≤ 20 mg/L"}
+        if not (0 < aerator_kw <= 1000):
+            return 400, {"error": "Aerator power must be greater than 0 and at most 1,000 kW"}
+
+        farm_id = str(user.get("farm_id") or "")
+        if not farm_id:
+            return 403, {"error": "An active farm membership is required"}
+        pond_id = "pond-" + secrets.token_hex(10)
+        now = utc_now_iso()
+        with self.lock, self.conn:
+            if not self.conn.execute(
+                "SELECT 1 FROM farm_memberships WHERE user_id = ? AND farm_id = ?",
+                (user["id"], farm_id),
+            ).fetchone():
+                return 403, {"error": "You do not have access to the active farm"}
+            if self.conn.execute(
+                "SELECT 1 FROM ponds WHERE farm_id = ? AND UPPER(code) = ?",
+                (farm_id, code),
+            ).fetchone():
+                return 409, {"error": "A pond with this code already exists in this farm"}
+            self.conn.execute(
+                """INSERT INTO ponds
+                   (id, farm_id, code, name, species, seed_batch_code, stocking_count,
+                    biomass_kg, volume_m3, on_threshold, off_threshold, aerator_kw, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (pond_id, farm_id, code, name, species, seed_batch_code, stocking_count,
+                 biomass_kg, volume_m3, on_threshold, off_threshold, aerator_kw, now),
+            )
+            append_audit(
+                self.conn, "POND_CREATED", actor_name=user["display_name"], actor_role=user["role"],
+                summary=f"Created pond {code} · {name}",
+                details={
+                    "pond_id": pond_id, "code": code, "species": species,
+                    "stocking_count": stocking_count, "volume_m3": volume_m3,
+                },
+                farm_id=farm_id, actor_user_id=user["id"],
+            )
+        return 201, {"ok": True, "pond": {
+            "id": pond_id, "farm_id": farm_id, "code": code, "name": name,
+            "species": species, "seed_batch_code": seed_batch_code,
+            "stocking_count": stocking_count, "biomass_kg": biomass_kg,
+            "volume_m3": volume_m3, "on_threshold": on_threshold,
+            "off_threshold": off_threshold, "mode": "AUTO",
+        }}
 
     def command_pond(
         self, pond_id: str, payload: dict[str, Any], user: dict[str, Any]
@@ -2373,6 +2506,52 @@ def make_handler(app: PondIQApp):
                     self._send_json(503, {"error": "Login protection is temporarily unavailable"})
                     return
                 self._send_json(200, res)
+                return
+
+            if path == "/api/auth/register":
+                if str(payload.get("website") or "").strip():
+                    self._send_json(202, {"ok": True, "status": "RECEIVED"})
+                    return
+                username = str(payload.get("username") or "").strip().lower()
+                client_ip = self._client_ip()
+                try:
+                    allowed, retry_after, _reservation = app.login_limiter.check(
+                        client_ip, "signup:" + username
+                    )
+                except RateLimitUnavailable:
+                    self._send_json(503, {"error": "Signup protection is temporarily unavailable. Please try again later."})
+                    return
+                if not allowed:
+                    body = json.dumps({
+                        "error": "Too many signup attempts. Try again later.",
+                        "retry_after_seconds": retry_after,
+                    }).encode("utf-8")
+                    self.send_response(429)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Retry-After", str(retry_after))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                status, result = app.register_farm_account(
+                    username=username,
+                    display_name=str(payload.get("display_name") or ""),
+                    password=str(payload.get("password") or ""),
+                    farm_name=str(payload.get("farm_name") or ""),
+                    location=str(payload.get("location") or ""),
+                    district=str(payload.get("district") or ""),
+                    hatchery_type=str(payload.get("hatchery_type") or "Freshwater"),
+                )
+                self._send_json(status, result)
+                return
+
+            if path == "/api/ponds":
+                user = self._require_permission("manage_ponds")
+                if not user:
+                    return
+                status, data = app.create_pond(payload, user)
+                self._send_json(status, data)
                 return
 
             if path == "/api/users":

@@ -55,6 +55,36 @@ class TestPondIQApiAndWorkflow(unittest.TestCase):
         self.assertEqual(status, 200)
         return res["token"]
 
+    def test_self_service_signup_and_first_pond_work_in_http_server(self):
+        payload = {
+            "username": "http-farm-owner",
+            "display_name": "HTTP Farm Owner",
+            "password": "strong-http-signup-password-123",
+            "farm_name": "HTTP Test Fish Farm",
+            "location": "Nanjangud",
+            "district": "Mysuru",
+            "hatchery_type": "Freshwater",
+        }
+        status, registered = self._request("POST", "/api/auth/register", payload)
+        self.assertEqual(status, 201, registered)
+        self.assertEqual(registered["user"]["role"], "farm_admin")
+        status, login = self._request("POST", "/api/auth/login", {
+            "username": payload["username"], "password": payload["password"]
+        })
+        self.assertEqual(status, 200, login)
+        headers = {
+            "Authorization": "Bearer " + login["token"],
+            "X-Farm-ID": registered["farm"]["id"],
+        }
+        pond_status, pond = self._request("POST", "/api/ponds", {
+            "code": "P-01", "name": "First Nursery Pond", "species": "Rohu",
+            "volume_m3": 120, "stocking_count": 1000, "biomass_kg": 40,
+        }, headers)
+        self.assertEqual(pond_status, 201, pond)
+        overview_status, overview = self._request("GET", "/api/overview", headers=headers)
+        self.assertEqual(overview_status, 200, overview)
+        self.assertEqual([item["id"] for item in overview["ponds"]], [pond["pond"]["id"]])
+
     def test_forwarded_client_ip_is_ignored_without_trusted_proxy(self):
         self.app.trusted_proxy_networks = ()
         self._request(

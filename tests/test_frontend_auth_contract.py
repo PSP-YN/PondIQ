@@ -87,6 +87,17 @@ class TestOperationsFrontendAuthContract(unittest.TestCase):
         self.assertIn('SHA-256 of the compact JSON payload before the integrity object was added', simulator)
         self.assertIn('SYNTHETIC — generated in the browser; not a field observation', simulator)
 
+    def test_signup_and_first_pond_onboarding_are_available(self):
+        html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="btn-show-signup"', html)
+        self.assertIn('id="signup-form"', html)
+        self.assertIn('id="btn-show-login"', html)
+        self.assertIn('id="first-pond-form"', html)
+        self.assertIn('apiFetch("/api/auth/register"', html)
+        self.assertIn('apiFetch("/api/ponds"', html)
+        self.assertIn('document.getElementById("signup-password").value', html)
+        self.assertIn('values.volume_m3 = Number(values.volume_m3)', html)
+
     def test_role_shortcuts_do_not_authenticate_automatically(self):
         html = (Path(__file__).resolve().parents[1] / "docs" / "app" / "index.html").read_text(encoding="utf-8")
         self.assertIn("only fills the username", html)

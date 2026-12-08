@@ -29,6 +29,11 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "view_reports",
         "export_reports",
     },
+    "farm_admin": {
+        "view_ponds", "view_alerts", "ack_alert", "verify_recovery", "command_aerator",
+        "record_readings", "configure_pond", "create_handover", "view_audit", "view_reports",
+        "export_reports", "manage_users", "manage_devices", "view_devices", "manage_ponds",
+    },
     "manager": {
         "view_ponds",
         "view_alerts",
@@ -69,6 +74,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "manage_users",
         "manage_devices",
         "view_devices",
+        "manage_ponds",
         "view_audit",
         "view_reports",
         "export_reports",
@@ -856,6 +862,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
 
     users = [
         ("usr-owner", "owner", "Raghavendra Rao", "owner", "pondiq123"),
+        ("usr-farm-admin", "farm_admin", "Prakash Gowda", "farm_admin", "pondiq123"),
         ("usr-manager", "manager", "Meenakshi Devi", "manager", "pondiq123"),
         ("usr-operator", "operator", "Karthik Gowda", "operator", "pondiq123"),
         ("usr-tech", "technician", "Suresh Babu", "technician", "pondiq123"),

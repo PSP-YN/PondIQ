@@ -431,6 +431,37 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
             headers={"Content-Disposition": 'attachment; filename="pondiq-hatchery-report.csv"'},
         )
 
+    @api.post("/api/auth/register")
+    def register(request: Request, payload: dict[str, Any] = Body(default={})):
+        """Self-service registration: create one farm and its first manager."""
+        if str(payload.get("website") or "").strip():
+            return JSONResponse(status_code=202, content={"ok": True, "status": "RECEIVED"})
+        pond_app = get_app(request)
+        username = str(payload.get("username") or "").strip().lower()
+        client_ip = _client_ip(request, pond_app)
+        try:
+            allowed, retry_after, _reservation = pond_app.login_limiter.check(
+                client_ip, "signup:" + username
+            )
+        except RateLimitUnavailable:
+            raise APIError(503, {"error": "Signup protection is temporarily unavailable. Please try again later."})
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Too many signup attempts. Try again later.", "retry_after_seconds": retry_after},
+                headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
+            )
+        status, result = pond_app.register_farm_account(
+            username=username,
+            display_name=str(payload.get("display_name") or ""),
+            password=str(payload.get("password") or ""),
+            farm_name=str(payload.get("farm_name") or ""),
+            location=str(payload.get("location") or ""),
+            district=str(payload.get("district") or ""),
+            hatchery_type=str(payload.get("hatchery_type") or "Freshwater"),
+        )
+        return _result(status, result)
+
     @api.post("/api/auth/login")
     def login(request: Request, payload: dict[str, Any] = Body(default={})):
         pond_app = get_app(request)
@@ -628,6 +659,13 @@ def create_asgi_app(pond_app: Optional[PondIQApp] = None) -> FastAPI:
         if not pond_app.user_can_access_device(user, str(payload.get("device_id") or "")):
             raise APIError(404, {"error": "Device not found"})
         status, result = pond_app.record_calibration(payload, user)
+        return _result(status, result)
+
+    @api.post("/api/ponds")
+    def create_pond(request: Request, payload: dict[str, Any] = Body(default={})):
+        pond_app = get_app(request)
+        user = _require_permission(request, pond_app, "manage_ponds")
+        status, result = pond_app.create_pond(payload, user)
         return _result(status, result)
 
     @api.post("/api/devices")

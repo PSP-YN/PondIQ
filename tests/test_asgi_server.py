@@ -179,6 +179,7 @@ class TestPondIQAsgiApplication(unittest.TestCase):
             ("POST", "/api/memberships", "manage_users", {"user_id": "usr-owner", "role": "manager"}),
             ("POST", "/api/reset-demo", "manage_users", {}),
             ("POST", "/api/devices", "manage_devices", {"pond_id": "pond-01", "hardware_id": "ROLE-MATRIX-DEVICE"}),
+            ("POST", "/api/ponds", "manage_ponds", {"code": "ROLE-POND", "name": "Role Matrix Pond", "species": "Rohu", "volume_m3": 100}),
             ("POST", "/api/devices/dev-esp32-01/rotate-key", "manage_devices", {}),
             ("POST", "/api/calibrations", "calibrate_sensor", {"device_id": "dev-esp32-01", "reference_value": 8.0, "measured_value": 7.9}),
             ("POST", "/api/handovers", "create_handover", {"summary": "role matrix test"}),
@@ -916,7 +917,7 @@ class TestPondIQAsgiApplication(unittest.TestCase):
                 ).fetchall()
                 self.assertEqual([row["version"] for row in applied], list(range(1, SCHEMA_VERSION + 1)))
                 self.assertEqual(verify.execute("SELECT COUNT(*) FROM farms").fetchone()[0], 1)
-                self.assertEqual(verify.execute("SELECT COUNT(*) FROM users").fetchone()[0], 6)
+                self.assertEqual(verify.execute("SELECT COUNT(*) FROM users").fetchone()[0], 7)
             finally:
                 verify.close()
 
